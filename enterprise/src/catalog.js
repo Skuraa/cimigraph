@@ -98,6 +98,11 @@ export function catalog(db) {
         }
         if (chunk.length) await flush();
         if (!stats.nodes) throw new ApiError(400, 'Empty graph');
+        for (const key of ['nodes', 'edges']) {
+          if (info.stats?.[key] !== undefined && info.stats[key] !== stats[key]) {
+            throw new ApiError(400, 'Graph record count mismatch: ' + key);
+          }
+        }
         const metadata = { name, lastCommit, indexedAt: new Date(indexedAt).toISOString(), stats, pages };
         await query('UPDATE cimigraph_graphs SET metadata=? WHERE graph_id=? AND kb_id=?',
           [JSON.stringify(metadata), id, kb]);

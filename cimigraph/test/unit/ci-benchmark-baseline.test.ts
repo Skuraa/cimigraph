@@ -14,7 +14,7 @@ type Job = {
   strategy?: { matrix: Record<string, string[]> };
 };
 const { jobs } = load(
-  readFileSync(path.resolve(__dirname, '../../../.github/workflows/ci-tests.yml'), 'utf8'),
+  readFileSync(path.resolve(__dirname, '../../../.github/reference-workflows/ci-tests.yml'), 'utf8'),
 ) as { jobs: Record<string, Job> };
 const paired = [
   'file-result-reuse-benchmark',

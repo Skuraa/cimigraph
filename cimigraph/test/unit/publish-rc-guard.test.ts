@@ -13,7 +13,7 @@ import { describe, expect, it } from 'vitest';
  * under the same bash semantics (`shopt -s nocasematch`, anchored POSIX ERE).
  */
 const REPO_ROOT = path.resolve(__dirname, '../../..');
-const WORKFLOW = path.join(REPO_ROOT, '.github/workflows/publish.yml');
+const WORKFLOW = path.join(REPO_ROOT, '.github/reference-workflows/publish.yml');
 
 function releaseSubjectRegex(): string {
   const yaml = readFileSync(WORKFLOW, 'utf8');

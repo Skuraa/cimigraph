@@ -13,7 +13,7 @@ import os from 'os';
 import {
   runHook as spawnHook,
   parseHookOutput,
-  createGitNexusPathEntry,
+  createCimigraphPathEntry,
   envWithPath,
 } from '../utils/hook-test-helpers.js';
 import { commitAll, initGitRepo } from '../helpers/temp-git-repo.js';
@@ -39,13 +39,13 @@ const HOOKS = [
 // ─── Temp git repo with .cimigraph ───────────────────────────────────
 
 let tmpDir: string;
-let gitNexusDir: string;
+let cimigraphDir: string;
 let hookHome: string;
 
 beforeAll(() => {
   tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'hooks-e2e-'));
-  gitNexusDir = path.join(tmpDir, '.cimigraph');
-  fs.mkdirSync(gitNexusDir, { recursive: true });
+  cimigraphDir = path.join(tmpDir, '.cimigraph');
+  fs.mkdirSync(cimigraphDir, { recursive: true });
 
   // Initialize a real git repo
   initGitRepo(tmpDir, { name: 'Test', email: 'test@test.com' });
@@ -61,7 +61,7 @@ beforeAll(() => {
       {
         name: 'hooks-e2e',
         path: tmpDir,
-        storagePath: gitNexusDir,
+        storagePath: cimigraphDir,
       },
     ]),
   );
@@ -95,7 +95,7 @@ describe.each(HOOKS)('hooks e2e ($name)', ({ name, path: hookPath }) => {
     it('detects stale index when meta.json lastCommit differs from HEAD', () => {
       // Write meta.json with an old commit hash
       fs.writeFileSync(
-        path.join(gitNexusDir, 'meta.json'),
+        path.join(cimigraphDir, 'meta.json'),
         JSON.stringify({ lastCommit: 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', stats: {} }),
       );
 
@@ -120,7 +120,7 @@ describe.each(HOOKS)('hooks e2e ($name)', ({ name, path: hookPath }) => {
 
     it('prefers pnpm dlx when CIMIGRAPH_INVOCATION=pnpm', () => {
       fs.writeFileSync(
-        path.join(gitNexusDir, 'meta.json'),
+        path.join(cimigraphDir, 'meta.json'),
         JSON.stringify({ lastCommit: 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', stats: {} }),
       );
 
@@ -149,10 +149,10 @@ describe.each(HOOKS)('hooks e2e ($name)', ({ name, path: hookPath }) => {
       // npm-11 npx crash path. createcimigraphPathEntry scrubs any ambient cimigraph
       // first, so the result cannot pass for the wrong reason.
       fs.writeFileSync(
-        path.join(gitNexusDir, 'meta.json'),
+        path.join(cimigraphDir, 'meta.json'),
         JSON.stringify({ lastCommit: 'abababababababababababababababababababab', stats: {} }),
       );
-      const gn = createGitNexusPathEntry();
+      const gn = createCimigraphPathEntry();
       try {
         const result = runHook(
           hookPath,
@@ -178,13 +178,13 @@ describe.each(HOOKS)('hooks e2e ($name)', ({ name, path: hookPath }) => {
 
     it('appends --embeddings to the auto-detected `cimigraph analyze` when the index had embeddings', () => {
       fs.writeFileSync(
-        path.join(gitNexusDir, 'meta.json'),
+        path.join(cimigraphDir, 'meta.json'),
         JSON.stringify({
           lastCommit: 'cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd',
           stats: { embeddings: 42 },
         }),
       );
-      const gn = createGitNexusPathEntry();
+      const gn = createCimigraphPathEntry();
       try {
         const result = runHook(
           hookPath,
@@ -221,7 +221,7 @@ describe.each(HOOKS)('hooks e2e ($name)', ({ name, path: hookPath }) => {
 
       // Write meta.json with matching commit
       fs.writeFileSync(
-        path.join(gitNexusDir, 'meta.json'),
+        path.join(cimigraphDir, 'meta.json'),
         JSON.stringify({ lastCommit: head, stats: {} }),
       );
 
@@ -239,7 +239,7 @@ describe.each(HOOKS)('hooks e2e ($name)', ({ name, path: hookPath }) => {
 
     it('includes --embeddings flag when previous index had embeddings', () => {
       fs.writeFileSync(
-        path.join(gitNexusDir, 'meta.json'),
+        path.join(cimigraphDir, 'meta.json'),
         JSON.stringify({
           lastCommit: 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb',
           stats: { embeddings: 42 },
@@ -268,7 +268,7 @@ describe.each(HOOKS)('hooks e2e ($name)', ({ name, path: hookPath }) => {
 
     it('treats missing meta.json as stale', () => {
       // Remove meta.json
-      const metaPath = path.join(gitNexusDir, 'meta.json');
+      const metaPath = path.join(cimigraphDir, 'meta.json');
       if (fs.existsSync(metaPath)) fs.unlinkSync(metaPath);
 
       const result = runHook(hookPath, {
@@ -286,7 +286,7 @@ describe.each(HOOKS)('hooks e2e ($name)', ({ name, path: hookPath }) => {
 
     it('ignores failed git commands (exit_code !== 0)', () => {
       fs.writeFileSync(
-        path.join(gitNexusDir, 'meta.json'),
+        path.join(cimigraphDir, 'meta.json'),
         JSON.stringify({ lastCommit: 'cccccccccccccccccccccccccccccccccccccccc', stats: {} }),
       );
 
@@ -304,7 +304,7 @@ describe.each(HOOKS)('hooks e2e ($name)', ({ name, path: hookPath }) => {
 
     it('ignores non-mutation git commands', () => {
       fs.writeFileSync(
-        path.join(gitNexusDir, 'meta.json'),
+        path.join(cimigraphDir, 'meta.json'),
         JSON.stringify({ lastCommit: 'dddddddddddddddddddddddddddddddddddddddd', stats: {} }),
       );
 
@@ -324,7 +324,7 @@ describe.each(HOOKS)('hooks e2e ($name)', ({ name, path: hookPath }) => {
 
     it('detects all 5 git mutation types', () => {
       fs.writeFileSync(
-        path.join(gitNexusDir, 'meta.json'),
+        path.join(cimigraphDir, 'meta.json'),
         JSON.stringify({ lastCommit: 'eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee', stats: {} }),
       );
 
@@ -354,7 +354,7 @@ describe.each(HOOKS)('hooks e2e ($name)', ({ name, path: hookPath }) => {
       'detects %s',
       (command) => {
         fs.writeFileSync(
-          path.join(gitNexusDir, 'meta.json'),
+          path.join(cimigraphDir, 'meta.json'),
           JSON.stringify({ lastCommit: 'eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee', stats: {} }),
         );
 
@@ -373,7 +373,7 @@ describe.each(HOOKS)('hooks e2e ($name)', ({ name, path: hookPath }) => {
 
     it('stays silent when the word after -C is the path, not the subcommand', () => {
       fs.writeFileSync(
-        path.join(gitNexusDir, 'meta.json'),
+        path.join(cimigraphDir, 'meta.json'),
         JSON.stringify({ lastCommit: 'eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee', stats: {} }),
       );
 
@@ -743,7 +743,7 @@ describe.each(HOOKS)('hooks e2e ($name)', ({ name, path: hookPath }) => {
 
   describe('unhappy paths', () => {
     it('handles corrupted meta.json (invalid JSON) without crashing', () => {
-      fs.writeFileSync(path.join(gitNexusDir, 'meta.json'), 'THIS IS NOT JSON {{{');
+      fs.writeFileSync(path.join(cimigraphDir, 'meta.json'), 'THIS IS NOT JSON {{{');
 
       const result = runHook(hookPath, {
         hook_event_name: 'PostToolUse',
@@ -758,7 +758,7 @@ describe.each(HOOKS)('hooks e2e ($name)', ({ name, path: hookPath }) => {
     });
 
     it('handles meta.json with missing lastCommit field', () => {
-      fs.writeFileSync(path.join(gitNexusDir, 'meta.json'), JSON.stringify({ stats: {} }));
+      fs.writeFileSync(path.join(cimigraphDir, 'meta.json'), JSON.stringify({ stats: {} }));
 
       const result = runHook(hookPath, {
         hook_event_name: 'PostToolUse',
@@ -792,7 +792,7 @@ describe.each(HOOKS)('hooks e2e ($name)', ({ name, path: hookPath }) => {
 
     it('handles empty tool_input for PostToolUse without crashing', () => {
       fs.writeFileSync(
-        path.join(gitNexusDir, 'meta.json'),
+        path.join(cimigraphDir, 'meta.json'),
         JSON.stringify({ lastCommit: 'aaaa', stats: {} }),
       );
 
@@ -812,7 +812,7 @@ describe.each(HOOKS)('hooks e2e ($name)', ({ name, path: hookPath }) => {
 
     it('ignores non-Bash tool for PostToolUse', () => {
       fs.writeFileSync(
-        path.join(gitNexusDir, 'meta.json'),
+        path.join(cimigraphDir, 'meta.json'),
         JSON.stringify({ lastCommit: 'aaaa', stats: {} }),
       );
 
@@ -834,16 +834,16 @@ describe.each(HOOKS)('hooks e2e ($name)', ({ name, path: hookPath }) => {
     // The hook walks up 5 parent directories looking for .cimigraph.
     // To guarantee none is found, create a deeply nested temp dir at the
     // filesystem root where no .cimigraph could exist in any ancestor.
-    let noGitNexusDir: string;
+    let noCimigraphDir: string;
 
     beforeAll(() => {
       // Use a root-level temp path so parent traversal can't find .cimigraph
       const root = os.platform() === 'win32' ? 'C:\\' : '/tmp';
       const base = path.join(root, `no-cimigraph-${Date.now()}`);
       // Nest 6 levels deep (hook walks up 5) to ensure isolation
-      noGitNexusDir = path.join(base, 'a', 'b', 'c', 'd', 'e', 'f');
-      fs.mkdirSync(noGitNexusDir, { recursive: true });
-      spawnSync('git', ['init'], { cwd: noGitNexusDir, stdio: 'pipe' });
+      noCimigraphDir = path.join(base, 'a', 'b', 'c', 'd', 'e', 'f');
+      fs.mkdirSync(noCimigraphDir, { recursive: true });
+      spawnSync('git', ['init'], { cwd: noCimigraphDir, stdio: 'pipe' });
     });
 
     afterAll(() => {
@@ -851,7 +851,7 @@ describe.each(HOOKS)('hooks e2e ($name)', ({ name, path: hookPath }) => {
       const root = os.platform() === 'win32' ? 'C:\\' : '/tmp';
       const base = path.join(
         root,
-        path.basename(path.resolve(noGitNexusDir, '..', '..', '..', '..', '..', '..')),
+        path.basename(path.resolve(noCimigraphDir, '..', '..', '..', '..', '..', '..')),
       );
       fs.rmSync(base, { recursive: true, force: true });
     });
@@ -862,7 +862,7 @@ describe.each(HOOKS)('hooks e2e ($name)', ({ name, path: hookPath }) => {
         tool_name: 'Bash',
         tool_input: { command: 'git commit -m "x"' },
         tool_output: { exit_code: 0 },
-        cwd: noGitNexusDir,
+        cwd: noCimigraphDir,
       });
 
       const output = parseHookOutput(result.stdout);
@@ -874,7 +874,7 @@ describe.each(HOOKS)('hooks e2e ($name)', ({ name, path: hookPath }) => {
         hook_event_name: 'PreToolUse',
         tool_name: 'Grep',
         tool_input: { pattern: 'somePattern' },
-        cwd: noGitNexusDir,
+        cwd: noCimigraphDir,
       });
 
       const output = parseHookOutput(result.stdout);

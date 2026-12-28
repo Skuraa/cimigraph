@@ -60,7 +60,7 @@ describe('writeRegistry — private tmp path per transaction (#2888)', () => {
   let tmpHome: Awaited<ReturnType<typeof createTempDir>>;
   let tmpRepoA: Awaited<ReturnType<typeof createTempDir>>;
   let tmpRepoB: Awaited<ReturnType<typeof createTempDir>>;
-  let savedGitnexusHome: string | undefined;
+  let savedCimigraphHome: string | undefined;
   let home: string;
   let registryPath: string;
 
@@ -104,7 +104,7 @@ describe('writeRegistry — private tmp path per transaction (#2888)', () => {
 
   beforeEach(async () => {
     tmpHome = await createTempDir('cimigraph-registry-atomic-home-');
-    savedGitnexusHome = process.env.CIMIGRAPH_HOME;
+    savedCimigraphHome = process.env.CIMIGRAPH_HOME;
     home = tmpHome.dbPath;
     process.env.CIMIGRAPH_HOME = home;
     registryPath = path.join(home, 'registry.json');
@@ -113,8 +113,8 @@ describe('writeRegistry — private tmp path per transaction (#2888)', () => {
   });
 
   afterEach(async () => {
-    if (savedGitnexusHome === undefined) delete process.env.CIMIGRAPH_HOME;
-    else process.env.CIMIGRAPH_HOME = savedGitnexusHome;
+    if (savedCimigraphHome === undefined) delete process.env.CIMIGRAPH_HOME;
+    else process.env.CIMIGRAPH_HOME = savedCimigraphHome;
     await tmpHome.cleanup();
   });
 

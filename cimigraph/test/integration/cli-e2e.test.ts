@@ -36,13 +36,13 @@ const FIXTURE_SRC = path.resolve(testDir, '..', 'fixtures', 'mini-repo');
 // still works), `afterAll` rms the parent tmpdir.
 let MINI_REPO: string;
 let tmpParent: string;
-let suiteGitnexusHome: string;
+let suiteCimigraphHome: string;
 
 beforeAll(() => {
   // Copy the fixture into an isolated tmpdir named `mini-repo` so that the
   // `--repo mini-repo` CLI arg (which matches by basename) still works.
   tmpParent = fs.mkdtempSync(path.join(os.tmpdir(), 'gn-cli-e2e-'));
-  suiteGitnexusHome = fs.mkdtempSync(path.join(os.tmpdir(), 'gn-cli-e2e-home-'));
+  suiteCimigraphHome = fs.mkdtempSync(path.join(os.tmpdir(), 'gn-cli-e2e-home-'));
   MINI_REPO = path.join(tmpParent, 'mini-repo');
   fs.cpSync(FIXTURE_SRC, MINI_REPO, { recursive: true });
 
@@ -85,14 +85,14 @@ afterAll(() => {
   if (tmpParent) {
     cleanupTempDirSync(tmpParent);
   }
-  if (suiteGitnexusHome) {
-    cleanupTempDirSync(suiteGitnexusHome);
+  if (suiteCimigraphHome) {
+    cleanupTempDirSync(suiteCimigraphHome);
   }
 });
 
 function cliEnv(extraEnv: Record<string, string> = {}) {
   return cliAnalysisEnv({
-    CIMIGRAPH_HOME: suiteGitnexusHome,
+    CIMIGRAPH_HOME: suiteCimigraphHome,
     ...extraEnv,
   });
 }
@@ -358,11 +358,11 @@ describe('CLI end-to-end', () => {
     ).toBe(0);
 
     // Successful analyze should create .cimigraph/ output directory
-    const gitnexusDir = path.join(MINI_REPO, '.cimigraph');
-    expect(fs.existsSync(gitnexusDir)).toBe(true);
-    expect(fs.statSync(gitnexusDir).isDirectory()).toBe(true);
+    const cimigraphDir = path.join(MINI_REPO, '.cimigraph');
+    expect(fs.existsSync(cimigraphDir)).toBe(true);
+    expect(fs.statSync(cimigraphDir).isDirectory()).toBe(true);
     expect(fs.existsSync(path.join(MINI_REPO, '.gitignore'))).toBe(false);
-    expect(fs.readFileSync(path.join(gitnexusDir, '.gitignore'), 'utf-8')).toBe('*\n');
+    expect(fs.readFileSync(path.join(cimigraphDir, '.gitignore'), 'utf-8')).toBe('*\n');
   }, 60_000);
 
   // Regression guard for issue #1169 — analyze must produce BOTH a

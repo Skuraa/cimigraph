@@ -28,19 +28,19 @@ const commit = (cwd: string, message: string): void => {
 
 describe('multi-branch analyze (#2106)', () => {
   let tmpHome: Awaited<ReturnType<typeof createTempDir>>;
-  let savedGitnexusHome: string | undefined;
+  let savedCimigraphHome: string | undefined;
 
   beforeEach(async () => {
     // Isolate the global registry so the full analyze runs below don't write
     // to the developer's real ~/.cimigraph/registry.json.
     tmpHome = await createTempDir('cimigraph-multibranch-home-');
-    savedGitnexusHome = process.env.CIMIGRAPH_HOME;
+    savedCimigraphHome = process.env.CIMIGRAPH_HOME;
     process.env.CIMIGRAPH_HOME = tmpHome.dbPath;
   });
 
   afterEach(async () => {
-    if (savedGitnexusHome === undefined) delete process.env.CIMIGRAPH_HOME;
-    else process.env.CIMIGRAPH_HOME = savedGitnexusHome;
+    if (savedCimigraphHome === undefined) delete process.env.CIMIGRAPH_HOME;
+    else process.env.CIMIGRAPH_HOME = savedCimigraphHome;
     await tmpHome.cleanup();
   });
 

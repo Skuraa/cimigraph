@@ -6,7 +6,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { runPipelineFromRepo } from '../../../dist/core/ingestion/pipeline.js';
 import { compareCodeUnits, compareReports } from '../compare.mjs';
-import { gitNexusCallReport } from '../cimigraph-report.mjs';
+import { cimigraphCallReport } from '../cimigraph-report.mjs';
 import { writeConversionMatrix } from './conversion-matrix.mjs';
 import { javacReports, qualifiedJavacReport, selectedJavacCalls } from './javac-report.mjs';
 import {
@@ -90,7 +90,7 @@ try {
       if (fixture.implementations !== undefined)
         compareImplementations(ref.implementations, pipeline.graph, fixture.implementations);
       const { names, sites, binarySites } = selectedJavacCalls(ref, fixture.families);
-      const actual = gitNexusCallReport(pipeline, {
+      const actual = cimigraphCallReport(pipeline, {
         names,
         ambiguousReasons: ['member-lookup-ambiguous', 'overload-ambiguous'],
         excludeEdgeReasons: ['interface-dispatch', 'interface-dispatch-self'],

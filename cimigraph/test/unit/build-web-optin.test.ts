@@ -48,11 +48,11 @@ function compositeAction(actionPath: string): {
   };
 }
 
-const ciJobs = jobs('.github/workflows/ci-tests.yml');
-const publishJobs = jobs('.github/workflows/publish.yml');
-const qualityJobs = jobs('.github/workflows/ci-quality.yml');
-const setupGitnexus = compositeAction('.github/actions/setup-cimigraph/action.yml');
-const setupGitnexusWeb = compositeAction('.github/actions/setup-cimigraph-web/action.yml');
+const ciJobs = jobs('.github/reference-workflows/ci-tests.yml');
+const publishJobs = jobs('.github/reference-workflows/publish.yml');
+const qualityJobs = jobs('.github/reference-workflows/ci-quality.yml');
+const setupCimigraph = compositeAction('.github/actions/setup-cimigraph/action.yml');
+const setupCimigraphWeb = compositeAction('.github/actions/setup-cimigraph-web/action.yml');
 
 function stepIndex(steps: WorkflowStep[], predicate: (step: WorkflowStep) => boolean): number {
   return steps.findIndex(predicate);
@@ -393,33 +393,33 @@ describe('workflows that need the web UI install it themselves', () => {
 
 describe('setup-cimigraph job budget', () => {
   it('does not npm-ci cimigraph-shared (TypeScript 7 optional-platform install stalls CI)', () => {
-    const shared = setupGitnexus.runs?.steps?.find((step) => step.name === 'Build cimigraph-shared');
+    const shared = setupCimigraph.runs?.steps?.find((step) => step.name === 'Build cimigraph-shared');
     expect(String(shared?.run)).toBe(CLI_TSC_JS);
     expect(String(shared?.run)).not.toContain('.bin');
     expect(shared?.if).toContain("lifecycle-scripts == 'false'");
     expect(
-      setupGitnexus.runs?.steps?.some(
+      setupCimigraph.runs?.steps?.some(
         (step) =>
           step['working-directory'] === 'cimigraph-shared' &&
           String(step.run ?? '').includes('npm ci'),
       ),
     ).toBe(false);
-    expect(setupGitnexus.inputs?.['lifecycle-scripts']?.default).toBe('true');
+    expect(setupCimigraph.inputs?.['lifecycle-scripts']?.default).toBe('true');
     expect(
-      setupGitnexus.runs?.steps?.some((step) =>
+      setupCimigraph.runs?.steps?.some((step) =>
         String(step.run ?? '').includes('--ignore-scripts'),
       ),
     ).toBe(true);
   });
 
   it('setup-cimigraph-web compiles shared with the web TypeScript and skips Playwright browsers', () => {
-    const setupNode = setupGitnexusWeb.runs?.steps?.find((step) =>
+    const setupNode = setupCimigraphWeb.runs?.steps?.find((step) =>
       String(step.uses ?? '').startsWith('actions/setup-node@'),
     );
-    const shared = setupGitnexusWeb.runs?.steps?.find(
+    const shared = setupCimigraphWeb.runs?.steps?.find(
       (step) => step.name === 'Build cimigraph-shared',
     );
-    const webInstall = setupGitnexusWeb.runs?.steps?.find(
+    const webInstall = setupCimigraphWeb.runs?.steps?.find(
       (step) => step.name === 'Install web dependencies',
     );
     expect(String(setupNode?.with?.['cache-dependency-path'])).toBe(

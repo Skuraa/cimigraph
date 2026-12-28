@@ -18,12 +18,12 @@ const testDir = path.dirname(fileURLToPath(import.meta.url));
 const FIXTURE_SRC = path.resolve(testDir, '..', 'fixtures', 'mini-repo');
 
 let tmpParent: string;
-let suiteGitnexusHome: string;
+let suiteCimigraphHome: string;
 let repoPath: string;
 
 beforeAll(() => {
   tmpParent = fs.mkdtempSync(path.join(os.tmpdir(), 'gn-wal-checkpoint-e2e-'));
-  suiteGitnexusHome = fs.mkdtempSync(path.join(os.tmpdir(), 'gn-wal-checkpoint-home-'));
+  suiteCimigraphHome = fs.mkdtempSync(path.join(os.tmpdir(), 'gn-wal-checkpoint-home-'));
   repoPath = path.join(tmpParent, 'mini-repo');
   fs.cpSync(FIXTURE_SRC, repoPath, { recursive: true });
 
@@ -44,7 +44,7 @@ beforeAll(() => {
 
 afterAll(() => {
   if (tmpParent) cleanupTempDirSync(tmpParent);
-  if (suiteGitnexusHome) cleanupTempDirSync(suiteGitnexusHome);
+  if (suiteCimigraphHome) cleanupTempDirSync(suiteCimigraphHome);
 });
 
 const runAnalyze = (walCheckpointThreshold: string, atomicIncremental = false) =>
@@ -56,7 +56,7 @@ const runAnalyze = (walCheckpointThreshold: string, atomicIncremental = false) =
     timeout: process.env.CI ? 120_000 : 60_000,
     stdio: ['pipe', 'pipe', 'pipe'],
     env: cliAnalysisEnv({
-      CIMIGRAPH_HOME: suiteGitnexusHome,
+      CIMIGRAPH_HOME: suiteCimigraphHome,
       CIMIGRAPH_WAL_CHECKPOINT_THRESHOLD: walCheckpointThreshold,
       CIMIGRAPH_ATOMIC_INCREMENTAL: atomicIncremental ? '1' : '0',
       CI: '1',

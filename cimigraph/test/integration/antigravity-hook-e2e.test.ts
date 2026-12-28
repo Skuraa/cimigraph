@@ -25,7 +25,7 @@ import os from 'os';
 import {
   runHook as spawnHook,
   parseHookOutput,
-  createGitNexusPathEntry,
+  createCimigraphPathEntry,
   createHookToolDir,
   hookEnv,
   envWithPath,
@@ -36,7 +36,7 @@ import { commitAll, initGitRepo } from '../helpers/temp-git-repo.js';
 let tempHome: string;
 let installedHook: string;
 let tmpDir: string;
-let gitNexusDir: string;
+let cimigraphDir: string;
 let registryHome: string;
 const originalHome = process.env.HOME;
 const originalUserProfile = process.env.USERPROFILE;
@@ -89,8 +89,8 @@ beforeAll(async () => {
 
   // Set up a temp git repo with .cimigraph/ for staleness tests.
   tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'antigravity-hook-e2e-repo-'));
-  gitNexusDir = path.join(tmpDir, '.cimigraph');
-  fs.mkdirSync(gitNexusDir, { recursive: true });
+  cimigraphDir = path.join(tmpDir, '.cimigraph');
+  fs.mkdirSync(cimigraphDir, { recursive: true });
   initGitRepo(tmpDir, { name: 'Test', email: 'test@test.com' });
   fs.writeFileSync(path.join(tmpDir, 'hello.txt'), 'hello');
   commitAll(tmpDir, 'init');
@@ -103,7 +103,7 @@ beforeAll(async () => {
       {
         name: 'antigravity-e2e',
         path: tmpDir,
-        storagePath: gitNexusDir,
+        storagePath: cimigraphDir,
       },
     ]),
   );
@@ -135,7 +135,7 @@ describe('antigravity hook adapter e2e', () => {
     // unexpected output on this normal (non-error) path.
     it('emits the hint via additionalContext and stays silent on stderr by default', () => {
       fs.writeFileSync(
-        path.join(gitNexusDir, 'meta.json'),
+        path.join(cimigraphDir, 'meta.json'),
         JSON.stringify({ lastCommit: 'a'.repeat(40), stats: {} }),
       );
 
@@ -164,7 +164,7 @@ describe('antigravity hook adapter e2e', () => {
     // #1913: the terminal-mirror remains available for operators who opt in.
     it('mirrors the hint to stderr for terminal users only under CIMIGRAPH_DEBUG=1', () => {
       fs.writeFileSync(
-        path.join(gitNexusDir, 'meta.json'),
+        path.join(cimigraphDir, 'meta.json'),
         JSON.stringify({ lastCommit: 'a'.repeat(40), stats: {} }),
       );
 
@@ -193,10 +193,10 @@ describe('antigravity hook adapter e2e', () => {
       // the copied resolve-analyze-cmd.cjs, so a launcher on PATH yields
       // `cimigraph analyze` rather than the npm-11 npx crash path.
       fs.writeFileSync(
-        path.join(gitNexusDir, 'meta.json'),
+        path.join(cimigraphDir, 'meta.json'),
         JSON.stringify({ lastCommit: 'a'.repeat(39) + 'b', stats: {} }),
       );
-      const gn = createGitNexusPathEntry();
+      const gn = createCimigraphPathEntry();
       try {
         const result = runHook(
           installedHook,
@@ -227,7 +227,7 @@ describe('antigravity hook adapter e2e', () => {
         stdio: ['pipe', 'pipe', 'pipe'],
       }).stdout.trim();
       fs.writeFileSync(
-        path.join(gitNexusDir, 'meta.json'),
+        path.join(cimigraphDir, 'meta.json'),
         JSON.stringify({ lastCommit: head, stats: {} }),
       );
 
@@ -245,7 +245,7 @@ describe('antigravity hook adapter e2e', () => {
 
     it('includes --embeddings flag when the previous index had embeddings', () => {
       fs.writeFileSync(
-        path.join(gitNexusDir, 'meta.json'),
+        path.join(cimigraphDir, 'meta.json'),
         JSON.stringify({
           lastCommit: 'b'.repeat(40),
           stats: { embeddings: 42 },
@@ -273,9 +273,9 @@ describe('antigravity hook adapter e2e', () => {
     });
 
     it('prefers cimigraph.json over meta.json when both are present (dual-write steady state)', () => {
-      const gitnexusJsonPath = path.join(gitNexusDir, 'cimigraph.json');
-      const metaJsonPath = path.join(gitNexusDir, 'meta.json');
-      fs.writeFileSync(gitnexusJsonPath, JSON.stringify({ lastCommit: 'f'.repeat(40), stats: {} }));
+      const cimigraphJsonPath = path.join(cimigraphDir, 'cimigraph.json');
+      const metaJsonPath = path.join(cimigraphDir, 'meta.json');
+      fs.writeFileSync(cimigraphJsonPath, JSON.stringify({ lastCommit: 'f'.repeat(40), stats: {} }));
       fs.writeFileSync(
         metaJsonPath,
         JSON.stringify({ lastCommit: 'stale'.padEnd(40, '0'), stats: {} }),
@@ -295,13 +295,13 @@ describe('antigravity hook adapter e2e', () => {
         // Reports staleness against cimigraph.json's commit — proves it's consulted first.
         expect(output!.additionalContext).toContain('fffffff');
       } finally {
-        fs.rmSync(gitnexusJsonPath, { force: true });
+        fs.rmSync(cimigraphJsonPath, { force: true });
         fs.writeFileSync(metaJsonPath, JSON.stringify({ lastCommit: 'old', stats: {} }));
       }
     });
 
     it('treats missing meta.json as stale', () => {
-      const metaPath = path.join(gitNexusDir, 'meta.json');
+      const metaPath = path.join(cimigraphDir, 'meta.json');
       if (fs.existsSync(metaPath)) fs.unlinkSync(metaPath);
 
       const result = runHook(installedHook, {
@@ -319,7 +319,7 @@ describe('antigravity hook adapter e2e', () => {
 
     it('skips augment + hint when tool_response carries an error', () => {
       fs.writeFileSync(
-        path.join(gitNexusDir, 'meta.json'),
+        path.join(cimigraphDir, 'meta.json'),
         JSON.stringify({ lastCommit: 'c'.repeat(40), stats: {} }),
       );
 
@@ -336,7 +336,7 @@ describe('antigravity hook adapter e2e', () => {
 
     it('skips augment + hint when tool_response.exit_code !== 0', () => {
       fs.writeFileSync(
-        path.join(gitNexusDir, 'meta.json'),
+        path.join(cimigraphDir, 'meta.json'),
         JSON.stringify({ lastCommit: 'd'.repeat(40), stats: {} }),
       );
 
@@ -353,7 +353,7 @@ describe('antigravity hook adapter e2e', () => {
 
     it('detects all five documented git mutation types', () => {
       fs.writeFileSync(
-        path.join(gitNexusDir, 'meta.json'),
+        path.join(cimigraphDir, 'meta.json'),
         JSON.stringify({ lastCommit: 'e'.repeat(40), stats: {} }),
       );
 
@@ -380,7 +380,7 @@ describe('antigravity hook adapter e2e', () => {
 
     it('ignores non-mutation git commands', () => {
       fs.writeFileSync(
-        path.join(gitNexusDir, 'meta.json'),
+        path.join(cimigraphDir, 'meta.json'),
         JSON.stringify({ lastCommit: 'f'.repeat(40), stats: {} }),
       );
 
@@ -401,7 +401,7 @@ describe('antigravity hook adapter e2e', () => {
   describe('AfterTool — augment branch (silent without cimigraph CLI)', () => {
     it('does not crash on search_file_content with a real pattern', () => {
       fs.writeFileSync(
-        path.join(gitNexusDir, 'meta.json'),
+        path.join(cimigraphDir, 'meta.json'),
         JSON.stringify({ lastCommit: '1'.repeat(40), stats: {} }),
       );
 
@@ -423,8 +423,8 @@ describe('antigravity hook adapter e2e', () => {
     it('queries the graph only for a shell search that starts the line', () => {
       const markerPath = path.join(os.tmpdir(), `antigravity-shell-search-${process.pid}`);
       const binDir = createHookToolDir({
-        gitnexusStderr: '[cimigraph] 1 related symbol found:\n\nvalidateUser (src/auth.ts)\n',
-        gitnexusMarkerPath: markerPath,
+        cimigraphStderr: '[cimigraph] 1 related symbol found:\n\nvalidateUser (src/auth.ts)\n',
+        cimigraphMarkerPath: markerPath,
       });
       const run = (command: string) =>
         runHook(
@@ -460,8 +460,8 @@ describe('antigravity hook adapter e2e', () => {
     it('passes every pattern of a shell search to augment', () => {
       const argsPath = path.join(os.tmpdir(), `antigravity-shell-args-${process.pid}`);
       const binDir = createHookToolDir({
-        gitnexusStderr: '[cimigraph] 1 related symbol found:\n\nvalidateUser (src/auth.ts)\n',
-        gitnexusArgsPath: argsPath,
+        cimigraphStderr: '[cimigraph] 1 related symbol found:\n\nvalidateUser (src/auth.ts)\n',
+        cimigraphArgsPath: argsPath,
       });
       try {
         fs.rmSync(argsPath, { force: true });
@@ -493,8 +493,8 @@ describe('antigravity hook adapter e2e', () => {
     ])('passes the query of %j, run by a wrapper, to augment', (command, query) => {
       const argsPath = path.join(os.tmpdir(), `antigravity-wrapper-args-${process.pid}`);
       const binDir = createHookToolDir({
-        gitnexusStderr: `[cimigraph] 1 related symbol found:\n\n${query} (src/auth.ts)\n`,
-        gitnexusArgsPath: argsPath,
+        cimigraphStderr: `[cimigraph] 1 related symbol found:\n\n${query} (src/auth.ts)\n`,
+        cimigraphArgsPath: argsPath,
       });
       try {
         fs.rmSync(argsPath, { force: true });
@@ -571,10 +571,10 @@ describe('antigravity hook adapter e2e', () => {
 
       it('emits the MCP-query hint on stdout, no stderr noise, exit 0 (CLI augment never ran)', () => {
         const markerPath = path.join(os.tmpdir(), `antigravity-skip-silent-${process.pid}`);
-        const lbugPath = path.join(gitNexusDir, 'lbug');
+        const lbugPath = path.join(cimigraphDir, 'lbug');
         fs.writeFileSync(lbugPath, '');
         fs.rmSync(markerPath, { force: true });
-        const binDir = createHookToolDir({ ...OWNER_PROBE, gitnexusMarkerPath: markerPath });
+        const binDir = createHookToolDir({ ...OWNER_PROBE, cimigraphMarkerPath: markerPath });
         try {
           const result = runHook(
             installedHook,
@@ -609,10 +609,10 @@ describe('antigravity hook adapter e2e', () => {
 
       it('surfaces the skip reason on stderr only under CIMIGRAPH_DEBUG=1', () => {
         const markerPath = path.join(os.tmpdir(), `antigravity-skip-debug-${process.pid}`);
-        const lbugPath = path.join(gitNexusDir, 'lbug');
+        const lbugPath = path.join(cimigraphDir, 'lbug');
         fs.writeFileSync(lbugPath, '');
         fs.rmSync(markerPath, { force: true });
-        const binDir = createHookToolDir({ ...OWNER_PROBE, gitnexusMarkerPath: markerPath });
+        const binDir = createHookToolDir({ ...OWNER_PROBE, cimigraphMarkerPath: markerPath });
         try {
           const result = runHook(
             installedHook,
@@ -659,7 +659,7 @@ describe('antigravity hook adapter e2e', () => {
 
   describe('unhappy paths', () => {
     it('handles corrupted meta.json without crashing', () => {
-      fs.writeFileSync(path.join(gitNexusDir, 'meta.json'), 'THIS IS NOT JSON {{{');
+      fs.writeFileSync(path.join(cimigraphDir, 'meta.json'), 'THIS IS NOT JSON {{{');
 
       const result = runHook(installedHook, {
         hook_event_name: 'AfterTool',
@@ -673,7 +673,7 @@ describe('antigravity hook adapter e2e', () => {
     });
 
     it('treats meta.json without lastCommit as stale', () => {
-      fs.writeFileSync(path.join(gitNexusDir, 'meta.json'), JSON.stringify({ stats: {} }));
+      fs.writeFileSync(path.join(cimigraphDir, 'meta.json'), JSON.stringify({ stats: {} }));
 
       const result = runHook(installedHook, {
         hook_event_name: 'AfterTool',
@@ -728,15 +728,15 @@ describe('antigravity hook adapter e2e', () => {
   describe('directory without .cimigraph', () => {
     // Nest the test repo deeply at the filesystem root so parent traversal
     // (5 levels) cannot accidentally pick up a .cimigraph from an ancestor.
-    let noGitNexusDir: string;
+    let noCimigraphDir: string;
     let cleanupRoot: string;
 
     beforeAll(() => {
       const root = os.platform() === 'win32' ? 'C:\\' : '/tmp';
       cleanupRoot = path.join(root, `no-cimigraph-antigravity-${Date.now()}-${process.pid}`);
-      noGitNexusDir = path.join(cleanupRoot, 'a', 'b', 'c', 'd', 'e', 'f');
-      fs.mkdirSync(noGitNexusDir, { recursive: true });
-      spawnSync('git', ['init'], { cwd: noGitNexusDir, stdio: 'pipe' });
+      noCimigraphDir = path.join(cleanupRoot, 'a', 'b', 'c', 'd', 'e', 'f');
+      fs.mkdirSync(noCimigraphDir, { recursive: true });
+      spawnSync('git', ['init'], { cwd: noCimigraphDir, stdio: 'pipe' });
     });
 
     afterAll(() => {
@@ -749,7 +749,7 @@ describe('antigravity hook adapter e2e', () => {
         tool_name: 'run_shell_command',
         tool_input: { command: 'git commit -m "x"' },
         tool_response: { llmContent: '[ok]' },
-        cwd: noGitNexusDir,
+        cwd: noCimigraphDir,
       });
       expect(parseHookOutput(result.stdout)).toBeNull();
     });
@@ -760,7 +760,7 @@ describe('antigravity hook adapter e2e', () => {
         tool_name: 'search_file_content',
         tool_input: { pattern: 'handleRequest' },
         tool_response: { llmContent: '...' },
-        cwd: noGitNexusDir,
+        cwd: noCimigraphDir,
       });
       expect(parseHookOutput(result.stdout)).toBeNull();
     });

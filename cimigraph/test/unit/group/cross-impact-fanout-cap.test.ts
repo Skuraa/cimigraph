@@ -137,7 +137,7 @@ describe('group impact fan-out is bounded by a count, not by the clock (#2787)',
 
   const run = (port: GroupToolPort, extraParams: Record<string, unknown> = {}) =>
     runGroupImpact(
-      { port, gitnexusDir: home },
+      { port, cimigraphDir: home },
       {
         name: 'waveful',
         repo: 'backend',

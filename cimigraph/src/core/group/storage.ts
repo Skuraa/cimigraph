@@ -11,8 +11,8 @@ export function getDefaultGitnexusDir(): string {
   return getGlobalDir();
 }
 
-export function getGroupsBaseDir(gitnexusDir?: string): string {
-  return path.join(gitnexusDir || getDefaultGitnexusDir(), 'groups');
+export function getGroupsBaseDir(cimigraphDir?: string): string {
+  return path.join(cimigraphDir || getDefaultGitnexusDir(), 'groups');
 }
 
 const GROUP_NAME_RE = /^[a-zA-Z0-9][a-zA-Z0-9_-]*$/;
@@ -25,9 +25,9 @@ export function validateGroupName(name: string): void {
   }
 }
 
-export function getGroupDir(gitnexusDir: string, groupName: string): string {
+export function getGroupDir(cimigraphDir: string, groupName: string): string {
   validateGroupName(groupName);
-  return path.join(gitnexusDir, 'groups', groupName);
+  return path.join(cimigraphDir, 'groups', groupName);
 }
 
 /** The registry path, so callers that stat or watch the file do not respell its name. */
@@ -53,8 +53,8 @@ export async function readContractRegistry(groupDir: string): Promise<ContractRe
   }
 }
 
-export async function listGroups(gitnexusDir?: string): Promise<string[]> {
-  const groupsDir = getGroupsBaseDir(gitnexusDir);
+export async function listGroups(cimigraphDir?: string): Promise<string[]> {
+  const groupsDir = getGroupsBaseDir(cimigraphDir);
   try {
     const entries = await fsp.readdir(groupsDir, { withFileTypes: true });
     const names: string[] = [];
@@ -74,11 +74,11 @@ export async function listGroups(gitnexusDir?: string): Promise<string[]> {
 }
 
 export async function createGroupDir(
-  gitnexusDir: string,
+  cimigraphDir: string,
   groupName: string,
   force: boolean = false,
 ): Promise<string> {
-  const groupDir = getGroupDir(gitnexusDir, groupName);
+  const groupDir = getGroupDir(cimigraphDir, groupName);
   if (fs.existsSync(path.join(groupDir, 'group.yaml')) && !force) {
     throw new Error(`Group "${groupName}" already exists. Use --force to overwrite.`);
   }

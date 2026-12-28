@@ -257,13 +257,14 @@ describe('cache interning performance gate', () => {
     if (!pinned?.[1].removals) throw new Error('No manifest entry pins a removal');
     const [head, { removals }] = pinned;
     // The read the awaited generic call `workerPool.dispatchGroups<…>()` no longer emits.
+    // These IDs belong to the historical corpus pinned by the manifest.
     const removed = JSON.stringify({
       confidence: 1,
-      id: 'rel:ACCESSES:Function:cimigraph/src/core/ingestion/parsing-processor.ts:dispatchChunkParseRound->Method:cimigraph/src/core/ingestion/workers/worker-pool.ts:WorkerPool.dispatchGroups#2:read:398:25:398:50',
+      id: 'rel:ACCESSES:Function:gitnexus/src/core/ingestion/parsing-processor.ts:dispatchChunkParseRound->Method:gitnexus/src/core/ingestion/workers/worker-pool.ts:WorkerPool.dispatchGroups#2:read:398:25:398:50',
       reason: 'read',
-      sourceId: 'Function:cimigraph/src/core/ingestion/parsing-processor.ts:dispatchChunkParseRound',
+      sourceId: 'Function:gitnexus/src/core/ingestion/parsing-processor.ts:dispatchChunkParseRound',
       targetId:
-        'Method:cimigraph/src/core/ingestion/workers/worker-pool.ts:WorkerPool.dispatchGroups#2',
+        'Method:gitnexus/src/core/ingestion/workers/worker-pool.ts:WorkerPool.dispatchGroups#2',
       type: 'ACCESSES',
     });
     const kept = JSON.stringify({

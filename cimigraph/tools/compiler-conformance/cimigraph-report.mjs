@@ -113,7 +113,7 @@ function collectGraphEdges(
   return edges;
 }
 
-export function gitNexusCallReport(
+export function cimigraphCallReport(
   result,
   { names, ambiguousReasons = [], excludeEdgeReasons = [], typeCaller },
 ) {

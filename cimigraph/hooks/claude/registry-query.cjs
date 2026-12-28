@@ -6,7 +6,7 @@ const { spawnSync } = require('child_process');
 
 // Hooks are copied into editor-specific directories and run without the
 // package's TypeScript modules. Keep their on-disk names centralized here.
-const GITNEXUS_DIR = '.cimigraph';
+const CIMIGRAPH_DIR = '.cimigraph';
 const INDEX_METADATA_FILE = 'cimigraph.json';
 const LEGACY_METADATA_FILE = 'meta.json';
 const LBUG_DIRECTORY = 'lbug';
@@ -296,7 +296,7 @@ function resolveEntryStoragePath(entry) {
     }
     return path.resolve(entry.storagePath);
   }
-  return path.resolve(path.join(entry.path, GITNEXUS_DIR));
+  return path.resolve(path.join(entry.path, CIMIGRAPH_DIR));
 }
 
 // A single path segment: `..repo-<hash>` is a legal slot name, `..` is not.
@@ -358,7 +358,7 @@ function findLocalOwnedRepo(cwd, spawnCwd = cwd) {
   const { repoPaths, branch } = registryPathsForCwd(cwd, spawnCwd);
   let current = canonicalize(cwd);
   for (let hops = 0; hops <= LOCAL_OWNED_PARENT_HOPS && current; hops++) {
-    const storagePath = path.join(current, GITNEXUS_DIR);
+    const storagePath = path.join(current, CIMIGRAPH_DIR);
     if (hasLocalIndexSignal(storagePath)) {
       const metadata = readIndexMetadata(storagePath);
       if (isOwnedStorage(current, storagePath, true, metadata)) {
@@ -415,7 +415,7 @@ function findRegisteredRepo(cwd, spawnCwd = cwd) {
     const storagePath = resolveEntryStoragePath(entry);
     if (!storagePath) continue;
     const repositoryLocal = samePath(
-      canonicalize(path.join(entry.path, GITNEXUS_DIR)),
+      canonicalize(path.join(entry.path, CIMIGRAPH_DIR)),
       canonicalize(storagePath),
     );
     const ownershipMetadata = readIndexMetadata(storagePath);

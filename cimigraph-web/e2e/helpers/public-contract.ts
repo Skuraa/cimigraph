@@ -11,10 +11,10 @@ export const TOKEN_LEAK = 'ghs_secret_e2e_token';
 export const MISSING_GITHUB = 'https://github.com/cimigraph-e2e-missing/no-such-repo';
 
 const GALLERY_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'screenshots');
-const GITNEXUS_DIR = path.resolve(process.cwd(), '..', 'cimigraph');
-const TSX_BIN = path.join(GITNEXUS_DIR, 'node_modules', '.bin', 'tsx');
-const CLI_TS = path.join(GITNEXUS_DIR, 'src', 'cli', 'index.ts');
-const CLI_DIST = path.join(GITNEXUS_DIR, 'dist', 'cli', 'index.js');
+const CIMIGRAPH_DIR = path.resolve(process.cwd(), '..', 'cimigraph');
+const TSX_BIN = path.join(CIMIGRAPH_DIR, 'node_modules', '.bin', 'tsx');
+const CLI_TS = path.join(CIMIGRAPH_DIR, 'src', 'cli', 'index.ts');
+const CLI_DIST = path.join(CIMIGRAPH_DIR, 'dist', 'cli', 'index.js');
 /** Per-request bound so a stalled connection cannot outlive a helper's deadline. */
 const REQUEST_TIMEOUT_MS = 30_000;
 /** POST /api/analyze allows 10/min per IP; 409 polling must not burn that budget. */
@@ -68,7 +68,7 @@ export async function startLiveBackend(): Promise<LiveBackend> {
   const fixtures = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'gn-e2e-fx-')));
   const { cmd, args } = serveArgs(port);
   const child = spawn(cmd, args, {
-    cwd: GITNEXUS_DIR,
+    cwd: CIMIGRAPH_DIR,
     env: {
       ...process.env,
       CIMIGRAPH_HOME: home,

@@ -41,7 +41,7 @@ vi.mock('../../src/core/lbug/pool-adapter.js', () => ({
 
 describe('readRegistryStrict', () => {
   let tmpHome: Awaited<ReturnType<typeof createTempDir>>;
-  let savedGitnexusHome: string | undefined;
+  let savedCimigraphHome: string | undefined;
   let registryPath: string;
 
   /** A row every field of which the resolution path can use. */
@@ -76,14 +76,14 @@ describe('readRegistryStrict', () => {
 
   beforeEach(async () => {
     tmpHome = await createTempDir('cimigraph-registry-strict-');
-    savedGitnexusHome = process.env.CIMIGRAPH_HOME;
+    savedCimigraphHome = process.env.CIMIGRAPH_HOME;
     process.env.CIMIGRAPH_HOME = tmpHome.dbPath;
     registryPath = path.join(tmpHome.dbPath, 'registry.json');
   });
 
   afterEach(async () => {
-    if (savedGitnexusHome === undefined) delete process.env.CIMIGRAPH_HOME;
-    else process.env.CIMIGRAPH_HOME = savedGitnexusHome;
+    if (savedCimigraphHome === undefined) delete process.env.CIMIGRAPH_HOME;
+    else process.env.CIMIGRAPH_HOME = savedCimigraphHome;
     await tmpHome.cleanup();
   });
 

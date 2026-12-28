@@ -61,7 +61,7 @@ function failBranchRemovalOnce(directory: string) {
 describe('adoptFlatBranchLabel — rm failure keeps the branch summary (#2364 F4)', () => {
   let tmpHome: Awaited<ReturnType<typeof createTempDir>>;
   let tmpRepo: Awaited<ReturnType<typeof createTempDir>>;
-  let savedGitnexusHome: string | undefined;
+  let savedCimigraphHome: string | undefined;
 
   const metaFor = (branch: string, lastCommit: string): RepoMeta => ({
     repoPath: '',
@@ -74,15 +74,15 @@ describe('adoptFlatBranchLabel — rm failure keeps the branch summary (#2364 F4
   beforeEach(async () => {
     tmpHome = await createTempDir('cimigraph-rm-failure-home-');
     tmpRepo = await createTempDir('cimigraph-rm-failure-repo-');
-    savedGitnexusHome = process.env.CIMIGRAPH_HOME;
+    savedCimigraphHome = process.env.CIMIGRAPH_HOME;
     process.env.CIMIGRAPH_HOME = tmpHome.dbPath;
     fsCtx.rmMock.mockClear();
     fsCtx.rmMock.mockImplementation((...args) => fsCtx.realRm!(...args));
   });
 
   afterEach(async () => {
-    if (savedGitnexusHome === undefined) delete process.env.CIMIGRAPH_HOME;
-    else process.env.CIMIGRAPH_HOME = savedGitnexusHome;
+    if (savedCimigraphHome === undefined) delete process.env.CIMIGRAPH_HOME;
+    else process.env.CIMIGRAPH_HOME = savedCimigraphHome;
     await tmpHome.cleanup();
     await tmpRepo.cleanup();
   });
@@ -159,7 +159,7 @@ describe('adoptFlatBranchLabel — rm failure keeps the branch summary (#2364 F4
 describe('removeBranchSlot — rm failure keeps the branch summary (#3331)', () => {
   let tmpHome: Awaited<ReturnType<typeof createTempDir>>;
   let tmpRepo: Awaited<ReturnType<typeof createTempDir>>;
-  let savedGitnexusHome: string | undefined;
+  let savedCimigraphHome: string | undefined;
 
   const metaFor = (branch: string, lastCommit: string): RepoMeta => ({
     repoPath: '',
@@ -172,15 +172,15 @@ describe('removeBranchSlot — rm failure keeps the branch summary (#3331)', () 
   beforeEach(async () => {
     tmpHome = await createTempDir('cimigraph-stale-rm-failure-home-');
     tmpRepo = await createTempDir('cimigraph-stale-rm-failure-repo-');
-    savedGitnexusHome = process.env.CIMIGRAPH_HOME;
+    savedCimigraphHome = process.env.CIMIGRAPH_HOME;
     process.env.CIMIGRAPH_HOME = tmpHome.dbPath;
     fsCtx.rmMock.mockClear();
     fsCtx.rmMock.mockImplementation((...args) => fsCtx.realRm!(...args));
   });
 
   afterEach(async () => {
-    if (savedGitnexusHome === undefined) delete process.env.CIMIGRAPH_HOME;
-    else process.env.CIMIGRAPH_HOME = savedGitnexusHome;
+    if (savedCimigraphHome === undefined) delete process.env.CIMIGRAPH_HOME;
+    else process.env.CIMIGRAPH_HOME = savedCimigraphHome;
     await tmpHome.cleanup();
     await tmpRepo.cleanup();
   });

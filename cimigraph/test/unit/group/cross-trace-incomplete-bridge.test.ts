@@ -159,7 +159,7 @@ describe('cross-repo trace over a bridge built from an incomplete sync', () => {
 
   const run = (p: GroupToolPort, extraParams: Record<string, unknown> = {}): Promise<unknown> =>
     runGroupTrace(
-      { port: p, gitnexusDir: home },
+      { port: p, cimigraphDir: home },
       { name: 'waveful', from: 'callUsers', to: 'getUsers', ...extraParams },
     );
 

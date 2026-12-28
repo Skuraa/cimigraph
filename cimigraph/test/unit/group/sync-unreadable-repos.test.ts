@@ -732,7 +732,7 @@ describe('the preserve path and the bridge metadata beside it', () => {
 
   const runImpact = () =>
     runGroupImpact(
-      { port: makeGroupToolPort(home), gitnexusDir: home },
+      { port: makeGroupToolPort(home), cimigraphDir: home },
       { name: 'waveful', repo: 'app/backend', target: 'publish', direction: 'upstream' },
     );
 

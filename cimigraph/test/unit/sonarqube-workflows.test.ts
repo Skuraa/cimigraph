@@ -48,7 +48,7 @@ type Workflow = {
 };
 
 const root = path.resolve(__dirname, '../../..');
-const workflowPath = (name: string) => path.join(root, '.github/workflows', name + '.yml');
+const workflowPath = (name: string) => path.join(root, '.github/reference-workflows', name + '.yml');
 const workflowText = (name: string) => readFileSync(workflowPath(name), 'utf8');
 const workflow = (name: string) => load(workflowText(name)) as Workflow;
 

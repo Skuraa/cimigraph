@@ -32,6 +32,7 @@ spec:
           env:
             - {name: KB_ID, value: kb-demo}
             - {name: GRAPH_ID, value: billing}
+            - {name: CIMIGRAPH_GRAPH_NAME, value: "$(GRAPH_ID)"}
             - {name: HOME, value: /work}
             - {name: CIMIGRAPH_HOME, value: /work/.cimigraph}
             - name: DATABASE_URL

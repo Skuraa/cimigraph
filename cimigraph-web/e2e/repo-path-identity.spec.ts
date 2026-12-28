@@ -62,7 +62,7 @@ interface RepoListEntry {
 }
 
 let tempRoot = '';
-let gitnexusHome = '';
+let cimigraphHome = '';
 let server: ChildProcess | undefined;
 let serverLog = '';
 let serverExited: number | null | undefined;
@@ -71,12 +71,12 @@ let dupePaths: string[] = [];
 
 /** Spawn the spec-owned backend and wait until it serves /api/repos. */
 async function startBackend(): Promise<void> {
-  gitnexusHome = fs.mkdtempSync(path.join(os.tmpdir(), 'gn-dupe-home-'));
+  cimigraphHome = fs.mkdtempSync(path.join(os.tmpdir(), 'gn-dupe-home-'));
   server = spawn(
     process.execPath,
     [CLI_PATH, 'serve', '--port', String(BACKEND_PORT), '--host', '127.0.0.1'],
     {
-      env: { ...process.env, CIMIGRAPH_HOME: gitnexusHome },
+      env: { ...process.env, CIMIGRAPH_HOME: cimigraphHome },
       stdio: ['ignore', 'pipe', 'pipe'],
     },
   );
@@ -218,7 +218,7 @@ test.afterAll(async () => {
   }
   try {
     if (tempRoot) fs.rmSync(tempRoot, { recursive: true, force: true });
-    if (gitnexusHome) fs.rmSync(gitnexusHome, { recursive: true, force: true });
+    if (cimigraphHome) fs.rmSync(cimigraphHome, { recursive: true, force: true });
   } catch {
     /* best-effort cleanup of temp dirs */
   }

@@ -1,0 +1,6 @@
+{"size":1000,"rounds":40,"driver":"postgres","registry":{"p50ms":1.41,"p95ms":1.92},"database":{"p50ms":0.656,"p95ms":0.861},"p50Speedup":2.15,"p95Speedup":2.23}
+{"size":50000,"rounds":40,"driver":"postgres","registry":{"p50ms":44.31,"p95ms":48.189},"database":{"p50ms":0.677,"p95ms":0.903},"p50Speedup":65.45,"p95Speedup":53.37}
+{"size":100000,"rounds":40,"driver":"postgres","registry":{"p50ms":96.719,"p95ms":122.362},"database":{"p50ms":0.676,"p95ms":0.957},"p50Speedup":143.08,"p95Speedup":127.86}
+{"size":1000,"rounds":40,"driver":"postgres","registry":{"p50ms":1.381,"p95ms":1.882},"database":{"p50ms":0.655,"p95ms":0.959},"p50Speedup":2.11,"p95Speedup":1.96}
+{"size":50000,"rounds":40,"driver":"postgres","registry":{"p50ms":43.402,"p95ms":49.739},"database":{"p50ms":0.715,"p95ms":1.097},"p50Speedup":60.7,"p95Speedup":45.34}
+{"size":100000,"rounds":40,"driver":"postgres","registry":{"p50ms":94.515,"p95ms":120.122},"database":{"p50ms":0.744,"p95ms":1.083},"p50Speedup":127.04,"p95Speedup":110.92}

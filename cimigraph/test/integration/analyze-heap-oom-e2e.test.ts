@@ -10,7 +10,7 @@ const repoRoot = path.resolve(testDir, '../..');
 const distCli = path.join(repoRoot, 'dist', 'cli', 'index.js');
 const fixtureSource = path.resolve(testDir, '..', 'fixtures', 'mini-repo');
 
-const runAnalyzeWithForcedOom = (cwd: string, gitnexusHome: string) =>
+const runAnalyzeWithForcedOom = (cwd: string, cimigraphHome: string) =>
   spawnSync(process.execPath, [distCli, 'analyze'], {
     cwd,
     encoding: 'utf8',
@@ -21,7 +21,7 @@ const runAnalyzeWithForcedOom = (cwd: string, gitnexusHome: string) =>
       // This suite EXERCISES the heap respawn; the suite-wide
       // CIMIGRAPH_MEMORY=off opt-out (vitest.config.ts) must not apply here.
       CIMIGRAPH_MEMORY: '1',
-      CIMIGRAPH_HOME: gitnexusHome,
+      CIMIGRAPH_HOME: cimigraphHome,
       NODE_OPTIONS: '',
       CIMIGRAPH_TEST_RESPAWN_HEAP_MB: '32',
       CIMIGRAPH_TEST_FORCE_HEAP_OOM: '1',
@@ -38,7 +38,7 @@ describe('analyze OOM guidance (real child-process OOM)', () => {
     }
 
     const oomTestRepoParent = fs.mkdtempSync(path.join(os.tmpdir(), 'gn-oom-e2e-repo-'));
-    const oomTestGitnexusHome = fs.mkdtempSync(path.join(os.tmpdir(), 'gn-oom-e2e-home-'));
+    const oomTestCimigraphHome = fs.mkdtempSync(path.join(os.tmpdir(), 'gn-oom-e2e-home-'));
     const repoPath = path.join(oomTestRepoParent, 'mini-repo');
 
     fs.cpSync(fixtureSource, repoPath, { recursive: true });
@@ -57,7 +57,7 @@ describe('analyze OOM guidance (real child-process OOM)', () => {
     });
 
     try {
-      const result = runAnalyzeWithForcedOom(repoPath, oomTestGitnexusHome);
+      const result = runAnalyzeWithForcedOom(repoPath, oomTestCimigraphHome);
       const combinedOutput = `${result.stderr}\n${result.stdout}`;
 
       expect(result.status).not.toBeNull();
@@ -71,7 +71,7 @@ describe('analyze OOM guidance (real child-process OOM)', () => {
       );
     } finally {
       fs.rmSync(oomTestRepoParent, { recursive: true, force: true });
-      fs.rmSync(oomTestGitnexusHome, { recursive: true, force: true });
+      fs.rmSync(oomTestCimigraphHome, { recursive: true, force: true });
     }
   }, 60_000);
 });

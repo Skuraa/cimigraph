@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 type Step = { id?: string; name?: string; run?: string; with?: Record<string, unknown> };
 const workflow = load(
-  readFileSync(path.resolve(__dirname, '../../../.github/workflows/publish.yml'), 'utf8'),
+  readFileSync(path.resolve(__dirname, '../../../.github/reference-workflows/publish.yml'), 'utf8'),
 ) as { jobs: { publish: { steps: Step[] } } };
 const steps = workflow.jobs.publish.steps;
 const script = steps.find((step) => step.id === 'notes-baseline')?.run;

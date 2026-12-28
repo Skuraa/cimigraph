@@ -52,15 +52,15 @@ export function parseHookOutput(
 // asserts the hook's real PATH auto-detection rather than env-var forcing.
 
 /** Names a global `cimigraph` may take on each platform (for scrub + fabricate). */
-function gitNexusLauncherNames(): string[] {
+function cimigraphLauncherNames(): string[] {
   return process.platform === 'win32'
     ? ['cimigraph', 'cimigraph.cmd', 'cimigraph.bat', 'cimigraph.exe', 'cimigraph.ps1']
     : ['cimigraph'];
 }
 
 /** True if `dir` holds a runnable `cimigraph` launcher (isFile + X_OK on POSIX). */
-function hasGitNexusLauncher(dir: string): boolean {
-  return gitNexusLauncherNames().some((name) => {
+function hasCimigraphLauncher(dir: string): boolean {
+  return cimigraphLauncherNames().some((name) => {
     const candidate = path.join(dir, name);
     try {
       if (!fs.statSync(candidate).isFile()) return false;
@@ -95,19 +95,28 @@ function writeImmediateShellExecutable(filePath: string, stdout: string, markerP
       (markerPath ? `: > ${shellQuote(markerPath)}\n` : '') +
       `printf %s ${shellQuote(stdout)}\n`,
   );
+  // On macOS a newly written executable can take longer to launch than
+  // the real ps probe's 500 ms deadline. Prime only side-effect-free fakes.
+  // Marker, sleep and signal fixtures must still run first inside the hook.
+  if (process.platform === 'darwin' && !markerPath) {
+    const first = spawnSync(filePath, [], { encoding: 'utf8', timeout: 5000 });
+    if (first.status !== 0 || first.stdout !== stdout) {
+      throw new Error(`Failed to initialize hook fixture ${path.basename(filePath)}`);
+    }
+  }
 }
 
 export function createHookToolDir(options: {
-  gitnexusStderr?: string;
-  gitnexusMarkerPath?: string;
+  cimigraphStderr?: string;
+  cimigraphMarkerPath?: string;
   /** Fake cimigraph CLI writes the arguments it received here, as a JSON array. */
-  gitnexusArgsPath?: string;
+  cimigraphArgsPath?: string;
   /** Fake cimigraph CLI writes its own PID here as its FIRST statement, minimizing detection latency for augment orphan-reaping tests (#2163 follow-up). */
-  gitnexusPidFile?: string;
+  cimigraphPidFile?: string;
   /** Fake cimigraph CLI sleeps this long instead of exiting — models a hung augment child. */
-  gitnexusSleepMs?: number;
+  cimigraphSleepMs?: number;
   /** Fake cimigraph CLI traps SIGTERM as a no-op before sleeping — models an unkillable CLI that only SIGKILL can end (#2163 follow-up). */
-  gitnexusIgnoreSigterm?: boolean;
+  cimigraphIgnoreSigterm?: boolean;
   lsofOutput?: string;
   lsofOutputLines?: string[];
   psOutput?: string;
@@ -121,27 +130,27 @@ export function createHookToolDir(options: {
   lsofIgnoreSigterm?: boolean;
 }) {
   const binDir = fs.mkdtempSync(path.join(os.tmpdir(), 'cimigraph-hook-bin-'));
-  const gitnexusStderr = JSON.stringify(options.gitnexusStderr ?? '');
-  const markerPath = JSON.stringify(options.gitnexusMarkerPath ?? '');
+  const cimigraphStderr = JSON.stringify(options.cimigraphStderr ?? '');
+  const markerPath = JSON.stringify(options.cimigraphMarkerPath ?? '');
 
   // Composable prologue (mirrors the fake-lsof one below): pidFile write MUST
   // stay the first statement (see the option docs above); the SIGTERM trap
   // MUST be installed before any sleep.
-  const fakeGitNexus =
+  const fakeCimigraph =
     `#!/usr/bin/env node\nconst fs = require('fs');\n` +
-    (options.gitnexusPidFile != null
-      ? `fs.writeFileSync(${JSON.stringify(options.gitnexusPidFile)}, String(process.pid));\n`
+    (options.cimigraphPidFile != null
+      ? `fs.writeFileSync(${JSON.stringify(options.cimigraphPidFile)}, String(process.pid));\n`
       : '') +
-    (options.gitnexusIgnoreSigterm ? `process.on('SIGTERM', () => {});\n` : '') +
+    (options.cimigraphIgnoreSigterm ? `process.on('SIGTERM', () => {});\n` : '') +
     `const marker = ${markerPath};\nif (marker) fs.writeFileSync(marker, 'called');\n` +
-    (options.gitnexusArgsPath != null
-      ? `fs.writeFileSync(${JSON.stringify(options.gitnexusArgsPath)}, JSON.stringify(process.argv.slice(2)));\n`
+    (options.cimigraphArgsPath != null
+      ? `fs.writeFileSync(${JSON.stringify(options.cimigraphArgsPath)}, JSON.stringify(process.argv.slice(2)));\n`
       : '') +
-    (options.gitnexusSleepMs != null
-      ? `setTimeout(() => {}, ${Number(options.gitnexusSleepMs)});\n`
-      : `process.stderr.write(${gitnexusStderr});\n`);
-  writeExecutable(path.join(binDir, 'cimigraph'), fakeGitNexus);
-  writeExecutable(path.join(binDir, 'cimigraph-cli.js'), fakeGitNexus);
+    (options.cimigraphSleepMs != null
+      ? `setTimeout(() => {}, ${Number(options.cimigraphSleepMs)});\n`
+      : `process.stderr.write(${cimigraphStderr});\n`);
+  writeExecutable(path.join(binDir, 'cimigraph'), fakeCimigraph);
+  writeExecutable(path.join(binDir, 'cimigraph-cli.js'), fakeCimigraph);
 
   const lsofOutput =
     options.lsofOutputLines != null
@@ -265,12 +274,12 @@ export function hookEnv(binDir: string) {
  * (or fail) for the wrong reason. Mirrors the hook's own detection — isFile() +
  * X_OK — rather than a bare existsSync.
  */
-export function pathWithoutGitNexus(
+export function pathWithoutCimigraph(
   pathValue: string = process.env.PATH || process.env.Path || process.env.path || '',
 ): string {
   return pathValue
     .split(path.delimiter)
-    .filter((dir) => dir && !hasGitNexusLauncher(dir))
+    .filter((dir) => dir && !hasCimigraphLauncher(dir))
     .join(path.delimiter);
 }
 
@@ -289,7 +298,7 @@ export function envWithPath(pathValue: string): NodeJS.ProcessEnv {
  * puts it first (with all other cimigraph launchers scrubbed). Caller must invoke
  * cleanup() to remove the temp dir.
  */
-export function createGitNexusPathEntry(): { pathValue: string; cleanup: () => void } {
+export function createCimigraphPathEntry(): { pathValue: string; cleanup: () => void } {
   const binDir = fs.mkdtempSync(path.join(os.tmpdir(), 'cimigraph-path-'));
   const launcher = path.join(binDir, process.platform === 'win32' ? 'cimigraph.cmd' : 'cimigraph');
   fs.writeFileSync(
@@ -299,7 +308,7 @@ export function createGitNexusPathEntry(): { pathValue: string; cleanup: () => v
   if (process.platform !== 'win32') fs.chmodSync(launcher, 0o755);
 
   return {
-    pathValue: [binDir, pathWithoutGitNexus()].filter(Boolean).join(path.delimiter),
+    pathValue: [binDir, pathWithoutCimigraph()].filter(Boolean).join(path.delimiter),
     cleanup: () => fs.rmSync(binDir, { recursive: true, force: true }),
   };
 }

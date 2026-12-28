@@ -60,12 +60,12 @@ const fs = require('fs');
 const path = require('path');
 const { spawnSync } = require('child_process');
 
-function isGitNexusServerCommand(command) {
+function isCimigraphServerCommand(command) {
   const hasServerMode = /(?:^|\s)(mcp|serve)(?:\s|$)/.test(command);
-  const hasGitNexus =
+  const hasCimigraph =
     /(?:^|[/\\\s])cimigraph(?:\.cmd)?(?:\s|$)/.test(command) ||
     /node_modules[/\\]cimigraph[/\\]/.test(command);
-  return hasServerMode && hasGitNexus;
+  return hasServerMode && hasCimigraph;
 }
 
 // CIMIGRAPH_DEBUG-gated stderr diagnostics. Reuses the exact gating predicate the
@@ -254,7 +254,7 @@ function getWindowsRmListEncodedCommand() {
   return windowsRmListPsEncodedCommandCache;
 }
 
-function hasGitNexusServerOwnerWindows(dbPathAbs, myPid) {
+function hasCimigraphServerOwnerWindows(dbPathAbs, myPid) {
   const encoded = getWindowsRmListEncodedCommand();
   if (!encoded) return false;
   const psExe = resolveWindowsPowerShellPath();
@@ -291,7 +291,7 @@ function hasGitNexusServerOwnerWindows(dbPathAbs, myPid) {
     const procId = Number(row.pid);
     const cmd = String(row.cmd || '');
     if (!Number.isFinite(procId) || procId === myPid) continue;
-    if (isGitNexusServerCommand(cmd)) return true;
+    if (isCimigraphServerCommand(cmd)) return true;
   }
   return false;
 }
@@ -460,7 +460,7 @@ function readLinuxCmdline(procRoot, pidStr, cap, outOfBudget) {
       // token and a mode token are present (iscimigraphServerCommand is exactly
       // that conjunction). A partial read missing either token is undecided —
       // the missing one may lie past the chunk boundary — so it keeps reading.
-      if (isGitNexusServerCommand(text)) break; // decided (positive)
+      if (isCimigraphServerCommand(text)) break; // decided (positive)
       if (bytes < chunkCap) break; // EOF: full cmdline read, definitive
       if (offset >= HARD_CEIL) break; // bounded escalation only
       // Budget gate the escalation: a single huge-argv candidate must not burn
@@ -504,7 +504,7 @@ function resolveLinuxProcBudgetMs() {
 // 'timeout' (the per-scan budget was exhausted before a verdict). The name is
 // pinned by a source-contract test; only the return TYPE changed (#2180:
 // boolean -> tri-state, so the dispatcher can fail-closed on 'timeout').
-function linuxProcScanFindGitNexusServer(dbPathAbs, myPid) {
+function linuxProcScanFindCimigraphServer(dbPathAbs, myPid) {
   const budget = resolveLinuxProcBudgetMs();
   // A non-positive budget is an explicit, deterministic "no time to scan" =>
   // immediate timeout (the #2180 test vector, and the only correct reading of
@@ -554,7 +554,7 @@ function linuxProcScanFindGitNexusServer(dbPathAbs, myPid) {
     // through iscimigraphServerCommand as a non-candidate — a real owner whose
     // escalation timed out must not be silently dropped (would fail-OPEN).
     if (cmdline === CMDLINE_TIMEOUT) return 'timeout';
-    if (!isGitNexusServerCommand(cmdline)) continue;
+    if (!isCimigraphServerCommand(cmdline)) continue;
     candidates.push(ent.name);
   }
 
@@ -640,7 +640,7 @@ function linuxProcScanFindGitNexusServer(dbPathAbs, myPid) {
   return 'not-owned';
 }
 
-function unixLsofPsFindGitNexusServer(dbPathAbs, myPid) {
+function unixLsofPsFindCimigraphServer(dbPathAbs, myPid) {
   const guard = resolveUnixGuardTimeout();
   // An explicit missing override models ENOENT and must fail open instead of
   // falling through to a host binary with different process-table visibility.
@@ -701,7 +701,7 @@ function unixLsofPsFindGitNexusServer(dbPathAbs, myPid) {
     // for exit-code-propagating wrappers / external SIGKILL).
     if (guard && ps.status === null && ps.signal) return true;
     if (guard && (ps.status === 124 || ps.status === 137)) return true;
-    if (isGitNexusServerCommand(ps.stdout || '')) return true;
+    if (isCimigraphServerCommand(ps.stdout || '')) return true;
   }
   return false;
 }
@@ -710,12 +710,12 @@ function unixLsofPsFindGitNexusServer(dbPathAbs, myPid) {
  * @param {string} dbPath Absolute or relative path to the DB file (e.g. .../lbug).
  * @param {number} myPid Current process PID (hook runner), excluded from matches.
  */
-function hasGitNexusDbLockedByGitNexusServer(dbPath, myPid) {
+function hasCimigraphDbLockedByCimigraphServer(dbPath, myPid) {
   if (!fs.existsSync(dbPath)) return false;
   const dbPathAbs = path.resolve(dbPath);
 
   if (process.platform === 'win32') {
-    return hasGitNexusServerOwnerWindows(dbPathAbs, myPid);
+    return hasCimigraphServerOwnerWindows(dbPathAbs, myPid);
   }
 
   if (process.platform === 'linux') {
@@ -724,22 +724,22 @@ function hasGitNexusDbLockedByGitNexusServer(dbPath, myPid) {
     // needed; the old lsof fallback ETIMEDOUT'd and failed closed on these same
     // hosts anyway, only slower and with the orphan risk). 'not-owned' is the
     // only false. See the fail matrix in the file header.
-    const verdict = linuxProcScanFindGitNexusServer(dbPathAbs, myPid);
+    const verdict = linuxProcScanFindCimigraphServer(dbPathAbs, myPid);
     return verdict !== 'not-owned';
   }
 
-  return unixLsofPsFindGitNexusServer(dbPathAbs, myPid);
+  return unixLsofPsFindCimigraphServer(dbPathAbs, myPid);
 }
 
 module.exports = {
-  hasGitNexusDbLockedByGitNexusServer,
+  hasCimigraphDbLockedByCimigraphServer,
   // Exported for white-box unit tests that must assert the tri-state verdict
   // ('owned' | 'not-owned' | 'timeout') directly — the dispatcher collapses
   // timeout and owned to the same boolean true, so the boolean API alone cannot
   // distinguish the F1 EACCES->timeout fix from the old EACCES->owned bug. The
   // Probe interface already declares this optional. Linux-only by contract; the
   // name is pinned by a source-contract test.
-  linuxProcScanFindGitNexusServer,
+  linuxProcScanFindCimigraphServer,
   // #2163 follow-up: the hook adapters wrap the augment CLI in the same
   // guard. Returns a self-tested, always-ABSOLUTE wrapper path: the built-in
   // candidates are absolute, and a CIMIGRAPH_HOOK_TIMEOUT_PATH override is

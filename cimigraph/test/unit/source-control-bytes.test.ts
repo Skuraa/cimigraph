@@ -105,7 +105,7 @@ const SOURCE_EXTENSIONS =
  * appears in, and matched case-sensitively, which is how git stores the path.
  */
 const SOURCE_BASENAMES =
-  /^(?:Dockerfile(?:\..+)?|CODEOWNERS|LICENSE|SHA256SUMS|pre-commit|\.(?:cursorrules|dockerignore|git-blame-ignore-revs|gitattributes|gitignore|gitkeep|gitleaksignore|npmignore|prettierignore|prettierrc|windsurfrules))$/;
+  /^(?:Dockerfile(?:\..+)?|CODEOWNERS|LICENSE|NOTICE|SHA256SUMS|pre-commit|\.(?:cursorrules|dockerignore|git-blame-ignore-revs|gitattributes|gitignore|gitkeep|gitleaksignore|npmignore|prettierignore|prettierrc|windsurfrules))$/;
 
 /** Scope of the wider control-byte rule. git paths are always `/`-separated. */
 const STRICT_SOURCE_ROOT = 'cimigraph/src/';
@@ -443,9 +443,9 @@ describe('source hygiene', () => {
     // The basename half. An end-anchored EXTENSION regex cannot reach any of
     // these however far its alternation is widened, so widening alone would
     // have left all of them outside the guard.
-    expect(collected).toContain('.devcontainer/Dockerfile');
-    expect(collected).toContain('.github/CODEOWNERS');
-    expect(collected).toContain('.husky/pre-commit');
+    expect(collected).toContain('Dockerfile.enterprise');
+    expect(collected).toContain('Dockerfile.cli');
+    expect(collected).toContain('NOTICE');
     expect(collected).toContain('LICENSE');
     expect(byExtension('.gitignore')).toBeGreaterThan(0);
     expect(byExtension('.prettierrc')).toBeGreaterThan(0);

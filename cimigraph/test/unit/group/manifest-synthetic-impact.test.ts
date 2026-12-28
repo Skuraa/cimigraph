@@ -103,7 +103,7 @@ describe('group impact through manifest-only endpoints', () => {
     });
 
     const result = await runGroupImpact(
-      { port, gitnexusDir: home },
+      { port, cimigraphDir: home },
       {
         name: 'waveful',
         repo: 'backend',
@@ -139,7 +139,7 @@ describe('group impact through manifest-only endpoints', () => {
   it('keeps a boundary-only crossing visible when its service scope is unknown', async () => {
     const impactByUid = vi.fn(async () => null);
     const result = await runGroupImpact(
-      { port: makePort(impactByUid), gitnexusDir: home },
+      { port: makePort(impactByUid), cimigraphDir: home },
       {
         name: 'waveful',
         repo: 'backend',
@@ -164,7 +164,7 @@ describe('group impact through manifest-only endpoints', () => {
   it('labels a synthetic endpoint as manifest even when exact matching emitted the link', async () => {
     bridgeRows.value[0].matchType = 'exact';
     const result = await runGroupImpact(
-      { port: makePort(vi.fn(async () => null)), gitnexusDir: home },
+      { port: makePort(vi.fn(async () => null)), cimigraphDir: home },
       {
         name: 'waveful',
         repo: 'backend',
@@ -197,7 +197,7 @@ describe('group impact through manifest-only endpoints', () => {
       affected_processes: [{ name: 'dynamic-link-flow' }],
     }));
     const result = await runGroupImpact(
-      { port: makePort(impactByUid), gitnexusDir: home },
+      { port: makePort(impactByUid), cimigraphDir: home },
       {
         name: 'waveful',
         repo: 'backend',
@@ -234,7 +234,7 @@ describe('group impact through manifest-only endpoints', () => {
       contractType: 'custom',
     }));
     const result = await runGroupImpact(
-      { port: makePort(vi.fn(async () => null)), gitnexusDir: home },
+      { port: makePort(vi.fn(async () => null)), cimigraphDir: home },
       {
         name: 'waveful',
         repo: 'backend',
@@ -266,7 +266,7 @@ describe('group impact through manifest-only endpoints', () => {
     });
 
     const result = await runGroupImpact(
-      { port, gitnexusDir: home },
+      { port, cimigraphDir: home },
       {
         name: 'waveful',
         repo: 'backend',

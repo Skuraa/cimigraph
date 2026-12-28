@@ -268,7 +268,7 @@ setTimeout(async () => {
     NODE_PATH: '',
     CIMIGRAPH_HOOK_CLI_PATH: '',
     CIMIGRAPH_DEBUG: '',
-    __GITNEXUS_HOOK_MODE: '',
+    __CIMIGRAPH_HOOK_MODE: '',
     __TEST_NODE: interpreter,
     __TEST_NPX: npmJs,
   };
@@ -501,7 +501,7 @@ describe('package recovery with real npm shell semantics', () => {
       const spawn = vi.fn(
         (_command: string, _args: string[], options: { env: NodeJS.ProcessEnv }) => {
           fs.writeFileSync(
-            String(options.env.__GITNEXUS_HOOK_RECEIPT),
+            String(options.env.__CIMIGRAPH_HOOK_RECEIPT),
             JSON.stringify({ runtime: pkg.hook }),
           );
           queueMicrotask(() => child.emit('close', 0));
@@ -541,7 +541,7 @@ describe('package recovery with real npm shell semantics', () => {
           ],
           expect.objectContaining({
             windowsVerbatimArguments: true,
-            env: expect.objectContaining({ __GITNEXUS_HOOK_NPX: npx }),
+            env: expect.objectContaining({ __CIMIGRAPH_HOOK_NPX: npx }),
           }),
         );
       }

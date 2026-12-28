@@ -55,7 +55,7 @@ interface CjsModule {
     deps?: { pnpmMajor?: number | null; pnpmMinor?: number | null },
   ) => string[];
   resolveInvocationMode: (
-    probe?: (command: string, gitnexusWrapper?: boolean) => string | null,
+    probe?: (command: string, cimigraphWrapper?: boolean) => string | null,
     deps?: {
       npmMajor?: number | null;
       pnpmMajor?: number | null;
@@ -72,7 +72,7 @@ interface CjsModule {
   ) => string | null;
   buildRunnerArgv: (
     mode: 'cimigraph' | 'pnpm' | 'npx' | 'bun',
-    gitnexusArgs: string[],
+    cimigraphArgs: string[],
     deps?: { pnpmMajor?: number | null; pnpmMinor?: number | null },
   ) => { program: string; args: string[] };
   NPX_REF: string;

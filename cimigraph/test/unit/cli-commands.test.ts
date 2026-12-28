@@ -41,13 +41,13 @@ describe('CLI commands', () => {
 
       expect(Array.isArray(marketplaceManifest.plugins)).toBe(true);
 
-      const gitnexusEntries = (marketplaceManifest.plugins ?? []).filter(
+      const cimigraphEntries = (marketplaceManifest.plugins ?? []).filter(
         (plugin) => plugin.name === 'cimigraph',
       );
 
-      expect(gitnexusEntries).toHaveLength(1);
+      expect(cimigraphEntries).toHaveLength(1);
       expect(pluginManifest.version).toBe(pkg.default.version);
-      expect(gitnexusEntries[0]?.version).toBe(pkg.default.version);
+      expect(cimigraphEntries[0]?.version).toBe(pkg.default.version);
     });
 
     it('keeps Codex plugin manifests aligned with the cimigraph release version', async () => {
@@ -61,13 +61,13 @@ describe('CLI commands', () => {
 
       expect(Array.isArray(marketplaceManifest.plugins)).toBe(true);
 
-      const gitnexusEntries = (marketplaceManifest.plugins ?? []).filter(
+      const cimigraphEntries = (marketplaceManifest.plugins ?? []).filter(
         (plugin) => plugin.name === 'cimigraph',
       );
 
-      expect(gitnexusEntries).toHaveLength(1);
+      expect(cimigraphEntries).toHaveLength(1);
       expect(pluginManifest.version).toBe(pkg.default.version);
-      expect(gitnexusEntries[0]?.version).toBe(pkg.default.version);
+      expect(cimigraphEntries[0]?.version).toBe(pkg.default.version);
     });
   });
 

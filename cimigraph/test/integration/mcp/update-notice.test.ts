@@ -250,7 +250,7 @@ describe('MCP process update notice', () => {
       const home = fs.mkdtempSync(path.join(os.tmpdir(), 'cimigraph-mcp-update-'));
       const previousHome = process.env.CIMIGRAPH_HOME;
       const previousCi = process.env.CI;
-      const previousGitnexusOptOut = process.env.CIMIGRAPH_NO_UPDATE_NOTIFIER;
+      const previousCimigraphOptOut = process.env.CIMIGRAPH_NO_UPDATE_NOTIFIER;
       const previousNoUpdate = process.env.NO_UPDATE_NOTIFIER;
       let releaseFetch: ((response: Response) => void) | undefined;
       const fetchStub = vi.fn(() =>
@@ -327,8 +327,8 @@ describe('MCP process update notice', () => {
         else process.env.CIMIGRAPH_HOME = previousHome;
         if (previousCi === undefined) delete process.env.CI;
         else process.env.CI = previousCi;
-        if (previousGitnexusOptOut === undefined) delete process.env.CIMIGRAPH_NO_UPDATE_NOTIFIER;
-        else process.env.CIMIGRAPH_NO_UPDATE_NOTIFIER = previousGitnexusOptOut;
+        if (previousCimigraphOptOut === undefined) delete process.env.CIMIGRAPH_NO_UPDATE_NOTIFIER;
+        else process.env.CIMIGRAPH_NO_UPDATE_NOTIFIER = previousCimigraphOptOut;
         if (previousNoUpdate === undefined) delete process.env.NO_UPDATE_NOTIFIER;
         else process.env.NO_UPDATE_NOTIFIER = previousNoUpdate;
         fs.rmSync(home, { recursive: true, force: true });

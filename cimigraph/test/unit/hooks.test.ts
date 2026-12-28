@@ -163,9 +163,9 @@ process.exit(child.status ?? 0);
 }
 
 let tmpDir: string;
-let gitNexusDir: string;
+let cimigraphDir: string;
 let hookHome: string;
-const originalGitNexusHome = process.env.CIMIGRAPH_HOME;
+const originalCimigraphHome = process.env.CIMIGRAPH_HOME;
 const originalNodePath = process.env.NODE_PATH;
 
 const HOOK_TEST_IDENTITY: GitIdentity = { name: 'Test', email: 'test@test.com' };
@@ -175,8 +175,8 @@ beforeAll(() => {
   // checkout as that package without invoking npm or reaching the network.
   process.env.NODE_PATH = path.resolve(__dirname, '..', '..', '..');
   tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'cimigraph-hook-test-'));
-  gitNexusDir = path.join(tmpDir, '.cimigraph');
-  fs.mkdirSync(gitNexusDir, { recursive: true });
+  cimigraphDir = path.join(tmpDir, '.cimigraph');
+  fs.mkdirSync(cimigraphDir, { recursive: true });
 
   // Initialize a bare git repo so git rev-parse HEAD works
   initGitRepo(tmpDir, HOOK_TEST_IDENTITY);
@@ -190,7 +190,7 @@ beforeAll(() => {
       {
         name: 'hook-test',
         path: tmpDir,
-        storagePath: gitNexusDir,
+        storagePath: cimigraphDir,
       },
     ]),
   );
@@ -200,8 +200,8 @@ beforeAll(() => {
 afterAll(() => {
   if (originalNodePath === undefined) delete process.env.NODE_PATH;
   else process.env.NODE_PATH = originalNodePath;
-  if (originalGitNexusHome === undefined) delete process.env.CIMIGRAPH_HOME;
-  else process.env.CIMIGRAPH_HOME = originalGitNexusHome;
+  if (originalCimigraphHome === undefined) delete process.env.CIMIGRAPH_HOME;
+  else process.env.CIMIGRAPH_HOME = originalCimigraphHome;
   fs.rmSync(hookHome, { recursive: true, force: true });
   fs.rmSync(tmpDir, { recursive: true, force: true });
 });
@@ -295,7 +295,7 @@ function runHook(
 ) {
   const { env, registryHome = hookHome } = options;
   if (registryHome === hookHome) {
-    writeHookRegistry(hookHome, [{ name: 'hook-test', path: tmpDir, storagePath: gitNexusDir }]);
+    writeHookRegistry(hookHome, [{ name: 'hook-test', path: tmpDir, storagePath: cimigraphDir }]);
   }
   return spawnHook(hookPath, input, cwd, {
     env: { ...(env ?? process.env), CIMIGRAPH_HOME: registryHome },
@@ -745,7 +745,7 @@ describe('PreToolUse concurrency guard', () => {
 // Races are driven deterministically: an fs call is wrapped so a concurrent
 // action fires at one exact point of the evictor's sequence.
 
-type AcquireHookSlot = (gitNexusDir: string) => (() => void) | null;
+type AcquireHookSlot = (cimigraphDir: string) => (() => void) | null;
 type WriteFileArgs = Parameters<typeof fs.writeFileSync>;
 type OpenArgs = Parameters<typeof fs.openSync>;
 type LstatArgs = Parameters<typeof fs.lstatSync>;
@@ -1105,7 +1105,7 @@ describe('PreToolUse concurrency guard (integration)', { retry: 1 }, () => {
   ] as const) {
     it(`${label}: hook exits silently when all MAX_INFLIGHT slots hold live pids`, async () => {
       const { spawn } = await import('child_process');
-      const lockDir = path.join(gitNexusDir, '.hook-locks');
+      const lockDir = path.join(cimigraphDir, '.hook-locks');
       fs.mkdirSync(lockDir, { recursive: true });
 
       // Spawn 3 long-sleeping node child processes to use as live PIDs.
@@ -1163,7 +1163,7 @@ describe('PreToolUse concurrency guard (integration)', { retry: 1 }, () => {
     });
 
     it(`${label}: hook reclaims a slot held by a dead pid`, () => {
-      const lockDir = path.join(gitNexusDir, '.hook-locks');
+      const lockDir = path.join(cimigraphDir, '.hook-locks');
       fs.mkdirSync(lockDir, { recursive: true });
       // PID 1 exists on every POSIX system (init); on Windows process.kill(1,0)
       // throws. Use a definitely-dead PID instead: a very large number unlikely
@@ -1206,7 +1206,7 @@ describe('PreToolUse concurrency guard (integration)', { retry: 1 }, () => {
       // O_CREAT|O_EXCL slot scheme makes this a hard cap, not the soft cap
       // that the count-then-claim approach gives.
       const { spawn } = await import('child_process');
-      const lockDir = path.join(gitNexusDir, '.hook-locks');
+      const lockDir = path.join(cimigraphDir, '.hook-locks');
       // Clean any leftover slot files.
       try {
         for (const f of fs.readdirSync(lockDir)) fs.unlinkSync(path.join(lockDir, f));
@@ -1339,9 +1339,9 @@ describe('Cross-platform DB lock probe (source)', () => {
       const p = fs.readFileSync(probePath, 'utf-8');
       expect(p).toContain('win-rm-list-json.ps1');
       expect(p).toContain('/proc/');
-      expect(p).toContain('linuxProcScanFindcimigraphServer');
-      expect(p).toContain('unixLsofPsFindcimigraphServer');
-      expect(p).toContain('hascimigraphServerOwnerWindows');
+      expect(p).toContain('linuxProcScanFindCimigraphServer');
+      expect(p).toContain('unixLsofPsFindCimigraphServer');
+      expect(p).toContain('hasCimigraphServerOwnerWindows');
       expect(p).toContain('CIMIGRAPH_HOOK_LSOF_PATH');
       expect(p).toContain('CIMIGRAPH_HOOK_POWERSHELL_PATH');
       expect(p).toContain('CIMIGRAPH_HOOK_LINUX_PROC_BUDGET_MS');
@@ -1446,7 +1446,7 @@ describe('Hook slot gates the DB-owner probe (source order, #2163)', () => {
       'function buildStaleIndexHint',
     ],
   ] as const) {
-    it(`${label}: extractPatterns → acquireHookSlot → hascimigraphServerOwner`, () => {
+    it(`${label}: extractPatterns → acquireHookSlot → hasCimigraphServerOwner`, () => {
       const source = fs.readFileSync(hookPath, 'utf-8');
       const start = source.indexOf(sliceStart);
       const end = source.indexOf(sliceEnd);
@@ -1455,7 +1455,7 @@ describe('Hook slot gates the DB-owner probe (source order, #2163)', () => {
       const slice = source.slice(start, end);
       const patternIdx = slice.indexOf('extractPatterns(');
       const acquireIdx = slice.indexOf('acquireHookSlot(');
-      const probeIdx = slice.indexOf('hascimigraphServerOwner(');
+      const probeIdx = slice.indexOf('hasCimigraphServerOwner(');
       expect(patternIdx).toBeGreaterThanOrEqual(0);
       expect(acquireIdx).toBeGreaterThan(patternIdx);
       expect(probeIdx).toBeGreaterThan(acquireIdx);
@@ -1487,13 +1487,13 @@ describe.skipIf(process.platform === 'win32')(
     ] as const) {
       it(`${label}: when all slots are full, the lsof probe never runs`, async () => {
         const { spawn } = await import('child_process');
-        const lockDir = path.join(gitNexusDir, '.hook-locks');
+        const lockDir = path.join(cimigraphDir, '.hook-locks');
         fs.mkdirSync(lockDir, { recursive: true });
         // REQUIRED: the probe's first guard is
         // `if (!fs.existsSync(dbPath)) return false;` — without a real lbug
         // file the probe never reaches lsof even before the fix and this
         // test would pass vacuously.
-        const lbugPath = path.join(gitNexusDir, 'lbug');
+        const lbugPath = path.join(cimigraphDir, 'lbug');
         fs.writeFileSync(lbugPath, '');
         const lsofMarkerPath = path.join(os.tmpdir(), `gn-hook-slotgate-${process.pid}-${label}`);
         fs.rmSync(lsofMarkerPath, { force: true });
@@ -1604,11 +1604,11 @@ describe.skipIf(process.platform === 'win32')(
         fs.copyFileSync(path.join(claudeHooksDir, helper), path.join(stageDir, helper));
       }
 
-      const lockDir = path.join(gitNexusDir, '.hook-locks');
+      const lockDir = path.join(cimigraphDir, '.hook-locks');
       fs.mkdirSync(lockDir, { recursive: true });
       // REQUIRED: without a real lbug file the probe never reaches lsof even
       // before the fix and this test would pass vacuously.
-      const lbugPath = path.join(gitNexusDir, 'lbug');
+      const lbugPath = path.join(cimigraphDir, 'lbug');
       fs.writeFileSync(lbugPath, '');
       const lsofMarkerPath = path.join(os.tmpdir(), `gn-hook-slotgate-${process.pid}-antigravity`);
       fs.rmSync(lsofMarkerPath, { force: true });
@@ -1657,7 +1657,7 @@ describe.skipIf(process.platform === 'win32')(
         expect(result.status).toBe(0);
         expect(result.stdout.trim()).toBe('');
         // Core assertion: the probe (and therefore its lsof child) never ran —
-        // runAugment bailed at the slot gate before hascimigraphServerOwner.
+        // runAugment bailed at the slot gate before hasCimigraphServerOwner.
         expect(fs.existsSync(lsofMarkerPath)).toBe(false);
       } finally {
         for (const child of sleepers) {
@@ -1719,9 +1719,9 @@ describe.skipIf(process.platform !== 'linux')(
     // +1) and the `-k` escalation SIGKILLs it 1s later, so it must be gone
     // well inside the 12s poll window. (The npx branch reaps differently —
     // `-s KILL` group-kills at budget because the CLI is a grandchild there;
-    // see the staged npx suite below.) With runcimigraphCli's wrap reverted,
+    // see the staged npx suite below.) With runCimigraphCli's wrap reverted,
     // nothing can reap it and the poll times out → red. The antigravity
-    // adapter shares the identical runcimigraphCli shape and is pinned at
+    // adapter shares the identical runCimigraphCli shape and is pinned at
     // source level (see 'Augment CLI guard wrap (source)').
     for (const [label, hookPath] of [
       ['CJS', CJS_HOOK],
@@ -1738,15 +1738,15 @@ describe.skipIf(process.platform !== 'linux')(
         // used CIMIGRAPH_HOOK_LINUX_PROC_BUDGET_MS:'1' to fall through to a fake
         // lsof; that path no longer exists on Linux — a '1' budget now fails
         // CLOSED and would skip the augment entirely.)
-        const lbugPath = path.join(gitNexusDir, 'lbug');
+        const lbugPath = path.join(cimigraphDir, 'lbug');
         fs.writeFileSync(lbugPath, '');
         const emptyProcRoot = createFakeProcRoot([]);
         const pidFile = path.join(os.tmpdir(), `gn-hook-clipid-${process.pid}-${label}`);
         fs.rmSync(pidFile, { force: true });
         const binDir = createHookToolDir({
-          gitnexusPidFile: pidFile,
-          gitnexusSleepMs: 30000,
-          gitnexusIgnoreSigterm: true,
+          cimigraphPidFile: pidFile,
+          cimigraphSleepMs: 30000,
+          cimigraphIgnoreSigterm: true,
           lsofOutput: '',
           psOutput: '',
         });
@@ -1839,7 +1839,7 @@ describe.skipIf(process.platform !== 'linux')(
             /* ignore */
           }
           // The hook claims a slot before probing; it died holding it.
-          const lockDir = path.join(gitNexusDir, '.hook-locks');
+          const lockDir = path.join(cimigraphDir, '.hook-locks');
           try {
             for (const f of fs.readdirSync(lockDir)) fs.unlinkSync(path.join(lockDir, f));
           } catch {
@@ -1887,7 +1887,7 @@ describe.skipIf(process.platform !== 'linux')(
       // (not-owned) so the augment runs through the same probe-then-spawn flow
       // as production. (Pre-#2180 this used BUDGET_MS:'1' to fall through to a
       // fake lsof; that path no longer exists on Linux.)
-      const lbugPath = path.join(gitNexusDir, 'lbug');
+      const lbugPath = path.join(cimigraphDir, 'lbug');
       fs.writeFileSync(lbugPath, '');
       const emptyProcRoot = createFakeProcRoot([]);
       const pidFile = path.join(os.tmpdir(), `gn-hook-npxclipid-${process.pid}`);
@@ -1897,9 +1897,9 @@ describe.skipIf(process.platform !== 'linux')(
       const npxMarkerPath = path.join(os.tmpdir(), `gn-hook-npxmarker-${process.pid}`);
       fs.rmSync(npxMarkerPath, { force: true });
       const binDir = createHookToolDir({
-        gitnexusPidFile: pidFile,
-        gitnexusSleepMs: 30000,
-        gitnexusIgnoreSigterm: true,
+        cimigraphPidFile: pidFile,
+        cimigraphSleepMs: 30000,
+        cimigraphIgnoreSigterm: true,
         lsofOutput: '',
         psOutput: '',
       });
@@ -2025,7 +2025,7 @@ describe.skipIf(process.platform !== 'linux')(
           /* ignore */
         }
         // The hook claims a slot before probing; it died holding it.
-        const lockDir = path.join(gitNexusDir, '.hook-locks');
+        const lockDir = path.join(cimigraphDir, '.hook-locks');
         try {
           for (const f of fs.readdirSync(lockDir)) fs.unlinkSync(path.join(lockDir, f));
         } catch {
@@ -2066,12 +2066,12 @@ describe.skipIf(process.platform === 'win32')(
     ] as const) {
       it(`${label}: augment runs and emits context with the wrapper disabled`, () => {
         const markerPath = path.join(os.tmpdir(), `gn-hook-nowrap-aug-${process.pid}-${label}`);
-        const lbugPath = path.join(gitNexusDir, 'lbug');
+        const lbugPath = path.join(cimigraphDir, 'lbug');
         fs.writeFileSync(lbugPath, '');
         fs.rmSync(markerPath, { force: true });
         const binDir = createHookToolDir({
-          gitnexusMarkerPath: markerPath,
-          gitnexusStderr: '[cimigraph] 1 related symbol found:\n\nvalidateUser (src/auth.ts)\n',
+          cimigraphMarkerPath: markerPath,
+          cimigraphStderr: '[cimigraph] 1 related symbol found:\n\nvalidateUser (src/auth.ts)\n',
           lsofOutput: '',
           psOutput: '',
         });
@@ -2127,9 +2127,9 @@ describe('Augment CLI guard wrap (source, #2163 follow-up)', () => {
   // resolver sibling to require — wrapping its augment child is the
   // "cursor probe" item on the #2163 follow-up list.
   for (const [label, hookPath] of [['Antigravity', ANTIGRAVITY_HOOK]] as const) {
-    it(`${label}: runcimigraphCli wraps via resolveUnixGuardTimeout with a ceil(ms/1000)+1 budget`, () => {
+    it(`${label}: runCimigraphCli wraps via resolveUnixGuardTimeout with a ceil(ms/1000)+1 budget`, () => {
       const source = fs.readFileSync(hookPath, 'utf-8');
-      const start = source.indexOf('function runcimigraphCli');
+      const start = source.indexOf('function runCimigraphCli');
       expect(start).toBeGreaterThanOrEqual(0);
       const end = source.indexOf('\nfunction ', start + 1);
       const fn = source.slice(start, end === -1 ? undefined : end);
@@ -2232,7 +2232,7 @@ describe('PreToolUse augmentation filtering (integration)', () => {
   ] as const) {
     it(`${label}: emits valid cimigraph augmentation context`, () => {
       const binDir = createHookToolDir({
-        gitnexusStderr: '[cimigraph] 1 related symbol found:\n\nvalidateUser (src/auth.ts)\n',
+        cimigraphStderr: '[cimigraph] 1 related symbol found:\n\nvalidateUser (src/auth.ts)\n',
       });
       try {
         const result = runHook(
@@ -2260,8 +2260,8 @@ describe('PreToolUse augmentation filtering (integration)', () => {
     it(`${label}: passes every pattern of a Bash search to augment`, () => {
       const argsPath = path.join(os.tmpdir(), 'gn-hook-bash-args-' + process.pid + '-' + label);
       const binDir = createHookToolDir({
-        gitnexusStderr: '[cimigraph] 1 related symbol found:\n\nvalidateUser (src/auth.ts)\n',
-        gitnexusArgsPath: argsPath,
+        cimigraphStderr: '[cimigraph] 1 related symbol found:\n\nvalidateUser (src/auth.ts)\n',
+        cimigraphArgsPath: argsPath,
       });
       try {
         fs.rmSync(argsPath, { force: true });
@@ -2288,8 +2288,8 @@ describe('PreToolUse augmentation filtering (integration)', () => {
     it(`${label}: queries the graph only for a Bash search that starts the line`, () => {
       const markerPath = path.join(os.tmpdir(), 'gn-hook-bash-search-' + process.pid + '-' + label);
       const binDir = createHookToolDir({
-        gitnexusStderr: '[cimigraph] 1 related symbol found:\n\nvalidateUser (src/auth.ts)\n',
-        gitnexusMarkerPath: markerPath,
+        cimigraphStderr: '[cimigraph] 1 related symbol found:\n\nvalidateUser (src/auth.ts)\n',
+        cimigraphMarkerPath: markerPath,
       });
       const run = (command: string) =>
         runHook(
@@ -2324,8 +2324,8 @@ describe('PreToolUse augmentation filtering (integration)', () => {
       const markerPath = path.join(os.tmpdir(), 'gn-hook-lockwarn-' + process.pid + '-' + label);
       fs.rmSync(markerPath, { force: true });
       const binDir = createHookToolDir({
-        gitnexusMarkerPath: markerPath,
-        gitnexusStderr:
+        cimigraphMarkerPath: markerPath,
+        cimigraphStderr:
           'cimigraph: FTS extension load failed: IO exception: Could not set lock on file : /tmp/repo/.cimigraph/lbug\n',
       });
       try {
@@ -2375,11 +2375,11 @@ describe('PreToolUse augmentation filtering (integration)', () => {
       `${label}: emits the MCP-query hint on stdout, stderr silent by default, when a cimigraph MCP process owns the repo DB`,
       () => {
         const markerPath = path.join(os.tmpdir(), `cimigraph-hook-called-${process.pid}-${label}`);
-        const lbugPath = path.join(gitNexusDir, 'lbug');
+        const lbugPath = path.join(cimigraphDir, 'lbug');
         fs.writeFileSync(lbugPath, '');
         fs.rmSync(markerPath, { force: true });
         const binDir = createHookToolDir({
-          gitnexusMarkerPath: markerPath,
+          cimigraphMarkerPath: markerPath,
           lsofOutput: '12345\n',
           psOutput: 'node /tmp/node_modules/.bin/cimigraph mcp\n',
         });
@@ -2419,11 +2419,11 @@ describe('PreToolUse augmentation filtering (integration)', () => {
       `${label}: MCP-owner path emits the MCP query hint; stderr reason gated by CIMIGRAPH_DEBUG`,
       () => {
         const markerPath = path.join(os.tmpdir(), `cimigraph-hook-dbg-${process.pid}-${label}`);
-        const lbugPath = path.join(gitNexusDir, 'lbug');
+        const lbugPath = path.join(cimigraphDir, 'lbug');
         fs.writeFileSync(lbugPath, '');
         fs.rmSync(markerPath, { force: true });
         const binDir = createHookToolDir({
-          gitnexusMarkerPath: markerPath,
+          cimigraphMarkerPath: markerPath,
           lsofOutput: '12345\n',
           psOutput: 'node /tmp/node_modules/.bin/cimigraph mcp\n',
         });
@@ -2470,11 +2470,11 @@ describe('PreToolUse augmentation filtering (integration)', () => {
             os.tmpdir(),
             `cimigraph-hook-dbg-${debugValue}-${process.pid}-${label}`,
           );
-          const lbugPath = path.join(gitNexusDir, 'lbug');
+          const lbugPath = path.join(cimigraphDir, 'lbug');
           fs.writeFileSync(lbugPath, '');
           fs.rmSync(markerPath, { force: true });
           const binDir = createHookToolDir({
-            gitnexusMarkerPath: markerPath,
+            cimigraphMarkerPath: markerPath,
             lsofOutput: '12345\n',
             psOutput: 'node /tmp/node_modules/.bin/cimigraph mcp\n',
           });
@@ -2520,13 +2520,13 @@ describe.skipIf(SKIP_LSOF_PATH)('MCP-owner hint throttle (#2396)', () => {
   ] as const) {
     it(`${label}: emits once, then throttles within the window (marker gates it)`, () => {
       const markerPath = path.join(os.tmpdir(), `gn-hook-throttle-${process.pid}-${label}`);
-      const lbugPath = path.join(gitNexusDir, 'lbug');
-      const throttleMarker = path.join(gitNexusDir, '.mcp-hint-shown');
+      const lbugPath = path.join(cimigraphDir, 'lbug');
+      const throttleMarker = path.join(cimigraphDir, '.mcp-hint-shown');
       fs.writeFileSync(lbugPath, '');
       fs.rmSync(markerPath, { force: true });
       fs.rmSync(throttleMarker, { force: true });
       const binDir = createHookToolDir({
-        gitnexusMarkerPath: markerPath,
+        cimigraphMarkerPath: markerPath,
         lsofOutput: '12345\n',
         psOutput: 'node /tmp/node_modules/.bin/cimigraph mcp\n',
       });
@@ -2949,11 +2949,11 @@ describe.skipIf(SKIP_LSOF_PATH)('MCP hint pattern escaping (#2396)', () => {
   ] as const) {
     it(`${label}: quote+newline pattern stays JSON-safe in additionalContext`, () => {
       const markerPath = path.join(os.tmpdir(), `gn-hook-esc-${process.pid}-${label}`);
-      const lbugPath = path.join(gitNexusDir, 'lbug');
+      const lbugPath = path.join(cimigraphDir, 'lbug');
       fs.writeFileSync(lbugPath, '');
       fs.rmSync(markerPath, { force: true });
       const binDir = createHookToolDir({
-        gitnexusMarkerPath: markerPath,
+        cimigraphMarkerPath: markerPath,
         lsofOutput: '12345\n',
         psOutput: 'node /tmp/node_modules/.bin/cimigraph mcp\n',
       });
@@ -3006,11 +3006,11 @@ describe.skipIf(SKIP_LSOF_PATH)(
     ] as const) {
       it(`${label}: skips augment for real node_modules/cimigraph ps line (npx child)`, () => {
         const markerPath = path.join(os.tmpdir(), `gn-hook-prodps-${process.pid}-${label}`);
-        const lbugPath = path.join(gitNexusDir, 'lbug');
+        const lbugPath = path.join(cimigraphDir, 'lbug');
         fs.writeFileSync(lbugPath, '');
         fs.rmSync(markerPath, { force: true });
         const binDir = createHookToolDir({
-          gitnexusMarkerPath: markerPath,
+          cimigraphMarkerPath: markerPath,
           lsofOutput: '99901\n',
           psOutput: 'node /tmp/node_modules/cimigraph/dist/cli/index.js mcp\n',
         });
@@ -3042,12 +3042,12 @@ describe.skipIf(SKIP_LSOF_PATH)(
 
       it(`${label}: npx parent command line is NOT treated as cimigraph server owner`, () => {
         const markerPath = path.join(os.tmpdir(), `gn-hook-npx-${process.pid}-${label}`);
-        const lbugPath = path.join(gitNexusDir, 'lbug');
+        const lbugPath = path.join(cimigraphDir, 'lbug');
         fs.writeFileSync(lbugPath, '');
         fs.rmSync(markerPath, { force: true });
         const binDir = createHookToolDir({
-          gitnexusMarkerPath: markerPath,
-          gitnexusStderr: '[cimigraph] 1 related symbol found:\n\nvalidateUser (src/auth.ts)\n',
+          cimigraphMarkerPath: markerPath,
+          cimigraphStderr: '[cimigraph] 1 related symbol found:\n\nvalidateUser (src/auth.ts)\n',
           lsofOutput: '99902\n',
           psOutput: 'npx -y cimigraph@latest mcp\n',
         });
@@ -3079,11 +3079,11 @@ describe.skipIf(SKIP_LSOF_PATH)(
 
       it(`${label}: skips augment for cimigraph serve child`, () => {
         const markerPath = path.join(os.tmpdir(), `gn-hook-serve-${process.pid}-${label}`);
-        const lbugPath = path.join(gitNexusDir, 'lbug');
+        const lbugPath = path.join(cimigraphDir, 'lbug');
         fs.writeFileSync(lbugPath, '');
         fs.rmSync(markerPath, { force: true });
         const binDir = createHookToolDir({
-          gitnexusMarkerPath: markerPath,
+          cimigraphMarkerPath: markerPath,
           lsofOutput: '99903\n',
           psOutput: 'node /repo/node_modules/cimigraph/dist/cli/index.js serve\n',
         });
@@ -3123,14 +3123,14 @@ describe.skipIf(SKIP_LSOF_PATH)(
           os.tmpdir(),
           `gn-hook-enoent-pswrap-${process.pid}-${label}`,
         );
-        const lbugPath = path.join(gitNexusDir, 'lbug');
+        const lbugPath = path.join(cimigraphDir, 'lbug');
         fs.writeFileSync(lbugPath, '');
         fs.rmSync(markerPath, { force: true });
         fs.rmSync(lsofWrapMarkerPath, { force: true });
         fs.rmSync(psWrapMarkerPath, { force: true });
         const binDir = createHookToolDir({
-          gitnexusMarkerPath: markerPath,
-          gitnexusStderr: '[cimigraph] 1 related symbol found:\n\nvalidateUser (src/auth.ts)\n',
+          cimigraphMarkerPath: markerPath,
+          cimigraphStderr: '[cimigraph] 1 related symbol found:\n\nvalidateUser (src/auth.ts)\n',
           lsofOutput: '',
           psOutput: '',
         });
@@ -3171,11 +3171,11 @@ describe.skipIf(SKIP_LSOF_PATH)(
 
       it(`${label}: ETIMEDOUT lsof → augment skipped (fail-closed)`, () => {
         const markerPath = path.join(os.tmpdir(), `gn-hook-etime-${process.pid}-${label}`);
-        const lbugPath = path.join(gitNexusDir, 'lbug');
+        const lbugPath = path.join(cimigraphDir, 'lbug');
         fs.writeFileSync(lbugPath, '');
         fs.rmSync(markerPath, { force: true });
         const binDir = createHookToolDir({
-          gitnexusMarkerPath: markerPath,
+          cimigraphMarkerPath: markerPath,
           lsofSleepMs: 5000,
           psOutput: '',
         });
@@ -3213,11 +3213,11 @@ describe.skipIf(SKIP_LSOF_PATH)(
       // counterpart to the debug-on test above.
       it(`${label}: ETIMEDOUT lsof → emits hint on stdout, stderr silent by default`, () => {
         const markerPath = path.join(os.tmpdir(), `gn-hook-etime-silent-${process.pid}-${label}`);
-        const lbugPath = path.join(gitNexusDir, 'lbug');
+        const lbugPath = path.join(cimigraphDir, 'lbug');
         fs.writeFileSync(lbugPath, '');
         fs.rmSync(markerPath, { force: true });
         const binDir = createHookToolDir({
-          gitnexusMarkerPath: markerPath,
+          cimigraphMarkerPath: markerPath,
           lsofSleepMs: 5000,
           psOutput: '',
         });
@@ -3257,11 +3257,11 @@ describe.skipIf(SKIP_LSOF_PATH)(
       // regression test.
       it(`${label}: ETIMEDOUT lsof with wrapper disabled → identical fail-closed skip`, () => {
         const markerPath = path.join(os.tmpdir(), `gn-hook-nowrap-${process.pid}-${label}`);
-        const lbugPath = path.join(gitNexusDir, 'lbug');
+        const lbugPath = path.join(cimigraphDir, 'lbug');
         fs.writeFileSync(lbugPath, '');
         fs.rmSync(markerPath, { force: true });
         const binDir = createHookToolDir({
-          gitnexusMarkerPath: markerPath,
+          cimigraphMarkerPath: markerPath,
           lsofSleepMs: 5000,
           psOutput: '',
         });
@@ -3307,11 +3307,11 @@ describe.skipIf(SKIP_LSOF_PATH)(
       // fail-closed contract to fail-open.
       it(`${label}: bad wrapper (no -k support) is rejected by the self-test → still fail-closed`, () => {
         const markerPath = path.join(os.tmpdir(), `gn-hook-badwrap-${process.pid}-${label}`);
-        const lbugPath = path.join(gitNexusDir, 'lbug');
+        const lbugPath = path.join(cimigraphDir, 'lbug');
         fs.writeFileSync(lbugPath, '');
         fs.rmSync(markerPath, { force: true });
         const binDir = createHookToolDir({
-          gitnexusMarkerPath: markerPath,
+          cimigraphMarkerPath: markerPath,
           lsofSleepMs: 5000,
           psOutput: '',
         });
@@ -3365,12 +3365,12 @@ describe.skipIf(SKIP_LSOF_PATH)(
       // (#2169 review).
       it(`${label}: guard exit 124 (budget expiry) → fail-closed skip`, () => {
         const markerPath = path.join(os.tmpdir(), `gn-hook-guard124-${process.pid}-${label}`);
-        const lbugPath = path.join(gitNexusDir, 'lbug');
+        const lbugPath = path.join(cimigraphDir, 'lbug');
         fs.writeFileSync(lbugPath, '');
         fs.rmSync(markerPath, { force: true });
         const binDir = createHookToolDir({
-          gitnexusMarkerPath: markerPath,
-          gitnexusStderr: '[cimigraph] 1 related symbol found:\n\nvalidateUser (src/auth.ts)\n',
+          cimigraphMarkerPath: markerPath,
+          cimigraphStderr: '[cimigraph] 1 related symbol found:\n\nvalidateUser (src/auth.ts)\n',
           lsofOutput: '',
           psOutput: '',
         });
@@ -3425,12 +3425,12 @@ describe.skipIf(SKIP_LSOF_PATH)(
       // this call's fail-closed contract.
       it(`${label}: guard signal-death (status null + signal, no error) → fail-closed skip`, () => {
         const markerPath = path.join(os.tmpdir(), `gn-hook-guardsig-${process.pid}-${label}`);
-        const lbugPath = path.join(gitNexusDir, 'lbug');
+        const lbugPath = path.join(cimigraphDir, 'lbug');
         fs.writeFileSync(lbugPath, '');
         fs.rmSync(markerPath, { force: true });
         const binDir = createHookToolDir({
-          gitnexusMarkerPath: markerPath,
-          gitnexusStderr: '[cimigraph] 1 related symbol found:\n\nvalidateUser (src/auth.ts)\n',
+          cimigraphMarkerPath: markerPath,
+          cimigraphStderr: '[cimigraph] 1 related symbol found:\n\nvalidateUser (src/auth.ts)\n',
           lsofOutput: '',
           psOutput: '',
         });
@@ -3489,12 +3489,12 @@ describe.skipIf(SKIP_LSOF_PATH)(
       // usable, to the unwrapped status quo) and the augment runs for real.
       it(`${label}: always-exit-0 stub guard is rejected → augment still runs and emits context`, () => {
         const markerPath = path.join(os.tmpdir(), `gn-hook-stubguard-${process.pid}-${label}`);
-        const lbugPath = path.join(gitNexusDir, 'lbug');
+        const lbugPath = path.join(cimigraphDir, 'lbug');
         fs.writeFileSync(lbugPath, '');
         fs.rmSync(markerPath, { force: true });
         const binDir = createHookToolDir({
-          gitnexusMarkerPath: markerPath,
-          gitnexusStderr: '[cimigraph] 1 related symbol found:\n\nvalidateUser (src/auth.ts)\n',
+          cimigraphMarkerPath: markerPath,
+          cimigraphStderr: '[cimigraph] 1 related symbol found:\n\nvalidateUser (src/auth.ts)\n',
           lsofOutput: '',
           psOutput: '',
         });
@@ -3533,12 +3533,12 @@ describe.skipIf(SKIP_LSOF_PATH)(
 
       it(`${label}: non-cimigraph ps line → augment runs`, () => {
         const markerPath = path.join(os.tmpdir(), `gn-hook-other-${process.pid}-${label}`);
-        const lbugPath = path.join(gitNexusDir, 'lbug');
+        const lbugPath = path.join(cimigraphDir, 'lbug');
         fs.writeFileSync(lbugPath, '');
         fs.rmSync(markerPath, { force: true });
         const binDir = createHookToolDir({
-          gitnexusMarkerPath: markerPath,
-          gitnexusStderr: '[cimigraph] 1 related symbol found:\n\nvalidateUser (src/auth.ts)\n',
+          cimigraphMarkerPath: markerPath,
+          cimigraphStderr: '[cimigraph] 1 related symbol found:\n\nvalidateUser (src/auth.ts)\n',
           lsofOutput: '99904\n',
           psOutput: '/usr/bin/bash -l\n',
         });
@@ -3570,12 +3570,12 @@ describe.skipIf(SKIP_LSOF_PATH)(
 
       it(`${label}: multiple PIDs — skip if any ps line is cimigraph MCP`, () => {
         const markerPath = path.join(os.tmpdir(), `gn-hook-multi-${process.pid}-${label}`);
-        const lbugPath = path.join(gitNexusDir, 'lbug');
+        const lbugPath = path.join(cimigraphDir, 'lbug');
         fs.writeFileSync(lbugPath, '');
         fs.rmSync(markerPath, { force: true });
         const binDir = createHookToolDir({
-          gitnexusMarkerPath: markerPath,
-          gitnexusStderr: '[cimigraph] 1 related symbol found:\n\nvalidateUser (src/auth.ts)\n',
+          cimigraphMarkerPath: markerPath,
+          cimigraphStderr: '[cimigraph] 1 related symbol found:\n\nvalidateUser (src/auth.ts)\n',
           lsofOutputLines: ['111', '222'],
           psOutputByPid: {
             '111': 'vim /tmp/x\n',
@@ -3618,14 +3618,14 @@ describe.skipIf(SKIP_LSOF_PATH)(
           os.tmpdir(),
           `gn-hook-pseno-pswrap-${process.pid}-${label}`,
         );
-        const lbugPath = path.join(gitNexusDir, 'lbug');
+        const lbugPath = path.join(cimigraphDir, 'lbug');
         fs.writeFileSync(lbugPath, '');
         fs.rmSync(markerPath, { force: true });
         fs.rmSync(lsofWrapMarkerPath, { force: true });
         fs.rmSync(psWrapMarkerPath, { force: true });
         const binDir = createHookToolDir({
-          gitnexusMarkerPath: markerPath,
-          gitnexusStderr: '[cimigraph] 1 related symbol found:\n\nvalidateUser (src/auth.ts)\n',
+          cimigraphMarkerPath: markerPath,
+          cimigraphStderr: '[cimigraph] 1 related symbol found:\n\nvalidateUser (src/auth.ts)\n',
           lsofOutput: '99905\n',
           psOutputByPid: {
             '99905': 'node /x/node_modules/cimigraph/dist/cli/index.js mcp\n',
@@ -3679,7 +3679,7 @@ describe('PostToolUse staleness detection (integration)', () => {
     it(`${label}: emits stale notification when HEAD differs from meta`, () => {
       // Write meta.json with a different commit
       fs.writeFileSync(
-        path.join(gitNexusDir, 'meta.json'),
+        path.join(cimigraphDir, 'meta.json'),
         JSON.stringify({ lastCommit: 'aaaaaaa0000000000000000000000000deadbeef', stats: {} }),
       );
 
@@ -3701,7 +3701,7 @@ describe('PostToolUse staleness detection (integration)', () => {
     it(`${label}: silent when HEAD matches meta lastCommit`, () => {
       const head = getHeadCommit();
       fs.writeFileSync(
-        path.join(gitNexusDir, 'meta.json'),
+        path.join(cimigraphDir, 'meta.json'),
         JSON.stringify({ lastCommit: head, stats: {} }),
       );
 
@@ -3750,7 +3750,7 @@ describe('PostToolUse staleness detection (integration)', () => {
 
     it(`${label}: includes --embeddings in suggestion when meta had embeddings`, () => {
       fs.writeFileSync(
-        path.join(gitNexusDir, 'meta.json'),
+        path.join(cimigraphDir, 'meta.json'),
         JSON.stringify({ lastCommit: 'deadbeef', stats: { embeddings: 42 } }),
       );
 
@@ -3769,7 +3769,7 @@ describe('PostToolUse staleness detection (integration)', () => {
 
     it(`${label}: omits --embeddings when meta had no embeddings`, () => {
       fs.writeFileSync(
-        path.join(gitNexusDir, 'meta.json'),
+        path.join(cimigraphDir, 'meta.json'),
         JSON.stringify({ lastCommit: 'deadbeef', stats: { embeddings: 0 } }),
       );
 
@@ -3788,7 +3788,7 @@ describe('PostToolUse staleness detection (integration)', () => {
 
     it(`${label}: detects git rebase as a mutation`, () => {
       fs.writeFileSync(
-        path.join(gitNexusDir, 'meta.json'),
+        path.join(cimigraphDir, 'meta.json'),
         JSON.stringify({ lastCommit: 'oldcommit', stats: {} }),
       );
 
@@ -3807,7 +3807,7 @@ describe('PostToolUse staleness detection (integration)', () => {
 
     it(`${label}: detects git cherry-pick as a mutation`, () => {
       fs.writeFileSync(
-        path.join(gitNexusDir, 'meta.json'),
+        path.join(cimigraphDir, 'meta.json'),
         JSON.stringify({ lastCommit: 'oldcommit', stats: {} }),
       );
 
@@ -3825,7 +3825,7 @@ describe('PostToolUse staleness detection (integration)', () => {
 
     it(`${label}: detects git pull as a mutation`, () => {
       fs.writeFileSync(
-        path.join(gitNexusDir, 'meta.json'),
+        path.join(cimigraphDir, 'meta.json'),
         JSON.stringify({ lastCommit: 'oldcommit', stats: {} }),
       );
 
@@ -3853,11 +3853,11 @@ describe('PostToolUse staleness detection with cimigraph.json (integration)', ()
     ['Plugin', PLUGIN_HOOK],
   ] as const) {
     it(`${label}: emits stale notification when HEAD differs from cimigraph.json`, () => {
-      const gitnexusJsonPath = path.join(gitNexusDir, 'cimigraph.json');
-      const metaJsonPath = path.join(gitNexusDir, 'meta.json');
+      const cimigraphJsonPath = path.join(cimigraphDir, 'cimigraph.json');
+      const metaJsonPath = path.join(cimigraphDir, 'meta.json');
       fs.rmSync(metaJsonPath, { force: true });
       fs.writeFileSync(
-        gitnexusJsonPath,
+        cimigraphJsonPath,
         JSON.stringify({ lastCommit: 'aaaaaaa0000000000000000000000000deadbeef', stats: {} }),
       );
 
@@ -3875,17 +3875,17 @@ describe('PostToolUse staleness detection with cimigraph.json (integration)', ()
         expect(output!.additionalContext).toContain('stale');
         expect(output!.additionalContext).toContain('aaaaaaa');
       } finally {
-        fs.rmSync(gitnexusJsonPath, { force: true });
+        fs.rmSync(cimigraphJsonPath, { force: true });
         fs.writeFileSync(metaJsonPath, JSON.stringify({ lastCommit: 'old', stats: {} }));
       }
     });
 
     it(`${label}: silent when HEAD matches cimigraph.json lastCommit`, () => {
-      const gitnexusJsonPath = path.join(gitNexusDir, 'cimigraph.json');
-      const metaJsonPath = path.join(gitNexusDir, 'meta.json');
+      const cimigraphJsonPath = path.join(cimigraphDir, 'cimigraph.json');
+      const metaJsonPath = path.join(cimigraphDir, 'meta.json');
       const head = getHeadCommit();
       fs.rmSync(metaJsonPath, { force: true });
-      fs.writeFileSync(gitnexusJsonPath, JSON.stringify({ lastCommit: head, stats: {} }));
+      fs.writeFileSync(cimigraphJsonPath, JSON.stringify({ lastCommit: head, stats: {} }));
 
       try {
         const result = runHook(hookPath, {
@@ -3898,16 +3898,16 @@ describe('PostToolUse staleness detection with cimigraph.json (integration)', ()
 
         expect(result.stdout.trim()).toBe('');
       } finally {
-        fs.rmSync(gitnexusJsonPath, { force: true });
+        fs.rmSync(cimigraphJsonPath, { force: true });
         fs.writeFileSync(metaJsonPath, JSON.stringify({ lastCommit: 'old', stats: {} }));
       }
     });
 
     it(`${label}: prefers cimigraph.json over meta.json when both are present (dual-write steady state)`, () => {
-      const gitnexusJsonPath = path.join(gitNexusDir, 'cimigraph.json');
-      const metaJsonPath = path.join(gitNexusDir, 'meta.json');
+      const cimigraphJsonPath = path.join(cimigraphDir, 'cimigraph.json');
+      const metaJsonPath = path.join(cimigraphDir, 'meta.json');
       // Only a commit id is echoed in the hint, so the two are spelled as ids.
-      fs.writeFileSync(gitnexusJsonPath, JSON.stringify({ lastCommit: 'f'.repeat(40), stats: {} }));
+      fs.writeFileSync(cimigraphJsonPath, JSON.stringify({ lastCommit: 'f'.repeat(40), stats: {} }));
       fs.writeFileSync(metaJsonPath, JSON.stringify({ lastCommit: '5'.repeat(40), stats: {} }));
 
       try {
@@ -3925,16 +3925,16 @@ describe('PostToolUse staleness detection with cimigraph.json (integration)', ()
         // proves cimigraph.json is consulted first.
         expect(output!.additionalContext).toContain('last indexed: fffffff)');
       } finally {
-        fs.rmSync(gitnexusJsonPath, { force: true });
+        fs.rmSync(cimigraphJsonPath, { force: true });
         fs.writeFileSync(metaJsonPath, JSON.stringify({ lastCommit: 'old', stats: {} }));
       }
     });
 
     it(`${label}: treats a corrupt cimigraph.json as stale instead of trusting meta.json`, () => {
-      const gitnexusJsonPath = path.join(gitNexusDir, 'cimigraph.json');
-      const metaJsonPath = path.join(gitNexusDir, 'meta.json');
+      const cimigraphJsonPath = path.join(cimigraphDir, 'cimigraph.json');
+      const metaJsonPath = path.join(cimigraphDir, 'meta.json');
       const head = getHeadCommit();
-      fs.writeFileSync(gitnexusJsonPath, 'not valid json!!!');
+      fs.writeFileSync(cimigraphJsonPath, 'not valid json!!!');
       fs.writeFileSync(metaJsonPath, JSON.stringify({ lastCommit: head, stats: {} }));
 
       try {
@@ -3950,7 +3950,7 @@ describe('PostToolUse staleness detection with cimigraph.json (integration)', ()
         expect(output).not.toBeNull();
         expect(output!.additionalContext).toContain('last indexed: never');
       } finally {
-        fs.rmSync(gitnexusJsonPath, { force: true });
+        fs.rmSync(cimigraphJsonPath, { force: true });
         fs.writeFileSync(metaJsonPath, JSON.stringify({ lastCommit: 'old', stats: {} }));
       }
     });
@@ -5140,7 +5140,7 @@ describe('PostToolUse with missing/corrupt meta.json', () => {
     ['Plugin', PLUGIN_HOOK],
   ] as const) {
     it(`${label}: emits stale when meta.json does not exist`, () => {
-      const metaPath = path.join(gitNexusDir, 'meta.json');
+      const metaPath = path.join(cimigraphDir, 'meta.json');
       const hadMeta = fs.existsSync(metaPath);
       if (hadMeta) fs.unlinkSync(metaPath);
 
@@ -5163,7 +5163,7 @@ describe('PostToolUse with missing/corrupt meta.json', () => {
     });
 
     it(`${label}: emits stale when meta.json is corrupt`, () => {
-      const metaPath = path.join(gitNexusDir, 'meta.json');
+      const metaPath = path.join(cimigraphDir, 'meta.json');
       fs.writeFileSync(metaPath, 'not valid json!!!');
 
       const result = runHook(hookPath, {

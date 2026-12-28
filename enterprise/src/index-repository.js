@@ -59,7 +59,8 @@ try {
   const meta = await loadMeta(storagePath);
   const reasons = getIndexIncompleteReasons(meta);
   if (!meta || reasons.length) throw new Error('Index unavailable or incomplete: ' + reasons.join(', '));
-  const info = { name: basename(repo), indexedAt: meta.indexedAt, lastCommit: meta.lastCommit, stats: meta.stats };
+  const info = { name: process.env.CIMIGRAPH_GRAPH_NAME || basename(repo),
+    indexedAt: meta.indexedAt, lastCommit: meta.lastCommit, stats: meta.stats };
   const result = await store.publish(kb, graphId, info, exportRecords(lbugPath), previous?.revision);
   console.log(JSON.stringify(result));
 } finally {

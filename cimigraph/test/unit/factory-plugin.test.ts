@@ -201,7 +201,7 @@ describe('Factory hook source regressions', () => {
 
   it('wires the LadybugDB owner probe before running augment', () => {
     expect(source).toContain("require('./hook-db-lock-probe.cjs')");
-    expect(source).toContain('hascimigraphDbLockedBycimigraphServer(');
+    expect(source).toContain('hasCimigraphDbLockedByCimigraphServer(');
   });
 
   it('never passes shell: true / shell: isWin to spawnSync (injection risk)', () => {
@@ -257,7 +257,7 @@ describe('Factory hook source regressions', () => {
   // probe must target the resolved storage, not a hardcoded `<cwd>/.cimigraph`.
   it('keys the slot and DB-owner probe on the resolved storage', () => {
     expect(source).toContain('acquireHookSlot(repo.storagePath)');
-    expect(source).toContain('hascimigraphDbLockedBycimigraphServer(repo.lbugPath');
+    expect(source).toContain('hasCimigraphDbLockedByCimigraphServer(repo.lbugPath');
   });
 
   it('emits Factory-shape hookSpecificOutput.additionalContext', () => {
@@ -450,7 +450,7 @@ describe('Factory hook behavior — augment', () => {
     // file → the DB-owner probe short-circuits false and augment runs.
     fs.mkdirSync(path.join(repoDir, '.cimigraph'), { recursive: true });
     fs.writeFileSync(path.join(repoDir, '.cimigraph', 'cimigraph.json'), '{}');
-    binDir = createHookToolDir({ gitnexusStderr: '[cimigraph] graph context for validateUser' });
+    binDir = createHookToolDir({ cimigraphStderr: '[cimigraph] graph context for validateUser' });
     home = fs.mkdtempSync(path.join(os.tmpdir(), 'cimigraph-factory-home-'));
   });
   afterAll(() => {
@@ -526,7 +526,7 @@ describe('Factory hook behavior — augment fan-out guard', () => {
     // Index metadata so the hook resolves the repo and reaches the slot guard,
     // rather than exiting early for having no index.
     fs.writeFileSync(path.join(repoDir, '.cimigraph', 'cimigraph.json'), '{}');
-    const binDir = createHookToolDir({ gitnexusStderr: 'should never be emitted' });
+    const binDir = createHookToolDir({ cimigraphStderr: 'should never be emitted' });
     const home = fs.mkdtempSync(path.join(os.tmpdir(), 'cimigraph-factory-home-'));
 
     const { spawn } = await import('child_process');
@@ -769,9 +769,9 @@ describe.skipIf(process.platform !== 'linux')(
       const pidFile = path.join(os.tmpdir(), `gn-factory-clipid-${process.pid}-${tier}`);
       fs.rmSync(pidFile, { force: true });
       const binDir = createHookToolDir({
-        gitnexusPidFile: pidFile,
-        gitnexusSleepMs: 30000,
-        gitnexusIgnoreSigterm: true,
+        cimigraphPidFile: pidFile,
+        cimigraphSleepMs: 30000,
+        cimigraphIgnoreSigterm: true,
       });
       // npx tier: no cimigraph on PATH and no CLI-path override; the fake npx is
       // a shell that waits on the CLI, so the CLI is the guard's grandchild.

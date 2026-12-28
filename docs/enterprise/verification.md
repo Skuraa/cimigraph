@@ -1,0 +1,99 @@
+# cimigraph 验证记录
+
+2026-12-28，macOS arm64，32 GiB，Node.js 24.14.1，npm 11.11.0，PostgreSQL 14.17。使用本机隔离的 PostgreSQL 测试库、临时 SQLite、Docker Linux arm64。测试结果只覆盖下面记录的场景。
+
+## 结论
+
+- 一个知识库可绑定多张图，API 可独立扩缩容。已验证三个独立进程通过共享 PostgreSQL 读写，并在读取中重启其中一个。
+- 10 万条图谱元数据下，按知识库查询列表的 p50 和 p95 两轮都达到 100 倍。小规模列表、全量构图、增量分析、检索和全图传输没有获得同等结论。
+- 本地保留 CLI、Web、解析器、全文、向量、跨仓库分析和可选 MCP。企业 API 提供知识库目录和拓扑，不能代替全部本地工具。尚未完成全部语言、操作系统、编辑器和真实业务仓库的功能等价验收。
+- 当前环境没有配置可用的 kubectl 集群上下文。已验证清单渲染、资源模型、镜像和进程级行为。集群准入、存储挂载、节点故障、数据库主备切换、TLS 和真实网络负载仍需在目标环境验证。
+
+## 验证过程
+
+| 阶段 | 操作和观察 | 处理及复测 |
+|---|---|---|
+| 源码 | 固定上游 `c69cae3f094c722d86dcc8f3edf67ea28bd4f788`，克隆中断后改用该提交的归档和 Git 文件树校核 | 导入分析引擎、原生语法包、共享库、Web、插件、基准和相关测试。保留 LICENSE 和 NOTICE。旧项目的部署与发布工作流仅作为测试资料存放，不在本仓库自动运行 |
+| 产品与构建 | 检查 CLI 命令、配置、目录、前端和插件入口。早期缺少部分原生语法包 | 补齐依赖并重新执行 postinstall。CLI 和 Web 重复构建通过，CLI 源码及测试的 TypeScript 检查通过。前端有分块大小等构建提示 |
+| Web 与本地代理 | 前端两次均 57 个文件、624 项通过。本地代理首轮 1 项启动超时 | 代理重跑 63/63 通过 |
+| 核心首轮 | 补齐依赖期间运行 `test/unit`，共 1,376 个文件，1,347 通过、29 失败。39,076 项通过、167 失败、62 跳过，另有 1 个未处理异常 | 查到跨仓库参数名与钩子环境变量不同步、缺少上游测试资料、测试中途解析器版本发生变化、macOS 缺少 GNU 命令等。对齐接口，补齐测试资料，重新准备原生依赖。保留历史语料 ID，按新路径和内容复核并更新受影响的样本指纹 |
+| 核心复测 | 两个增量写入测试文件中原失败的 3 项单独重跑通过。其余 27 个文件一轮复测 1,261 项通过、5 失败、19 跳过 | 受影响模块与跨仓库回归共 127 个文件，3,544 项通过、49 跳过。钩子和包管理器探测串行复跑 314 项通过、4 跳过。使用临时目录中的 GNU coreutils 后工作流测试 38 项通过。各轮有重叠，不能相加，也没有把跳过项计为通过 |
+| 引擎集成 | API 查询、影响分析、FTS 生命周期、图谱流式往返和嵌入向量存储 | 5 个文件，108 项通过。单独加载本地打包的 FTS 和 vector 二进制均成功。部分测试显式禁止安装扩展，覆盖降级路径，未调用外部模型 |
+| 企业 API | SQLite 和 PostgreSQL 同一契约，两个 HTTP 实例共享数据库，反复测试并发创建、条件更新、游标、访问隔离、删除、导出中断和回滚 | 最新一轮 11 项通过、0 跳过。新增声明计数不符的测试，写入第二页后回滚，原版本和尾页仍可读。OpenAPI 3.0.3 用 Swagger Parser 校验通过 |
+| Git 端到端 | 临时真实 Git 仓库中将 charge 改为 refund，先后提交并两次索引，查询图谱及第一页 | PostgreSQL 和 SQLite 均通过。核对提交号、版本变化、符号、CALLS 边及记录总数 |
+| 三副本 | 临时生成 3,200 个节点和 3,199 条边的图，写入一个进程，从另两个进程查询，中途发 SIGTERM 并重启 | 13 页记录数与元数据一致，重复运行通过。大图也完成独立复测，见下文 |
+| 部署 | Docker Hub 连接超时，换官方 ECR 镜像源。早期 CLI 镜像缺少部分语法包，补齐后重建 | API 和 CLI 镜像在只读根文件系统、非 root、无网络、移除全部 capabilities 的环境中验证。Kustomize 渲染、Deployment、Service、PDB、Job 模型和探针与选择器检查通过 |
+
+### 真实仓库数据
+
+在工作区 HEAD 为 `b3c41e2` 时，使用项目自身代码和 [排除规则](../../.cimigraphignore)，跳过 FTS，最大文件阈值 2,048 KiB。分析器报告用时 62.2 秒，该数字不含 PostgreSQL 发布和 HTTP 下载。共分析 1,857 个文件，生成 68,480 个节点、217,163 条边、2,615 个社区、969 条流程，发布为 572 页。三个 API 进程循环提供数据页，复测在页码 286 处重启一个进程，所有页的节点和边计数与索引一致。
+
+上游引擎报告流程候选、分支和深度达到默认限制，另有 28,746 条边的来源位置未完全验证。代码变更分析也给出部分结果提示。计数一致只验证导出、存储和传输，不能证明静态分析找到了源代码中的全部调用关系。
+
+## 查询性能
+
+[测试脚本](../../enterprise/bench.js) 使用同一个本机 HTTP 路由、鉴权、响应格式和客户端。上游没有原生的知识库列表端点。基线给原有文件注册表补充知识库字段，调用原 readRegistry 读取并过滤，不执行额外 Git 命令。新路径在 PostgreSQL 用 (kb_id, graph_id) 复合索引查询。每 10 张模拟图谱属于一个知识库，每次比较两份响应的全部字段并确认非空。
+
+每档各预热 5 对请求，再交替两种路径的先后顺序，串行执行 40 对，重复两轮。计时从发起 HTTP 请求到解析响应，单位为毫秒，倍数为基线延迟除以新延迟。[原始汇总 JSONL](benchmarks.jsonl) 保留六组数据。
+
+| 轮次 | 图谱总数 | 基线 p50 | 新 p50 | p50 倍数 | 基线 p95 | 新 p95 | p95 倍数 |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| 1 | 1,000 | 1.410 | 0.656 | 2.15 | 1.920 | 0.861 | 2.23 |
+| 2 | 1,000 | 1.381 | 0.655 | 2.11 | 1.882 | 0.959 | 1.96 |
+| 1 | 50,000 | 44.310 | 0.677 | 65.45 | 48.189 | 0.903 | 53.37 |
+| 2 | 50,000 | 43.402 | 0.715 | 60.70 | 49.739 | 1.097 | 45.34 |
+| 1 | 100,000 | 96.719 | 0.676 | 143.08 | 122.362 | 0.957 | 127.86 |
+| 2 | 100,000 | 94.515 | 0.744 | 127.04 | 120.122 | 1.083 | 110.92 |
+
+基准只插入目录元数据，没有生成 10 万份完整代码图谱。串行预热请求未模拟业务高并发和跨机网络。上线验收还应以相同仓库、配置、硬件和数据完整度对照构图耗时、每秒请求数、p95/p99、内存、错误率及大图传输时间。
+
+## 复现
+
+从仓库根目录执行。需要 Git、Node.js 24、npm、kubectl、容器运行时，以及可编译原生依赖的工具链。测试库必须独立，脚本会建表和写入临时测试数据。下方命令不包含凭据。部分上游工作流契约测试依赖 Bash、GNU timeout 和 GNU realpath。
+
+```sh
+npm ci --ignore-scripts
+npm ci --prefix cimigraph-shared
+npm ci --prefix cimigraph
+npm ci --prefix cimigraph-web
+npm ci --prefix enterprise
+npm run build --prefix cimigraph
+npm run typecheck:tests --prefix cimigraph
+(cd cimigraph && ./node_modules/.bin/tsc --noEmit)
+npm run build --prefix cimigraph-web
+npm test --prefix cimigraph-web -- --maxWorkers=3
+node --test docker-server.test.mjs
+npm test --prefix cimigraph -- --maxWorkers=3 test/unit
+(cd cimigraph && ./node_modules/.bin/vitest run --maxWorkers=2 test/integration/{api-query,api-impact-e2e,fts-extension-e2e,graph-emit-streaming-roundtrip,embedding-vector-store}.test.ts)
+```
+
+```sh
+: "${TEST_DATABASE_URL:?set isolated PostgreSQL URL}"
+export TEST_DATABASE_URL
+npm test --prefix enterprise
+npm run test:k8s --prefix enterprise
+npm run test:e2e --prefix enterprise
+env -u TEST_DATABASE_URL npm run test:e2e --prefix enterprise
+npm run test:replicas --prefix enterprise
+for round in 1 2; do
+  for size in 1000 50000 100000; do
+    GRAPHS=$size ROUNDS=40 npm run bench --prefix enterprise
+  done
+done
+```
+
+在测试检出目录执行真实仓库测试。会在当前检出目录写入本地索引，并在测试库保留一份图谱供复核。
+
+```sh
+export DATABASE_URL="$TEST_DATABASE_URL" CIMIGRAPH_DRIVER=postgres
+export CIMIGRAPH_HOME="$(mktemp -d)"
+npm run migrate --prefix enterprise
+CIMIGRAPH_MAX_FILE_SIZE=2048 npm run index --prefix enterprise -- internal cimigraph "$PWD" --skip-fts
+TEST_KB=internal TEST_GRAPH=cimigraph npm run test:replicas --prefix enterprise
+```
+
+按 [部署文档](deployment.md) 构建镜像后运行容器检查。
+
+```sh
+API_IMAGE="$REGISTRY/api:$TAG" CLI_IMAGE="$REGISTRY/cli:$TAG" sh enterprise/test/containers.sh
+```

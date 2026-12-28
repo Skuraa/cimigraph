@@ -31,13 +31,13 @@ const FIXTURE_SRC = path.resolve(testDir, '..', 'fixtures', 'mini-repo');
 
 let MINI_REPO: string;
 let tmpParent: string;
-let suiteGitnexusHome: string;
+let suiteCimigraphHome: string;
 /** False when setup analyze fell back to `--skip-fts` after CREATE_FTS_INDEX native-aborted. */
 let ftsIndexed = false;
 
 function cliEnv(extraEnv: Record<string, string> = {}) {
   return cliAnalysisEnv({
-    CIMIGRAPH_HOME: suiteGitnexusHome,
+    CIMIGRAPH_HOME: suiteCimigraphHome,
     // Cold parse-worker loads every tree-sitter grammar before the ready
     // handshake. The default 5s budget classifies that as a deterministic
     // crash-loop on a loaded WSL/CI host (status 1) or the 60s spawnSync
@@ -123,7 +123,7 @@ const len = (a?: unknown[]): number => (Array.isArray(a) ? a.length : 0);
 
 beforeAll(() => {
   tmpParent = fs.mkdtempSync(path.join(os.tmpdir(), 'gn-cli-limit-'));
-  suiteGitnexusHome = fs.mkdtempSync(path.join(os.tmpdir(), 'gn-cli-limit-home-'));
+  suiteCimigraphHome = fs.mkdtempSync(path.join(os.tmpdir(), 'gn-cli-limit-home-'));
   MINI_REPO = path.join(tmpParent, 'mini-repo');
   fs.cpSync(FIXTURE_SRC, MINI_REPO, { recursive: true });
   // A separate handler serves two routes so the route cap cannot pass vacuously.
@@ -200,7 +200,7 @@ func Health(c *gin.Context) {
 
 afterAll(() => {
   if (tmpParent) cleanupTempDirSync(tmpParent);
-  if (suiteGitnexusHome) cleanupTempDirSync(suiteGitnexusHome);
+  if (suiteCimigraphHome) cleanupTempDirSync(suiteCimigraphHome);
 });
 
 // ─── Tests ───────────────────────────────────────────────────────────────────

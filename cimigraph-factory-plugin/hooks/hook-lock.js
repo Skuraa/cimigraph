@@ -153,8 +153,8 @@ function evictStaleSlot(slotPath, inspected) {
   }
 }
 
-function acquireHookSlot(gitNexusDir) {
-  const lockDir = path.join(gitNexusDir, HOOK_LOCK_SUBDIR);
+function acquireHookSlot(cimigraphDir) {
+  const lockDir = path.join(cimigraphDir, HOOK_LOCK_SUBDIR);
   try {
     fs.mkdirSync(lockDir, { recursive: true });
   } catch {

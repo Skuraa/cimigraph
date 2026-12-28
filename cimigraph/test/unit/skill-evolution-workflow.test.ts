@@ -21,7 +21,7 @@ import { describe, expect, it } from 'vitest';
 // because nothing exercised this workflow's path. Assert the structural
 // contract so a regression fails loudly in CI instead of on the first real run.
 const REPO_ROOT = path.resolve(__dirname, '../../..');
-const WORKFLOW_PATH = path.resolve(REPO_ROOT, '.github/workflows/cimigraph-skill-evolution.yml');
+const WORKFLOW_PATH = path.resolve(REPO_ROOT, '.github/reference-workflows/cimigraph-skill-evolution.yml');
 const workflow = readFileSync(WORKFLOW_PATH, 'utf8');
 const workflowDocument = load(workflow) as {
   jobs?: Record<
@@ -92,7 +92,7 @@ describe('dedicated runner readiness', () => {
 
   it('reuses the existing credentials and schedule variables with only the historical AWS configuration', () => {
     const release = readFileSync(
-      path.join(REPO_ROOT, '.github/workflows/release-evaluation.yml'),
+      path.join(REPO_ROOT, '.github/reference-workflows/release-evaluation.yml'),
       'utf8',
     );
     const existingSecrets = new Set([
@@ -596,10 +596,10 @@ exit 1`);
     expect(rootStep).not.toHaveProperty('working-directory'); // installs at the repo root
     expect(String(rootStep?.run)).toContain('npm ci');
     expect(findStep('Build pinned shared runtime')).toBeUndefined();
-    const gitnexusRun = stepRun('Install and build pinned cimigraph runtime');
-    expect(gitnexusRun).toContain('npm ci');
-    expect(gitnexusRun).toContain('npm run build');
-    expect(gitnexusRun).toContain('mkdir -p ../cimigraph-shared/node_modules');
+    const cimigraphRun = stepRun('Install and build pinned cimigraph runtime');
+    expect(cimigraphRun).toContain('npm ci');
+    expect(cimigraphRun).toContain('npm run build');
+    expect(cimigraphRun).toContain('mkdir -p ../cimigraph-shared/node_modules');
     expect(
       evolveJob?.steps?.some(
         (step) =>

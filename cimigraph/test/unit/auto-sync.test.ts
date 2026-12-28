@@ -29,17 +29,17 @@ import { acquireFileLock } from '../../src/storage/file-lock.js';
 
 describe('auto-sync', () => {
   let tempDir: string;
-  let gitnexusHome: string;
+  let cimigraphHome: string;
   let oldHome: string | undefined;
 
   beforeEach(async () => {
     const base = path.join(process.cwd(), '.tmp-test');
     await fs.mkdir(base, { recursive: true });
     tempDir = await fs.realpath(await fs.mkdtemp(path.join(base, 'cimigraph-auto-sync-')));
-    gitnexusHome = path.join(tempDir, '.cimigraph');
-    await fs.mkdir(gitnexusHome);
+    cimigraphHome = path.join(tempDir, '.cimigraph');
+    await fs.mkdir(cimigraphHome);
     oldHome = process.env.CIMIGRAPH_HOME;
-    process.env.CIMIGRAPH_HOME = gitnexusHome;
+    process.env.CIMIGRAPH_HOME = cimigraphHome;
   });
 
   afterEach(async () => {
@@ -50,28 +50,28 @@ describe('auto-sync', () => {
   });
 
   it('places watch runtime artifacts under the watch directory by default', () => {
-    expect(getAutoSyncWatchDir(gitnexusHome)).toBe(path.join(gitnexusHome, 'watch'));
-    expect(getAutoSyncMutexPath(gitnexusHome)).toBe(
-      path.join(gitnexusHome, 'watch', 'watch.mutex'),
+    expect(getAutoSyncWatchDir(cimigraphHome)).toBe(path.join(cimigraphHome, 'watch'));
+    expect(getAutoSyncMutexPath(cimigraphHome)).toBe(
+      path.join(cimigraphHome, 'watch', 'watch.mutex'),
     );
-    expect(getAutoSyncStatePath(gitnexusHome)).toBe(
-      path.join(gitnexusHome, 'watch', 'auto-sync-state.json'),
+    expect(getAutoSyncStatePath(cimigraphHome)).toBe(
+      path.join(cimigraphHome, 'watch', 'auto-sync-state.json'),
     );
-    expect(getProjectCommitInfoPath(gitnexusHome)).toBe(
-      path.join(gitnexusHome, 'watch', 'project_commit_info.txt'),
+    expect(getProjectCommitInfoPath(cimigraphHome)).toBe(
+      path.join(cimigraphHome, 'watch', 'project_commit_info.txt'),
     );
   });
 
   it('refuses to reset state while the watch mutex is held', async () => {
-    const statePath = getAutoSyncStatePath(gitnexusHome);
-    const infoPath = getProjectCommitInfoPath(gitnexusHome);
+    const statePath = getAutoSyncStatePath(cimigraphHome);
+    const infoPath = getProjectCommitInfoPath(cimigraphHome);
     await fs.mkdir(path.dirname(statePath), { recursive: true });
     await fs.writeFile(statePath, '{"kept":true}\n');
     await fs.writeFile(infoPath, 'kept\n');
-    const release = await acquireFileLock(getAutoSyncMutexPath(gitnexusHome));
+    const release = await acquireFileLock(getAutoSyncMutexPath(cimigraphHome));
 
     try {
-      await expect(resetAutoSyncState(gitnexusHome)).resolves.toBe(false);
+      await expect(resetAutoSyncState(cimigraphHome)).resolves.toBe(false);
       await expect(fs.readFile(statePath, 'utf-8')).resolves.toContain('kept');
       await expect(fs.readFile(infoPath, 'utf-8')).resolves.toBe('kept\n');
     } finally {
@@ -80,14 +80,14 @@ describe('auto-sync', () => {
   });
 
   it('resets derived state while holding the watch mutex', async () => {
-    const statePath = getAutoSyncStatePath(gitnexusHome);
-    const infoPath = getProjectCommitInfoPath(gitnexusHome);
-    const mutexPath = getAutoSyncMutexPath(gitnexusHome);
+    const statePath = getAutoSyncStatePath(cimigraphHome);
+    const infoPath = getProjectCommitInfoPath(cimigraphHome);
+    const mutexPath = getAutoSyncMutexPath(cimigraphHome);
     await fs.mkdir(path.dirname(statePath), { recursive: true });
     await fs.writeFile(statePath, '{}\n');
     await fs.writeFile(infoPath, 'derived\n');
 
-    await expect(resetAutoSyncState(gitnexusHome)).resolves.toBe(true);
+    await expect(resetAutoSyncState(cimigraphHome)).resolves.toBe(true);
 
     await expect(fs.access(statePath)).rejects.toThrow();
     await expect(fs.access(infoPath)).rejects.toThrow();
@@ -96,7 +96,7 @@ describe('auto-sync', () => {
 
   it('loads watch_config.yml from CIMIGRAPH_HOME and normalizes branch candidates', async () => {
     await fs.writeFile(
-      path.join(gitnexusHome, 'watch_config.yml'),
+      path.join(cimigraphHome, 'watch_config.yml'),
       [
         'sync_interval_minutes: 120',
         'max_concurrency: 3',
@@ -118,7 +118,7 @@ describe('auto-sync', () => {
 
     expect(loaded.ok).toBe(true);
     if (!loaded.ok) throw new Error('expected config to load');
-    expect(loaded.config.configPath).toBe(path.join(gitnexusHome, 'watch_config.yml'));
+    expect(loaded.config.configPath).toBe(path.join(cimigraphHome, 'watch_config.yml'));
     expect(loaded.config.syncIntervalMinutes).toBe(120);
     expect(loaded.config.maxConcurrency).toBe(3);
     expect(loaded.config.repoGitTimeoutMs).toBe(12_000);
@@ -136,7 +136,7 @@ describe('auto-sync', () => {
 
   it('defaults repo_git_timeout and max_concurrency and allows empty group_name', async () => {
     await fs.writeFile(
-      path.join(gitnexusHome, 'watch_config.yml'),
+      path.join(cimigraphHome, 'watch_config.yml'),
       [
         'sync_interval_minutes: 10',
         'projects:',
@@ -217,7 +217,7 @@ describe('auto-sync', () => {
 
   it('allows a 30 minute analysis timeout with 5 minute polling', async () => {
     await fs.writeFile(
-      path.join(gitnexusHome, 'watch_config.yml'),
+      path.join(cimigraphHome, 'watch_config.yml'),
       [
         'sync_interval_minutes: 5',
         'analyze_timeout: 30m',
@@ -272,7 +272,7 @@ describe('auto-sync', () => {
 
   it('rejects invalid analyze_failure_threshold values', async () => {
     await fs.writeFile(
-      path.join(gitnexusHome, 'watch_config.yml'),
+      path.join(cimigraphHome, 'watch_config.yml'),
       [
         'sync_interval_minutes: 10',
         'analyze_failure_threshold: 1',
@@ -297,12 +297,12 @@ describe('auto-sync', () => {
     expect(loaded).toEqual({
       ok: false,
       reason: 'missing',
-      message: `[auto-sync] Missing config file: ${path.join(gitnexusHome, 'watch_config.yml')}. Auto sync is skipped.`,
+      message: `[auto-sync] Missing config file: ${path.join(cimigraphHome, 'watch_config.yml')}. Auto sync is skipped.`,
     });
   });
 
   it('reports invalid config without throwing', async () => {
-    await fs.writeFile(path.join(gitnexusHome, 'watch_config.yml'), 'projects: []\n');
+    await fs.writeFile(path.join(cimigraphHome, 'watch_config.yml'), 'projects: []\n');
 
     const loaded = await loadAutoSyncConfig();
 
@@ -316,7 +316,7 @@ describe('auto-sync', () => {
 
   it('rejects missing, relative, and traversal local_path values at config load', async () => {
     await fs.writeFile(
-      path.join(gitnexusHome, 'watch_config.yml'),
+      path.join(cimigraphHome, 'watch_config.yml'),
       [
         'sync_interval_minutes: 10',
         'projects:',
@@ -348,7 +348,7 @@ describe('auto-sync', () => {
 
   it('rejects cimigraph internal directory descendants as clone roots', async () => {
     for (const internalDir of ['groups', 'indexes', 'quarantine']) {
-      const root = path.join(gitnexusHome, internalDir, 'repo-root');
+      const root = path.join(cimigraphHome, internalDir, 'repo-root');
       await fs.mkdir(root, { recursive: true });
 
       await expect(resolveConfiguredCloneRoot(root)).rejects.toThrow('cimigraph internal directory');
@@ -356,13 +356,13 @@ describe('auto-sync', () => {
   });
 
   it('allows the default cimigraph repos directory as an auto-sync clone root', async () => {
-    const root = path.join(gitnexusHome, 'repos');
+    const root = path.join(cimigraphHome, 'repos');
     await fs.mkdir(root, { recursive: true });
 
     await expect(resolveConfiguredCloneRoot(root)).resolves.toEqual(
       expect.objectContaining({
         root,
-        quarantineRoot: path.join(gitnexusHome, 'watch', 'quarantine'),
+        quarantineRoot: path.join(cimigraphHome, 'watch', 'quarantine'),
       }),
     );
   });
@@ -386,7 +386,7 @@ describe('auto-sync', () => {
     await expect(resolveConfiguredCloneRoot(root)).resolves.toEqual(
       expect.objectContaining({
         root,
-        quarantineRoot: path.join(gitnexusHome, 'watch', 'quarantine'),
+        quarantineRoot: path.join(cimigraphHome, 'watch', 'quarantine'),
         quarantineRetentionDays: 14,
       }),
     );
@@ -394,7 +394,7 @@ describe('auto-sync', () => {
 
   it('removes expired quarantine entries while preserving recent and unrelated files', async () => {
     const root = path.join(tempDir, 'repos');
-    const quarantineRoot = path.join(gitnexusHome, 'watch', 'quarantine');
+    const quarantineRoot = path.join(cimigraphHome, 'watch', 'quarantine');
     const expired = path.join(quarantineRoot, 'auto-sync-expired-repo');
     const recent = path.join(quarantineRoot, 'auto-sync-recent-repo');
     const unrelated = path.join(quarantineRoot, 'operator-note.txt');
@@ -413,7 +413,7 @@ describe('auto-sync', () => {
 
   it('keeps only the newest quarantine entries per repository', async () => {
     const root = path.join(tempDir, 'repos');
-    const quarantineRoot = path.join(gitnexusHome, 'watch', 'quarantine');
+    const quarantineRoot = path.join(cimigraphHome, 'watch', 'quarantine');
     await fs.mkdir(quarantineRoot, { recursive: true });
     const uuid = '00000000-0000-4000-8000-000000000000';
     const entryName = (stamp: string, repo: string) => `auto-sync-${stamp}-4242-${uuid}-${repo}`;
@@ -444,7 +444,7 @@ describe('auto-sync', () => {
 
   it('falls back to copy and remove when quarantine crosses filesystems', async () => {
     const target = path.join(tempDir, 'partial-repo');
-    const quarantineRoot = path.join(gitnexusHome, 'watch', 'quarantine');
+    const quarantineRoot = path.join(cimigraphHome, 'watch', 'quarantine');
     await fs.mkdir(target);
     await fs.writeFile(path.join(target, 'partial.txt'), 'partial');
     vi.spyOn(fs, 'rename').mockRejectedValueOnce(
@@ -460,7 +460,7 @@ describe('auto-sync', () => {
   });
 
   it('gives concurrent partial clone quarantines unique destinations', async () => {
-    const quarantineRoot = path.join(gitnexusHome, 'watch', 'quarantine');
+    const quarantineRoot = path.join(cimigraphHome, 'watch', 'quarantine');
     const first = path.join(tempDir, 'one', 'partial-repo');
     const second = path.join(tempDir, 'two', 'partial-repo');
     await Promise.all([
@@ -504,7 +504,7 @@ describe('auto-sync', () => {
     await expect(resolveConfiguredCloneRoot(root)).resolves.toEqual(
       expect.objectContaining({
         root,
-        quarantineRoot: path.join(gitnexusHome, 'watch', 'quarantine'),
+        quarantineRoot: path.join(cimigraphHome, 'watch', 'quarantine'),
       }),
     );
     expect((await fs.stat(root)).isDirectory()).toBe(true);
@@ -725,7 +725,7 @@ describe('auto-sync', () => {
 
   it('keeps branch compatibility but rejects branch and branches together', async () => {
     await fs.writeFile(
-      path.join(gitnexusHome, 'watch_config.yml'),
+      path.join(cimigraphHome, 'watch_config.yml'),
       [
         'sync_interval_minutes: 10',
         'projects:',

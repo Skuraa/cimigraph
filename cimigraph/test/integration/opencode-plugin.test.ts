@@ -5,7 +5,7 @@ import path from 'node:path';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { pathToFileURL } from 'node:url';
-import { GitNexusPlugin } from '../../hooks/opencode/cimigraph-plugin.js';
+import { CimigraphPlugin } from '../../hooks/opencode/cimigraph-plugin.js';
 
 const exec = promisify(execFile);
 const cli = path.resolve('dist/cli/index.js');
@@ -144,7 +144,7 @@ it('checks commits, index and working tree from a nested OpenCode directory', as
       `process.stdout.write(require('node:fs').readFileSync(${JSON.stringify(statusPath)}));`,
     );
     vi.stubEnv('CIMIGRAPH_HOOK_CLI_PATH', fakeCli);
-    const hooks = await GitNexusPlugin({ directory: nested });
+    const hooks = await CimigraphPlugin({ directory: nested });
     async function showsHint() {
       const head = (await git('rev-parse', 'HEAD')).stdout.trim();
       await fs.writeFile(

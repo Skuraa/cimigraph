@@ -74,21 +74,21 @@ const row = (
 
 describe('syncGroup registry name identity', () => {
   let tmpHome: Awaited<ReturnType<typeof createTempDir>>;
-  let savedGitnexusHome: string | undefined;
+  let savedCimigraphHome: string | undefined;
   let registryPath: string;
 
   beforeEach(async () => {
     initLbugMock.mockReset();
     initLbugMock.mockResolvedValue(undefined);
     tmpHome = await createTempDir('cimigraph-sync-registry-id-');
-    savedGitnexusHome = process.env.CIMIGRAPH_HOME;
+    savedCimigraphHome = process.env.CIMIGRAPH_HOME;
     process.env.CIMIGRAPH_HOME = tmpHome.dbPath;
     registryPath = path.join(tmpHome.dbPath, 'registry.json');
   });
 
   afterEach(async () => {
-    if (savedGitnexusHome === undefined) delete process.env.CIMIGRAPH_HOME;
-    else process.env.CIMIGRAPH_HOME = savedGitnexusHome;
+    if (savedCimigraphHome === undefined) delete process.env.CIMIGRAPH_HOME;
+    else process.env.CIMIGRAPH_HOME = savedCimigraphHome;
     await tmpHome.cleanup();
   });
 

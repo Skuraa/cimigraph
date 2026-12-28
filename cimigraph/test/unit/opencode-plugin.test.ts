@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import fs from 'node:fs';
-import { GitNexusPlugin } from '../../hooks/opencode/cimigraph-plugin.js';
+import { CimigraphPlugin } from '../../hooks/opencode/cimigraph-plugin.js';
 
 const { execFileMock } = vi.hoisted(() => ({ execFileMock: vi.fn() }));
 vi.mock('node:child_process', () => ({ execFile: execFileMock }));
@@ -9,7 +9,7 @@ type Callback = (error: Error | null, stdout: string, stderr: string) => void;
 const platform = Object.getOwnPropertyDescriptor(process, 'platform')!;
 
 async function invoke(tool: string, args: unknown, value: unknown = 'hits') {
-  const hooks = await GitNexusPlugin({ directory: '/repo' });
+  const hooks = await CimigraphPlugin({ directory: '/repo' });
   const output = { output: value };
   await hooks['tool.execute.after']({ tool, args }, output);
   return output.output;
@@ -335,7 +335,7 @@ describe('CLI boundaries', () => {
       throw new Error('spawn failed');
     });
     expect(await invoke('grep', { pattern: 'UserService' })).toBe('hits');
-    const hooks = await GitNexusPlugin();
+    const hooks = await CimigraphPlugin();
     await expect(hooks['tool.execute.after'](null, null)).resolves.toBeUndefined();
   });
 });

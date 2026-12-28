@@ -45,9 +45,9 @@ export interface FileMeta {
 
 declare module 'vitest' {
   interface ProvidedContext {
-    gitnexusStrykerVitest5: WorkerContext;
+    cimigraphStrykerVitest5: WorkerContext;
   }
   interface TaskMeta {
-    gitnexusStrykerVitest5?: FileMeta;
+    cimigraphStrykerVitest5?: FileMeta;
   }
 }

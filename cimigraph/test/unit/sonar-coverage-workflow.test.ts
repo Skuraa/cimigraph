@@ -32,7 +32,7 @@ type Job = {
 };
 
 function readWorkflow(name: string) {
-  const file = path.resolve(__dirname, '../../../.github/workflows', name + '.yml');
+  const file = path.resolve(__dirname, '../../../.github/reference-workflows', name + '.yml');
   return load(readFileSync(file, 'utf8')) as {
     on: {
       pull_request?: { branches?: string[] };

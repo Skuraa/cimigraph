@@ -59,12 +59,12 @@ import { CLASS_FRAMEWORK_ANNOTATIONS_FEATURE } from '../../src/core/analysis-fea
 describe('fast-path restamp failure modes (#2364 F3)', () => {
   let tmpHome: Awaited<ReturnType<typeof createTempDir>>;
   let tmpRepo: Awaited<ReturnType<typeof createTempDir>>;
-  let savedGitnexusHome: string | undefined;
+  let savedCimigraphHome: string | undefined;
 
   beforeEach(async () => {
     tmpHome = await createTempDir('cimigraph-adopt-failure-home-');
     tmpRepo = await createTempDir('cimigraph-adopt-failure-repo-');
-    savedGitnexusHome = process.env.CIMIGRAPH_HOME;
+    savedCimigraphHome = process.env.CIMIGRAPH_HOME;
     process.env.CIMIGRAPH_HOME = tmpHome.dbPath;
     rmCtx.adoptMock.mockReset();
     rmCtx.saveMetaMock.mockReset();
@@ -82,8 +82,8 @@ describe('fast-path restamp failure modes (#2364 F3)', () => {
   });
 
   afterEach(async () => {
-    if (savedGitnexusHome === undefined) delete process.env.CIMIGRAPH_HOME;
-    else process.env.CIMIGRAPH_HOME = savedGitnexusHome;
+    if (savedCimigraphHome === undefined) delete process.env.CIMIGRAPH_HOME;
+    else process.env.CIMIGRAPH_HOME = savedCimigraphHome;
     await tmpHome.cleanup();
     await tmpRepo.cleanup();
   });

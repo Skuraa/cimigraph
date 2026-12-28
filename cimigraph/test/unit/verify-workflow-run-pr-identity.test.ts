@@ -18,11 +18,11 @@ const SCRIPT = path.resolve(
 );
 const WORKFLOW = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
-  '../../../.github/workflows/commit-fork-prebuilds.yml',
+  '../../../.github/reference-workflows/commit-fork-prebuilds.yml',
 );
 const AUTOFIX_WORKFLOW = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
-  '../../../.github/workflows/pr-autofix-publish.yml',
+  '../../../.github/reference-workflows/pr-autofix-publish.yml',
 );
 const AUTOFIX_SCHEMA = /^cimigraph\.pr-autofix\/v[0-9]+$/;
 

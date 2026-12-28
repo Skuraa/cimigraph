@@ -24,7 +24,7 @@ const mockGetStoragePaths = vi.fn();
 const mockLoadMeta = vi.fn();
 const mockSaveMeta = vi.fn();
 const mockRegisterRepo = vi.fn();
-const mockEnsureGitNexusIgnored = vi.fn();
+const mockEnsureCimigraphIgnored = vi.fn();
 const mockGetGitRoot = vi.fn();
 const mockIsGitRepo = vi.fn();
 const mockRequireStoragePath = vi.fn();
@@ -45,7 +45,7 @@ vi.mock('../../src/storage/repo-manager.js', () => ({
   loadMeta: mockLoadMeta,
   saveMeta: mockSaveMeta,
   registerRepo: mockRegisterRepo,
-  ensureGitNexusIgnored: mockEnsureGitNexusIgnored,
+  ensureGitNexusIgnored: mockEnsureCimigraphIgnored,
 }));
 
 vi.mock('../../src/storage/git.js', () => ({
@@ -103,7 +103,7 @@ describe('indexCommand', () => {
     });
     mockSaveMeta.mockResolvedValue(undefined);
     mockAccess.mockResolvedValue(undefined);
-    mockEnsureGitNexusIgnored.mockResolvedValue(undefined);
+    mockEnsureCimigraphIgnored.mockResolvedValue(undefined);
     mockGetGitRoot.mockReturnValue(resolvedRepo);
     mockIsGitRepo.mockReturnValue(true);
   });
@@ -274,8 +274,8 @@ describe('indexCommand', () => {
       expect.objectContaining({ repoPath: resolvedRepo }),
       { storagePath: `${resolvedRepo}/.cimigraph`, recoverBranches: true },
     );
-    expect(mockEnsureGitNexusIgnored).toHaveBeenCalledTimes(1);
-    expect(mockEnsureGitNexusIgnored).toHaveBeenCalledWith(
+    expect(mockEnsureCimigraphIgnored).toHaveBeenCalledTimes(1);
+    expect(mockEnsureCimigraphIgnored).toHaveBeenCalledWith(
       resolvedRepo,
       `${resolvedRepo}/.cimigraph`,
     );
@@ -314,7 +314,7 @@ describe('indexCommand', () => {
       expect.objectContaining({ repoPath: resolvedRepo }),
       { storagePath: `${resolvedRepo}/.cimigraph`, recoverBranches: true },
     );
-    expect(mockEnsureGitNexusIgnored).toHaveBeenCalledWith(
+    expect(mockEnsureCimigraphIgnored).toHaveBeenCalledWith(
       resolvedRepo,
       `${resolvedRepo}/.cimigraph`,
     );
@@ -336,7 +336,7 @@ describe('indexCommand', () => {
     await indexCommand(['/repo', '/other']);
 
     expect(mockRegisterRepo).not.toHaveBeenCalled();
-    expect(mockEnsureGitNexusIgnored).not.toHaveBeenCalled();
+    expect(mockEnsureCimigraphIgnored).not.toHaveBeenCalled();
     expect(process.exitCode).toBe(1);
     expect(logSpy).toHaveBeenCalledWith('  The `index` command accepts a single path only.');
   });

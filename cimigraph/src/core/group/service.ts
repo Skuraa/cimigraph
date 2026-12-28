@@ -671,12 +671,12 @@ export class GroupService {
 
   async groupImpact(params: Record<string, unknown>): Promise<unknown> {
     const { runGroupImpact } = await import('./cross-impact.js');
-    return runGroupImpact({ port: this.port, gitnexusDir: getDefaultGitnexusDir() }, params);
+    return runGroupImpact({ port: this.port, cimigraphDir: getDefaultGitnexusDir() }, params);
   }
 
   async groupTrace(params: Record<string, unknown>): Promise<unknown> {
     const { runGroupTrace } = await import('./cross-trace.js');
-    return runGroupTrace({ port: this.port, gitnexusDir: getDefaultGitnexusDir() }, params);
+    return runGroupTrace({ port: this.port, cimigraphDir: getDefaultGitnexusDir() }, params);
   }
 
   async groupContext(params: Record<string, unknown>): Promise<GroupContextResult> {

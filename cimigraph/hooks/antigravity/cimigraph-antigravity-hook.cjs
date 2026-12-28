@@ -25,7 +25,7 @@ const path = require('path');
 const { spawnSync } = require('child_process');
 const { acquireHookSlot } = require('./hook-lock.cjs');
 const {
-  hasGitNexusDbLockedByGitNexusServer,
+  hasCimigraphDbLockedByCimigraphServer,
   resolveUnixGuardTimeout,
 } = require('./hook-db-lock-probe.cjs');
 const { formatAnalyzeCommand } = require('./resolve-analyze-cmd.cjs');
@@ -58,8 +58,8 @@ function readInput() {
   }
 }
 
-function hasGitNexusServerOwner(lbugPath) {
-  return hasGitNexusDbLockedByGitNexusServer(lbugPath, process.pid);
+function hasCimigraphServerOwner(lbugPath) {
+  return hasCimigraphDbLockedByCimigraphServer(lbugPath, process.pid);
 }
 
 /**
@@ -175,7 +175,7 @@ let unguardedCliWarned = false;
  * macOS without Homebrew coreutils — reported once under CIMIGRAPH_DEBUG)
  * the argv stays byte-identical to the pre-wrap invocation.
  */
-function runGitNexusCli(cliPath, args, cwd, timeout) {
+function runCimigraphCli(cliPath, args, cwd, timeout) {
   const isWin = process.platform === 'win32';
   // Version-skew guard (#2163 follow-up review): an older sibling probe
   // without the resolveUnixGuardTimeout export must degrade to the unwrapped
@@ -371,7 +371,7 @@ function runAugment(storagePath, lbugPath, cwd, patterns) {
     return '';
   }
   try {
-    if (hasGitNexusServerOwner(lbugPath)) {
+    if (hasCimigraphServerOwner(lbugPath)) {
       // #2396: the MCP server holds the DB write lock, so a competing CLI
       // `augment` would only contend on it (LadybugDB is single-writer). The
       // session has the cimigraph MCP tools live — route the augmentation to the
@@ -384,7 +384,7 @@ function runAugment(storagePath, lbugPath, cwd, patterns) {
       return shouldEmitMcpHint(storagePath) ? buildMcpQueryHint(patterns) : '';
     }
     const cliPath = resolveCliPath();
-    const child = runGitNexusCli(cliPath, ['augment', '--', ...patterns], cwd, 7000);
+    const child = runCimigraphCli(cliPath, ['augment', '--', ...patterns], cwd, 7000);
     if (!child.error && child.status === 0) {
       return extractAugmentContext(child.stderr || '');
     }

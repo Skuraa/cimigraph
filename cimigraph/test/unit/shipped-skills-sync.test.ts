@@ -504,7 +504,7 @@ describe('intended standard-skill improvements stay in every applicable copy', (
  * `cimigraph analyze`. Shared by the policy guards below.
  */
 function extractManagedBlock(file: string): string {
-  const content = fs.readFileSync(path.join(REPO_ROOT, file), 'utf-8');
+  const content = fs.readFileSync(path.join(__dirname, '../fixtures/contributor-docs', file + '.txt'), 'utf-8');
   // Markers must occupy their own line — CLAUDE.md's "cimigraph rules"
   // section links to AGENTS.md with an inline prose mention of both
   // marker strings ("See the `<!-- cimigraph:start --> ... `" etc.) that a
@@ -737,7 +737,7 @@ describe.each(Object.values(RENAMED_SKILL_DIRS).flat())(
 
 describe('skill-sync workflow contract', () => {
   const workflow = fs.readFileSync(
-    path.join(REPO_ROOT, '.github', 'workflows', 'skill-sync.yml'),
+    path.join(REPO_ROOT, '.github', 'reference-workflows', 'skill-sync.yml'),
     'utf-8',
   );
   const guardedPaths = [

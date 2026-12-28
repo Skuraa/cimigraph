@@ -170,7 +170,7 @@ describe('cross-impact', () => {
         context: vi.fn(),
       };
       const r = await runGroupImpact(
-        { port, gitnexusDir: tmpDir },
+        { port, cimigraphDir: tmpDir },
         {
           name: 'g1',
           repo: 'app/backend',
@@ -216,7 +216,7 @@ describe('cross-impact', () => {
         context: vi.fn(),
       };
       const r = await runGroupImpact(
-        { port, gitnexusDir: tmpDir },
+        { port, cimigraphDir: tmpDir },
         {
           name: 'g1',
           repo: 'app/backend',
@@ -261,7 +261,7 @@ describe('cross-impact', () => {
         context: vi.fn(),
       };
       const r = await runGroupImpact(
-        { port, gitnexusDir: tmpDir },
+        { port, cimigraphDir: tmpDir },
         {
           name: 'g1',
           repo: 'app/backend',
@@ -311,7 +311,7 @@ describe('cross-impact', () => {
         context: vi.fn(),
       };
       return await runGroupImpact(
-        { port, gitnexusDir: tmpDir },
+        { port, cimigraphDir: tmpDir },
         {
           name: 'g1',
           repo: 'app/backend',
@@ -513,7 +513,7 @@ describe('cross-impact', () => {
         context: vi.fn(),
       };
       const r = await runGroupImpact(
-        { port, gitnexusDir: tmpDir },
+        { port, cimigraphDir: tmpDir },
         {
           name: 'g1',
           repo: 'app/backend',
@@ -562,7 +562,7 @@ describe('cross-impact', () => {
         context: vi.fn(),
       };
       const r = await runGroupImpact(
-        { port, gitnexusDir: tmpDir },
+        { port, cimigraphDir: tmpDir },
         {
           name: 'g1',
           repo: 'app/backend',
@@ -603,7 +603,7 @@ repos:
         context: vi.fn(),
       };
       const r = await runGroupImpact(
-        { port, gitnexusDir: tmpDir },
+        { port, cimigraphDir: tmpDir },
         {
           name: 'g1',
           repo: 'demo-api',
@@ -618,7 +618,7 @@ repos:
         expect(r.error).not.toContain('demo/web');
       }
       const mixedCase = await runGroupImpact(
-        { port, gitnexusDir: tmpDir },
+        { port, cimigraphDir: tmpDir },
         {
           name: 'g1',
           repo: 'Demo-API',
@@ -659,7 +659,7 @@ repos:
         context: vi.fn(),
       };
       const r = await runGroupImpact(
-        { port, gitnexusDir: tmpDir },
+        { port, cimigraphDir: tmpDir },
         {
           name: 'g1',
           repo: 'shared',

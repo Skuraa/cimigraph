@@ -16,7 +16,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 const WORKFLOW_PATH = path.resolve(
   __dirname,
-  '../../../.github/workflows/cimigraph-review-agent.yml',
+  '../../../.github/reference-workflows/cimigraph-review-agent.yml',
 );
 const RUNTIME_PACKAGE_PATH = path.resolve(
   __dirname,

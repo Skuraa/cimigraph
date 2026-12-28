@@ -178,6 +178,7 @@ components:
         sourceId: { type: string, minLength: 1 }
         targetId: { type: string, minLength: 1 }
     Stats:
+      description: 上传时 nodes 和 edges 可省略，若提供则须与实际节点数和边数相同
       type: object
       additionalProperties: { type: integer, minimum: 0 }
     Graph:

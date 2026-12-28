@@ -38,7 +38,7 @@ type WorkflowJob = {
   strategy?: { matrix?: { os?: string[]; include?: { label: string }[] } };
 };
 function jobsFor(workflow: string) {
-  const file = path.resolve(__dirname, '../../../.github/workflows', workflow + '.yml');
+  const file = path.resolve(__dirname, '../../../.github/reference-workflows', workflow + '.yml');
   return (load(readFileSync(file, 'utf8')) as { jobs: Record<string, WorkflowJob> }).jobs;
 }
 

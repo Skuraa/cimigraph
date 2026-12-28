@@ -115,7 +115,7 @@ matching:
       };
 
       const result = await runGroupImpact(
-        { port, gitnexusDir: home },
+        { port, cimigraphDir: home },
         {
           name: 'waveful',
           repo: 'backend',

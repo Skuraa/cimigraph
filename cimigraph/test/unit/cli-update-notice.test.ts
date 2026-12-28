@@ -17,11 +17,11 @@ function dependencies(
   overrides: Partial<CliUpdateNoticeDependencies> = {},
 ): CliUpdateNoticeDependencies {
   // Isolate the refresh-lock probe from the real CIMIGRAPH_HOME.
-  const gitnexusHome = fs.mkdtempSync(path.join(os.tmpdir(), 'update-notice-test-'));
-  tempHomes.push(gitnexusHome);
+  const cimigraphHome = fs.mkdtempSync(path.join(os.tmpdir(), 'update-notice-test-'));
+  tempHomes.push(cimigraphHome);
   return {
     argv: ['/usr/bin/node', '/prefix/lib/node_modules/cimigraph/dist/cli/index.js', 'status'],
-    env: { CIMIGRAPH_HOME: gitnexusHome },
+    env: { CIMIGRAPH_HOME: cimigraphHome },
     installedVersion: '1.6.10',
     isTTY: true,
     eligible: true,

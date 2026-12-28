@@ -3,7 +3,7 @@ import { cpSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { compareReports } from '../compare.mjs';
-import { gitNexusCallReport } from '../cimigraph-report.mjs';
+import { cimigraphCallReport } from '../cimigraph-report.mjs';
 import { javacReports, qualifiedJavacReport } from './javac-report.mjs';
 import { compareJavaStructure, javaTypeIdentity } from './structure.mjs';
 import { writeFixtureRepo } from './spring-support.mjs';
@@ -48,7 +48,7 @@ export function compareSpringJava(root, result) {
       ({ from, to }) => !from.startsWith('dependencies/') && !to.startsWith('dependencies/'),
     );
     assert.deepEqual(compareJavaStructure(ref, result, javaTypeIdentity, true), []);
-    const report = gitNexusCallReport(result, {
+    const report = cimigraphCallReport(result, {
       names: ref.declarations.filter(({ kind }) => kind === 'Method').map(({ name }) => name),
       typeCaller: javaTypeIdentity,
       excludeEdgeReasons: ['interface-dispatch', 'interface-dispatch-self'],

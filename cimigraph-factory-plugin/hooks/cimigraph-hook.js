@@ -20,7 +20,7 @@ const path = require('path');
 const { spawnSync } = require('child_process');
 const { acquireHookSlot } = require('./hook-lock.js');
 const {
-  hasGitNexusDbLockedByGitNexusServer,
+  hasCimigraphDbLockedByCimigraphServer,
   resolveUnixGuardTimeout,
 } = require('./hook-db-lock-probe.cjs');
 const { resolveHookRepo } = require('./registry-query.cjs');
@@ -486,7 +486,7 @@ function main() {
 
     let result = '';
     try {
-      if (hasGitNexusDbLockedByGitNexusServer(repo.lbugPath, process.pid)) {
+      if (hasCimigraphDbLockedByCimigraphServer(repo.lbugPath, process.pid)) {
         // #2396: an MCP/serve process owns the single-writer DB, so a competing
         // CLI augment would only contend on the lock. Its MCP tools cover
         // augmentation instead — skip silently.

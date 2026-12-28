@@ -218,7 +218,7 @@ describe('syncPluginManifests (#2445)', () => {
 
   it('stages the synced manifest surfaces in the detached rc release commit', () => {
     const workflow = readFileSync(
-      path.resolve(__dirname, '..', '..', '..', '.github', 'workflows', 'publish.yml'),
+      path.resolve(__dirname, '..', '..', '..', '.github', 'reference-workflows', 'publish.yml'),
       'utf8',
     );
     const start = workflow.indexOf('# The synced manifest surfaces (#2445)');

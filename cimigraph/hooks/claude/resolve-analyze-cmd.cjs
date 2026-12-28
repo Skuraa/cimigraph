@@ -192,10 +192,10 @@ function formatPnpmAllowBuildArgs(options = {}, deps = {}) {
 }
 
 /** Fixed install-free command for committed AGENTS.md / SKILL.md (pnpm >= 10.2). */
-function formatDocumentationDlxCommand(gitnexusArgs, options = {}) {
+function formatDocumentationDlxCommand(cimigraphArgs, options = {}) {
   const flags = formatPnpmAllowBuildArgs({ ...options, alwaysAllowBuild: true }).join(' ');
   const prefix = flags ? `${flags} ` : '';
-  return `pnpm ${prefix}dlx ${NPX_REF} ${gitnexusArgs}`;
+  return `pnpm ${prefix}dlx ${NPX_REF} ${cimigraphArgs}`;
 }
 
 /**
@@ -272,10 +272,10 @@ function resolveInvocationMode(probe = resolveOnPath, deps = {}) {
   return 'npx';
 }
 
-function formatPnpmDlxCommand(gitnexusArgs, options = {}, deps = {}) {
+function formatPnpmDlxCommand(cimigraphArgs, options = {}, deps = {}) {
   const flags = formatPnpmAllowBuildArgs(options, deps).join(' ');
   const prefix = flags ? `${flags} ` : '';
-  return `pnpm ${prefix}dlx ${NPX_REF} ${gitnexusArgs}`;
+  return `pnpm ${prefix}dlx ${NPX_REF} ${cimigraphArgs}`;
 }
 
 /**
@@ -285,8 +285,8 @@ function formatPnpmDlxCommand(gitnexusArgs, options = {}, deps = {}) {
  * which a one-shot `bunx` has nowhere to put), so the skipped lifecycle copy is
  * recovered by the native loader instead of by the invocation.
  */
-function formatBunxCommand(gitnexusArgs) {
-  return `bunx ${NPX_REF} ${gitnexusArgs}`;
+function formatBunxCommand(cimigraphArgs) {
+  return `bunx ${NPX_REF} ${cimigraphArgs}`;
 }
 
 function formatAnalyzeCommand(options = {}, deps = {}) {
@@ -305,9 +305,9 @@ function formatAnalyzeCommand(options = {}, deps = {}) {
   // presence; the memoized scan only re-checks pnpm when that version is
   // unreadable. Injected deps (tests) and forced/global modes skip the pnpm probe.
   const cache = new Map();
-  const probe = (command, gitnexusWrapper) => {
-    const key = `${command}:${gitnexusWrapper ? 1 : 0}`;
-    if (!cache.has(key)) cache.set(key, resolveOnPath(command, gitnexusWrapper));
+  const probe = (command, cimigraphWrapper) => {
+    const key = `${command}:${cimigraphWrapper ? 1 : 0}`;
+    if (!cache.has(key)) cache.set(key, resolveOnPath(command, cimigraphWrapper));
     return cache.get(key);
   };
   let resolved = deps;
@@ -350,22 +350,22 @@ function formatAnalyzeCommand(options = {}, deps = {}) {
  * subcommand arguments. Shared by the direct-exec entrypoint below; pure (no
  * spawn) so it is unit-testable. `--embeddings` widens the pnpm allow-build set.
  */
-function buildRunnerArgv(mode, gitnexusArgs, deps = {}) {
+function buildRunnerArgv(mode, cimigraphArgs, deps = {}) {
   // Match both the space form (`--embeddings`) and the equals form
   // (`--embeddings=5000`) Commander accepts, so the pnpm allow-build set still
   // widens to onnxruntime-node when a user hand-types the equals form.
-  const embeddings = gitnexusArgs.some(
+  const embeddings = cimigraphArgs.some(
     (a) => a === '--embeddings' || a.startsWith('--embeddings='),
   );
-  if (mode === 'cimigraph') return { program: 'cimigraph', args: [...gitnexusArgs] };
-  if (mode === 'bun') return { program: 'bunx', args: [NPX_REF, ...gitnexusArgs] };
+  if (mode === 'cimigraph') return { program: 'cimigraph', args: [...cimigraphArgs] };
+  if (mode === 'bun') return { program: 'bunx', args: [NPX_REF, ...cimigraphArgs] };
   if (mode === 'pnpm') {
     return {
       program: 'pnpm',
-      args: [...formatPnpmAllowBuildArgs({ embeddings }, deps), 'dlx', NPX_REF, ...gitnexusArgs],
+      args: [...formatPnpmAllowBuildArgs({ embeddings }, deps), 'dlx', NPX_REF, ...cimigraphArgs],
     };
   }
-  return { program: 'npx', args: [NPX_REF, ...gitnexusArgs] };
+  return { program: 'npx', args: [NPX_REF, ...cimigraphArgs] };
 }
 
 module.exports = {
@@ -391,8 +391,8 @@ module.exports = {
 // (the CLI and tests reuse the exports above), so it runs only when invoked as a
 // script.
 if (require.main === module) {
-  const gitnexusArgs = process.argv.slice(2);
-  const { program, args } = buildRunnerArgv(resolveInvocationMode(), gitnexusArgs);
+  const cimigraphArgs = process.argv.slice(2);
+  const { program, args } = buildRunnerArgv(resolveInvocationMode(), cimigraphArgs);
   try {
     execFileSync(program, args, {
       stdio: 'inherit',

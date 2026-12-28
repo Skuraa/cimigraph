@@ -51,20 +51,20 @@ const readRegistryFromDisk = async (): Promise<any[]> => {
 describe('listRegisteredRepos({ validate: true }) — transient error safety (PR #2124)', () => {
   let tmpHome: { dbPath: string; cleanup: () => Promise<void> };
   let tmpRepo: { dbPath: string; cleanup: () => Promise<void> };
-  let savedGitnexusHome: string | undefined;
+  let savedCimigraphHome: string | undefined;
 
   beforeEach(async () => {
     tmpHome = await createTempDir('cimigraph-transient-home-');
     tmpRepo = await createTempDir('cimigraph-transient-repo-');
-    savedGitnexusHome = process.env.CIMIGRAPH_HOME;
+    savedCimigraphHome = process.env.CIMIGRAPH_HOME;
     process.env.CIMIGRAPH_HOME = tmpHome.dbPath;
     await materializeLegacyIndex(tmpRepo.dbPath);
   });
 
   afterEach(async () => {
     vi.restoreAllMocks();
-    if (savedGitnexusHome === undefined) delete process.env.CIMIGRAPH_HOME;
-    else process.env.CIMIGRAPH_HOME = savedGitnexusHome;
+    if (savedCimigraphHome === undefined) delete process.env.CIMIGRAPH_HOME;
+    else process.env.CIMIGRAPH_HOME = savedCimigraphHome;
     await tmpRepo.cleanup();
     await tmpHome.cleanup();
   });
@@ -91,9 +91,9 @@ describe('listRegisteredRepos({ validate: true }) — transient error safety (PR
 
     // Replace .cimigraph dir with a regular file — fs.access(path/meta.json)
     // throws ENOTDIR because .cimigraph is now a file, not a directory
-    const dotGitnexus = path.join(tmpRepo.dbPath, '.cimigraph');
-    await fs.rm(dotGitnexus, { recursive: true, force: true });
-    await fs.writeFile(dotGitnexus, 'not-a-dir');
+    const dotCimigraph = path.join(tmpRepo.dbPath, '.cimigraph');
+    await fs.rm(dotCimigraph, { recursive: true, force: true });
+    await fs.writeFile(dotCimigraph, 'not-a-dir');
 
     const after = await listRegisteredRepos({ validate: true });
     expect(after).toHaveLength(0);

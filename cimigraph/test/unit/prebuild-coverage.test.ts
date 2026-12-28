@@ -204,7 +204,7 @@ describe('prebuild workflow validate snippets cover every REGISTRY grammar', () 
   // A missing key yields undefined, and tree-sitter's parse() throws
   // "Input must be a function" — the six zig jobs on #3180.
   const workflow = readFileSync(
-    path.join(CIMIGRAPH_ROOT, '..', '.github/workflows/build-tree-sitter-prebuilds.yml'),
+    path.join(CIMIGRAPH_ROOT, '..', '.github/reference-workflows/build-tree-sitter-prebuilds.yml'),
     'utf8',
   );
   const registry = [...workflow.matchAll(/^\s{12}(\w+):\s+\{\s+name:\s+'tree-sitter-/gm)].map(
@@ -227,7 +227,7 @@ describe('prebuild workflow validate snippets cover every REGISTRY grammar', () 
 describe('prebuild workflow rebuild loop guard', () => {
   const workflow = load(
     readFileSync(
-      path.join(CIMIGRAPH_ROOT, '..', '.github/workflows/build-tree-sitter-prebuilds.yml'),
+      path.join(CIMIGRAPH_ROOT, '..', '.github/reference-workflows/build-tree-sitter-prebuilds.yml'),
       'utf8',
     ),
   ) as {

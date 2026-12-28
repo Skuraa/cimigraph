@@ -394,7 +394,7 @@ describe('the compact model against the full materialisation', () => {
       'one and two',
       T1,
       T2,
-      'u33495bf29f08f907',
+      'u69d569f71a3595b8',
       [
         'killedByOne',
         'statik',
@@ -414,7 +414,7 @@ describe('the compact model against the full materialisation', () => {
       'one and three',
       T1,
       T3,
-      'uf232dd5e4781a286',
+      'ua9cdb70a33eb5593',
       [
         'killedByOne',
         'statik',
@@ -433,7 +433,7 @@ describe('the compact model against the full materialisation', () => {
       'two and three',
       T2,
       T3,
-      'ud73e410af4b52027',
+      'ua162bc4700e0288f',
       [
         'killedByOne',
         'statik',
@@ -482,19 +482,19 @@ describe('the compact model against the full materialisation', () => {
         'killing',
         5,
         2,
-        { status: 'not-subsumed', by: [], universeId: 'u33495bf29f08f907', universe: 11 },
+        { status: 'not-subsumed', by: [], universeId: 'u69d569f71a3595b8', universe: 11 },
       ],
       [
         'killing',
         3,
         1,
-        { status: 'not-subsumed', by: [], universeId: 'u13a8131490f974fb', universe: 11 },
+        { status: 'not-subsumed', by: [], universeId: 'u9b12c73889f82ecb', universe: 11 },
       ],
       [
         'killing',
         2,
         1,
-        { status: 'unknown', by: [T1], universeId: 'ud73e410af4b52027', universe: 11 },
+        { status: 'unknown', by: [T1], universeId: 'ua162bc4700e0288f', universe: 11 },
       ],
     ]);
   });

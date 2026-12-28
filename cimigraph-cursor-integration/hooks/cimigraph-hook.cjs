@@ -577,7 +577,7 @@ function resolveUnixGuardTimeout() {
   return unixGuardTimeoutCache;
 }
 
-function runGitNexusCli(cliPath, args, cwd, timeout) {
+function runCimigraphCli(cliPath, args, cwd, timeout) {
   const isWin = process.platform === 'win32';
   if (cliPath) {
     return spawnSync(process.execPath, [cliPath, ...args], {
@@ -692,7 +692,7 @@ function main() {
     const cliPath = resolveCliPath();
     let result = '';
     try {
-      const child = runGitNexusCli(cliPath, ['augment', '--', pattern], cwd, 7000);
+      const child = runCimigraphCli(cliPath, ['augment', '--', pattern], cwd, 7000);
       if (!child.error && child.status === 0) {
         result = child.stderr || '';
       }

@@ -592,7 +592,7 @@ function createAfterHook(directory) {
 }
 
 // Every export is invoked as a plugin initializer by OpenCode's loader.
-export const GitNexusPlugin = async ({ directory, worktree } = {}) => {
+export const CimigraphPlugin = async ({ directory, worktree } = {}) => {
   const projectDir =
     (typeof directory === 'string' && directory) ||
     (typeof worktree === 'string' && worktree) ||

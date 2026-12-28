@@ -25,11 +25,11 @@ interface Job {
 
 const ROOT = path.resolve(__dirname, '../../..');
 const readYaml = (file: string) => load(readFileSync(path.join(ROOT, file), 'utf8'));
-const docker = readYaml('.github/workflows/docker.yml') as {
+const docker = readYaml('.github/reference-workflows/docker.yml') as {
   on: { push: { tags: string[] } };
   jobs: Record<string, Job>;
 };
-const publish = readYaml('.github/workflows/publish.yml') as { jobs: Record<string, Job> };
+const publish = readYaml('.github/reference-workflows/publish.yml') as { jobs: Record<string, Job> };
 const gate = docker.jobs['release-gate'];
 const validator = readYaml('.github/actions/require-agent-release-evidence/action.yml') as {
   runs: { steps: Step[] };

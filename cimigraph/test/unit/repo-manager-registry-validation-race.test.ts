@@ -24,19 +24,19 @@ import { createTempDir } from '../helpers/test-db.js';
 describe('listRegisteredRepos validation persistence', () => {
   let tmpHome: Awaited<ReturnType<typeof createTempDir>>;
   let tmpRepo: Awaited<ReturnType<typeof createTempDir>>;
-  let savedGitnexusHome: string | undefined;
+  let savedCimigraphHome: string | undefined;
 
   beforeEach(async () => {
     tmpHome = await createTempDir('cimigraph-registry-atomic-home-');
     tmpRepo = await createTempDir('cimigraph-registry-atomic-repo-a-');
-    savedGitnexusHome = process.env.CIMIGRAPH_HOME;
+    savedCimigraphHome = process.env.CIMIGRAPH_HOME;
     process.env.CIMIGRAPH_HOME = tmpHome.dbPath;
     storageResolverCtx.inspectRegisteredStorage.mockReset();
   });
 
   afterEach(async () => {
-    if (savedGitnexusHome === undefined) delete process.env.CIMIGRAPH_HOME;
-    else process.env.CIMIGRAPH_HOME = savedGitnexusHome;
+    if (savedCimigraphHome === undefined) delete process.env.CIMIGRAPH_HOME;
+    else process.env.CIMIGRAPH_HOME = savedCimigraphHome;
     await tmpHome.cleanup();
     await tmpRepo.cleanup();
   });

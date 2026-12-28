@@ -35,7 +35,7 @@ import {
 describe('assertAnalysisFinalized (#1169)', () => {
   let tmpHome: Awaited<ReturnType<typeof createTempDir>>;
   let tmpRepo: Awaited<ReturnType<typeof createTempDir>>;
-  let savedGitnexusHome: string | undefined;
+  let savedCimigraphHome: string | undefined;
   let savedStoragePath: string | undefined;
   let savedStorageRoot: string | undefined;
 
@@ -49,7 +49,7 @@ describe('assertAnalysisFinalized (#1169)', () => {
   beforeEach(async () => {
     tmpHome = await createTempDir('gn-1169-home-');
     tmpRepo = await createTempDir('gn-1169-repo-');
-    savedGitnexusHome = process.env.CIMIGRAPH_HOME;
+    savedCimigraphHome = process.env.CIMIGRAPH_HOME;
     savedStoragePath = process.env[STORAGE_PATH_ENV];
     savedStorageRoot = process.env[STORAGE_ROOT_ENV];
     process.env.CIMIGRAPH_HOME = tmpHome.dbPath;
@@ -58,8 +58,8 @@ describe('assertAnalysisFinalized (#1169)', () => {
   });
 
   afterEach(async () => {
-    if (savedGitnexusHome === undefined) delete process.env.CIMIGRAPH_HOME;
-    else process.env.CIMIGRAPH_HOME = savedGitnexusHome;
+    if (savedCimigraphHome === undefined) delete process.env.CIMIGRAPH_HOME;
+    else process.env.CIMIGRAPH_HOME = savedCimigraphHome;
     if (savedStoragePath === undefined) delete process.env[STORAGE_PATH_ENV];
     else process.env[STORAGE_PATH_ENV] = savedStoragePath;
     if (savedStorageRoot === undefined) delete process.env[STORAGE_ROOT_ENV];

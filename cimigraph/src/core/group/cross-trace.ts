@@ -281,7 +281,7 @@ function sameFile(a: string, b: string): boolean {
 
 export interface RunGroupTraceDeps {
   port: GroupToolPort;
-  gitnexusDir: string;
+  cimigraphDir: string;
 }
 
 // ── Local single-repo trace result narrowing ─────────────────────────────
@@ -753,7 +753,7 @@ export async function runGroupTrace(
     };
   }
 
-  const groupDir = getGroupDir(deps.gitnexusDir, p.name);
+  const groupDir = getGroupDir(deps.cimigraphDir, p.name);
   let config: GroupConfig;
   try {
     config = await loadGroupConfig(groupDir);

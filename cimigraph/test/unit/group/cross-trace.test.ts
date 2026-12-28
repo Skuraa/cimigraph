@@ -189,14 +189,14 @@ describe('runGroupTrace', () => {
 
   it('errors when from is missing', async () => {
     const port = makePort({}, {});
-    const r = await runGroupTrace({ port, gitnexusDir: tmpDir }, { name: 'g1' });
+    const r = await runGroupTrace({ port, cimigraphDir: tmpDir }, { name: 'g1' });
     expect(r).toMatchObject({ status: 'error', error: expect.stringContaining('from') });
   });
 
   it('not_found when the from symbol resolves in no member', async () => {
     const port = makePort({ 'reg-be:Target': okSym('t', 'Target', 'src/x.ts', 1) }, {});
     const r = await runGroupTrace(
-      { port, gitnexusDir: tmpDir },
+      { port, cimigraphDir: tmpDir },
       { name: 'g1', from: 'Ghost', to: 'Target' },
     );
     expect(r).toMatchObject({ status: 'not_found', role: 'from' });
@@ -212,7 +212,7 @@ describe('runGroupTrace', () => {
       {},
     );
     const r = await runGroupTrace(
-      { port, gitnexusDir: tmpDir },
+      { port, cimigraphDir: tmpDir },
       { name: 'g1', from: 'shared', to: 'Target' },
     );
     expect(r).toMatchObject({
@@ -240,7 +240,7 @@ describe('runGroupTrace', () => {
         (responders[repo.name] ?? (() => Promise.resolve({ kind: 'not_found' })))(),
     };
     const r = await runGroupTrace(
-      { port, gitnexusDir: tmpDir },
+      { port, cimigraphDir: tmpDir },
       { name: 'g1', from: 'Ghost', to: 'Target' },
     );
     expect(r).toMatchObject({
@@ -283,7 +283,7 @@ describe('runGroupTrace', () => {
         (responders[repo.name] ?? (() => Promise.resolve({ kind: 'not_found' })))(q),
     };
     const r = await runGroupTrace(
-      { port, gitnexusDir: tmpDir },
+      { port, cimigraphDir: tmpDir },
       { name: 'g1', from: 'checkout', to: 'callUsers' },
     );
     expect(r).toMatchObject({
@@ -315,7 +315,7 @@ describe('runGroupTrace', () => {
       },
     );
     const r = await runGroupTrace(
-      { port, gitnexusDir: tmpDir },
+      { port, cimigraphDir: tmpDir },
       { name: 'g1', from: 'checkout', to: 'getUsers' },
     );
     expect(r).toMatchObject({
@@ -394,7 +394,7 @@ describe('runGroupTrace', () => {
         },
       );
       const r = await runGroupTrace(
-        { port, gitnexusDir: tmpDir },
+        { port, cimigraphDir: tmpDir },
         { name: 'g1', from: 'callUsers', to: 'getUsers' },
       );
       expect(r).toMatchObject({
@@ -457,7 +457,7 @@ describe('runGroupTrace', () => {
       );
       // NO `to` — destination trace.
       const r = await runGroupTrace(
-        { port, gitnexusDir: tmpDir },
+        { port, cimigraphDir: tmpDir },
         { name: 'g1', from: 'callUsers' },
       );
       expect(r).toMatchObject({
@@ -526,7 +526,7 @@ describe('runGroupTrace', () => {
         },
       );
       const r = await runGroupTrace(
-        { port, gitnexusDir: tmpDir },
+        { port, cimigraphDir: tmpDir },
         { name: 'g1', from: 'callUsers' },
       );
       expect(r).toMatchObject({
@@ -551,7 +551,7 @@ describe('runGroupTrace', () => {
       { 'reg-fe:checkout': okSym('checkout-uid', 'checkout', 'src/checkout.ts', 10) },
       {},
     );
-    const r = await runGroupTrace({ port, gitnexusDir: tmpDir }, { name: 'g1', from: 'checkout' });
+    const r = await runGroupTrace({ port, cimigraphDir: tmpDir }, { name: 'g1', from: 'checkout' });
     expect(r).toMatchObject({
       status: 'not_found',
       role: 'to',
@@ -612,7 +612,7 @@ describe('runGroupTrace', () => {
           ),
         },
       );
-      const r = await runGroupTrace({ port, gitnexusDir: tmpDir }, { name: 'g1', from: 'caller' });
+      const r = await runGroupTrace({ port, cimigraphDir: tmpDir }, { name: 'g1', from: 'caller' });
       expect(r).toMatchObject({
         status: 'ambiguous',
         role: 'to',
@@ -682,7 +682,7 @@ describe('runGroupTrace', () => {
       resolveSymbol: async (repo, q) =>
         (responders[repo.name] ?? (() => Promise.resolve({ kind: 'not_found' })))(q),
     };
-    const r = await runGroupTrace({ port, gitnexusDir: tmpDir }, { name: 'g1', from: 'callUsers' });
+    const r = await runGroupTrace({ port, cimigraphDir: tmpDir }, { name: 'g1', from: 'callUsers' });
     expect(r).toMatchObject({
       status: 'ok',
       to: { name: '<http::GET::/api/users handler>' },
@@ -769,7 +769,7 @@ describe('runGroupTrace', () => {
         },
       );
       const r = await runGroupTrace(
-        { port, gitnexusDir: tmpDir },
+        { port, cimigraphDir: tmpDir },
         { name: 'g1', from: 'dispatch' },
       );
       expect(r).toMatchObject({
@@ -802,7 +802,7 @@ describe('runGroupTrace', () => {
       },
     );
     const r = await runGroupTrace(
-      { port, gitnexusDir: tmpDir },
+      { port, cimigraphDir: tmpDir },
       { name: 'g1', from: 'handlerA', to: 'handlerB' },
     );
     expect(r).toMatchObject({
@@ -826,7 +826,7 @@ describe('runGroupTrace', () => {
       {},
     );
     const r = await runGroupTrace(
-      { port, gitnexusDir: tmpDir },
+      { port, cimigraphDir: tmpDir },
       { name: 'g1', from: 'checkout', to: 'getUsers' },
     );
     expect(r).toMatchObject({
@@ -854,7 +854,7 @@ describe('runGroupTrace', () => {
       },
     );
     const r = await runGroupTrace(
-      { port, gitnexusDir: tmpDir },
+      { port, cimigraphDir: tmpDir },
       { name: 'g1', from: 'checkout', to: 'getUsers', crossDepth: 4 },
     );
     expect(r).toMatchObject({
@@ -956,7 +956,7 @@ describe('runGroupTrace', () => {
       };
 
       const r = await runGroupTrace(
-        { port, gitnexusDir: tmpDir },
+        { port, cimigraphDir: tmpDir },
         { name: 'g1', from: 'start', to: 'target' },
       );
       // p2's crossing wins (p1's provider segment had no path).
@@ -984,7 +984,7 @@ describe('runGroupTrace', () => {
       },
     });
     const r = await runGroupTrace(
-      { port, gitnexusDir: tmpDir },
+      { port, cimigraphDir: tmpDir },
       { name: 'g1', from: 'checkout', to: 'getUsers', pdg: true },
     );
     expect(r).toMatchObject({
@@ -1007,7 +1007,7 @@ describe('runGroupTrace', () => {
       'reg-be:provider-uid': { available: false, hops: [] },
     });
     const r = await runGroupTrace(
-      { port, gitnexusDir: tmpDir },
+      { port, cimigraphDir: tmpDir },
       { name: 'g1', from: 'checkout', to: 'getUsers', pdg: true },
     );
     expect(r).toMatchObject({
@@ -1029,7 +1029,7 @@ describe('runGroupTrace', () => {
       },
     };
     const r = await runGroupTrace(
-      { port, gitnexusDir: tmpDir },
+      { port, cimigraphDir: tmpDir },
       { name: 'g1', from: 'checkout', to: 'getUsers' },
     );
     expect(r).toMatchObject({ status: 'ok' });

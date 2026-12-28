@@ -125,7 +125,7 @@ describe('group impact over a bridge built from an incomplete sync', () => {
 
   const run = (port: GroupToolPort, extraParams: Record<string, unknown> = {}) =>
     runGroupImpact(
-      { port, gitnexusDir: home },
+      { port, cimigraphDir: home },
       {
         name: 'waveful',
         repo: 'backend',

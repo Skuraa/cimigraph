@@ -178,7 +178,7 @@ it.skipIf(process.platform === 'win32')(
         context: vi.fn(),
       };
       const impact = await runGroupImpact(
-        { port, gitnexusDir: home },
+        { port, cimigraphDir: home },
         {
           name: 'sockets',
           repo: 'relay',

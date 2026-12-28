@@ -17,7 +17,7 @@ interface CliTarget {
 }
 
 interface HookRuntime {
-  runGitNexusCli: (target: CliTarget, args: string[], cwd: string, timeout: number) => unknown;
+  runCimigraphCli: (target: CliTarget, args: string[], cwd: string, timeout: number) => unknown;
   extractPattern: (
     toolName: string,
     toolInput: { command?: string; pattern?: string },
@@ -57,7 +57,7 @@ describe('shared Claude hook CLI execution', () => {
     const target = { command: '/node path/node', args: ['/cli path/index.js'] };
     const args = ['augment', '--', '$(touch unwanted); `echo nope`'];
 
-    expect(runtime.runGitNexusCli(target, args, '/repo path', 7000)).toBe(runtime.result);
+    expect(runtime.runCimigraphCli(target, args, '/repo path', 7000)).toBe(runtime.result);
     expect(runtime.spawnSync).toHaveBeenCalledExactlyOnceWith(
       '/tools/timeout',
       ['-k', '1', '8', target.command, ...target.args, ...args],
@@ -74,7 +74,7 @@ describe('shared Claude hook CLI execution', () => {
 
   it('gives npx its extra budget and kills the whole child process group', () => {
     const runtime = loadRuntime({ guard: '/tools/timeout' });
-    runtime.runGitNexusCli(
+    runtime.runCimigraphCli(
       { command: 'npx', args: ['-y', 'cimigraph'], npx: true },
       ['augment'],
       '/repo',
@@ -93,7 +93,7 @@ describe('shared Claude hook CLI execution', () => {
     (command) => {
       const runtime = loadRuntime({ platform: 'win32', guard: '/tools/timeout' });
       const target = { command, args: ['C:\\cimigraph package\\dist\\cli\\index.js'] };
-      runtime.runGitNexusCli(target, ['augment', '--', '&literal'], 'C:\\repo', 7000);
+      runtime.runCimigraphCli(target, ['augment', '--', '&literal'], 'C:\\repo', 7000);
 
       expect(runtime.resolveGuard).not.toHaveBeenCalled();
       expect(runtime.spawnSync).toHaveBeenCalledExactlyOnceWith(
@@ -112,7 +112,7 @@ describe('shared Claude hook CLI execution', () => {
 
   it('executes directly when the packaged probe finds no usable guard', () => {
     const runtime = loadRuntime();
-    runtime.runGitNexusCli({ command: 'cimigraph', args: [] }, ['augment'], '/repo', 7000);
+    runtime.runCimigraphCli({ command: 'cimigraph', args: [] }, ['augment'], '/repo', 7000);
     expect(runtime.resolveGuard).toHaveBeenCalledOnce();
     expect(runtime.spawnSync).toHaveBeenCalledExactlyOnceWith(
       'cimigraph',

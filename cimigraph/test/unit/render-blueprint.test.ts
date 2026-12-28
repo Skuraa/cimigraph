@@ -18,7 +18,7 @@ import { describe, expect, it } from 'vitest';
 import { load } from 'js-yaml';
 
 const monorepoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
-const blueprintSource = readFileSync(path.join(monorepoRoot, 'render.yaml'), 'utf8');
+const blueprintSource = readFileSync(path.join(monorepoRoot, 'cimigraph/test/fixtures/contributor-docs/render.yaml'), 'utf8');
 const dockerfileSource = readFileSync(path.join(monorepoRoot, 'Dockerfile.cli'), 'utf8');
 
 const SCHEMA_PRAGMA = '# yaml-language-server: $schema=https://render.com/schema/render.yaml.json';

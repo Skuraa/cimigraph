@@ -50,7 +50,7 @@ export interface CoverageContext {
 
 declare module 'vitest' {
   interface ProvidedContext {
-    gitnexusScenarioCoverage: CoverageContext;
+    cimigraphScenarioCoverage: CoverageContext;
   }
 }
 

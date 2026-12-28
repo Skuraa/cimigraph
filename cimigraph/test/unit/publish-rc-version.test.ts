@@ -6,7 +6,7 @@ import { load } from 'js-yaml';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 const workflow = load(
-  readFileSync(path.resolve(__dirname, '../../../.github/workflows/publish.yml'), 'utf8'),
+  readFileSync(path.resolve(__dirname, '../../../.github/reference-workflows/publish.yml'), 'utf8'),
 ) as { jobs: { publish: { steps: { id?: string; run?: string }[] } } };
 const versionStep = workflow.jobs.publish.steps.find((step) => step.id === 'rc-version');
 if (!versionStep?.run) throw new Error('Missing RC version resolver');

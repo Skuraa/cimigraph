@@ -252,7 +252,7 @@ REAL_GIT_FIXTURES('evidence provenance v2 helper', () => {
         'cimigraph-evidence-provenance-v2 NUL-framed UTF-8 records',
       );
       expect(plannerSnapshot.global_dirty_digest.value).toBe(
-        '2775ad955f97aa1f454b0ff7591890d589ad7a898ec3ba52c63c243a6b111dad',
+        '832f2e9ead64cd9602ae5df4e3a01872824166b06f6e299d9df1f2746d0778c2',
       );
 
       const byPath = new Map(

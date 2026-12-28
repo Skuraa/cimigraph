@@ -81,7 +81,7 @@ export interface TraceContext {
 
 declare module 'vitest' {
   interface ProvidedContext {
-    gitnexusScenarioTrace: TraceContext;
+    cimigraphScenarioTrace: TraceContext;
   }
 }
 

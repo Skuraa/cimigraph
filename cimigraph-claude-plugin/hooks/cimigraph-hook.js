@@ -331,10 +331,10 @@ async function downloadAndRun(packageName, directory) {
     ...nodeEnvironment(),
     npm_config_loglevel: 'silent',
     npm_config_foreground_scripts: 'false',
-    __GITNEXUS_HOOK_BOOTSTRAP: __filename,
-    __GITNEXUS_HOOK_MODE: 'discover',
-    __GITNEXUS_HOOK_VERSION: packageName.slice('cimigraph@'.length),
-    __GITNEXUS_HOOK_RECEIPT: receipt,
+    __CIMIGRAPH_HOOK_BOOTSTRAP: __filename,
+    __CIMIGRAPH_HOOK_MODE: 'discover',
+    __CIMIGRAPH_HOOK_VERSION: packageName.slice('cimigraph@'.length),
+    __CIMIGRAPH_HOOK_RECEIPT: receipt,
   };
   // npm executes this through a shell. Only fixed source enters its command string;
   // paths (including the node interpreter directory) travel in the environment.
@@ -357,7 +357,7 @@ async function downloadAndRun(packageName, directory) {
       command = process.execPath;
       commandArgs = [npxJs, ...args];
     } else if (!npx || /\.(cmd|bat)$/i.test(npx)) {
-      env.__GITNEXUS_HOOK_NPX = npx || 'npx.cmd';
+      env.__CIMIGRAPH_HOOK_NPX = npx || 'npx.cmd';
       command =
         process.env.ComSpec ||
         path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'cmd.exe');
@@ -375,7 +375,7 @@ async function downloadAndRun(packageName, directory) {
     const result = JSON.parse(fs.readFileSync(receipt, 'utf8'));
     const runtime =
       typeof result.runtime === 'string' &&
-      runtimeForHook(result.runtime, env.__GITNEXUS_HOOK_VERSION);
+      runtimeForHook(result.runtime, env.__CIMIGRAPH_HOOK_VERSION);
     if (!runtime) throw new Error('The pinned package does not contain the cimigraph hook');
     return runtime;
   } finally {
@@ -416,7 +416,7 @@ async function launchPinnedPackage(config) {
       windowsHide: true,
       stdio: 'ignore',
       cwd: directory,
-      env: { ...process.env, __GITNEXUS_HOOK_MODE: '' },
+      env: { ...process.env, __CIMIGRAPH_HOOK_MODE: '' },
     });
     let startError;
     let helperExited = false;
@@ -456,7 +456,7 @@ function runShim(shim) {
   const env = nodeEnvironment();
   let windowsVerbatimArguments = false;
   if (process.platform === 'win32' && /\.(cmd|bat)$/i.test(shim)) {
-    env.__GITNEXUS_HOOK_SHIM = shim;
+    env.__CIMIGRAPH_HOOK_SHIM = shim;
     command =
       process.env.ComSpec ||
       path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'cmd.exe');
@@ -482,11 +482,11 @@ function isDebugEnabled() {
 }
 
 async function main() {
-  if (process.env.__GITNEXUS_HOOK_MODE === 'discover') {
-    const version = exactVersion(process.env.__GITNEXUS_HOOK_VERSION);
+  if (process.env.__CIMIGRAPH_HOOK_MODE === 'discover') {
+    const version = exactVersion(process.env.__CIMIGRAPH_HOOK_VERSION);
     const runtime = runtimeOnPath(version);
     if (!runtime) throw new Error('The pinned package does not contain the cimigraph hook');
-    fs.writeFileSync(process.env.__GITNEXUS_HOOK_RECEIPT, JSON.stringify({ runtime }), {
+    fs.writeFileSync(process.env.__CIMIGRAPH_HOOK_RECEIPT, JSON.stringify({ runtime }), {
       mode: 0o600,
     });
     return;
@@ -506,7 +506,7 @@ async function main() {
 }
 
 main().catch((error) => {
-  if (process.argv[2] === '--recover-package' || process.env.__GITNEXUS_HOOK_MODE === 'discover') {
+  if (process.argv[2] === '--recover-package' || process.env.__CIMIGRAPH_HOOK_MODE === 'discover') {
     process.exitCode = 1;
   }
   if (isDebugEnabled()) {

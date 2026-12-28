@@ -5,7 +5,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, it } from 'vitest';
 import { compareReports } from '../../tools/compiler-conformance/compare.mjs';
-import { gitNexusCallReport } from '../../tools/compiler-conformance/cimigraph-report.mjs';
+import { cimigraphCallReport } from '../../tools/compiler-conformance/cimigraph-report.mjs';
 
 const first = {
   file: 'main.py',
@@ -46,7 +46,7 @@ it('uses exact graph spans, preserves guesses, and leaves aggregated edges witho
       },
     ],
   };
-  const actual = gitNexusCallReport(result, { names: ['greet'] });
+  const actual = cimigraphCallReport(result, { names: ['greet'] });
   const exact = {
     file: 'main.py',
     start: '5:2',
@@ -89,7 +89,7 @@ it('keeps a source-only overload selection distinct from its published edge', ()
       },
     ],
   };
-  const actual = gitNexusCallReport(result, { names: ['pick'] });
+  const actual = cimigraphCallReport(result, { names: ['pick'] });
   const site = {
     file: 'methods.src',
     start: '9:3',
@@ -103,7 +103,7 @@ it('keeps a source-only overload selection distinct from its published edge', ()
 
   // If both overloads have graph nodes, a conflicting complete edge is independent evidence.
   nodes.push(method('other', 'pick', 3));
-  expect(gitNexusCallReport(result, { names: ['pick'] }).sites).toEqual([
+  expect(cimigraphCallReport(result, { names: ['pick'] }).sites).toEqual([
     site,
     { ...site, target: 'methods.src#2:0' },
   ]);

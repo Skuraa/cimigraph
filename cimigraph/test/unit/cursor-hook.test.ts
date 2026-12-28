@@ -82,7 +82,7 @@ let tmpDir: string;
 // `.cimigraph/` so the hook reaches acquireHookSlot. The base tmpDir above
 // deliberately has no .cimigraph so unrelated early-exit tests stay cheap.
 let guardTmpDir: string;
-let guardGitNexusDir: string;
+let guardCimigraphDir: string;
 let hookHome: string;
 
 beforeAll(() => {
@@ -90,8 +90,8 @@ beforeAll(() => {
   initGitRepo(tmpDir, { name: 'Test', email: 'test@test.com' });
 
   guardTmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'cimigraph-cursor-hook-guard-'));
-  guardGitNexusDir = path.join(guardTmpDir, '.cimigraph');
-  fs.mkdirSync(guardGitNexusDir, { recursive: true });
+  guardCimigraphDir = path.join(guardTmpDir, '.cimigraph');
+  fs.mkdirSync(guardCimigraphDir, { recursive: true });
   initGitRepo(guardTmpDir, { name: 'Test', email: 'test@test.com' });
   fs.writeFileSync(path.join(guardTmpDir, 'dummy.txt'), 'hello');
   commitAll(guardTmpDir, 'init');
@@ -103,7 +103,7 @@ beforeAll(() => {
       {
         name: 'cursor-guard',
         path: guardTmpDir,
-        storagePath: guardGitNexusDir,
+        storagePath: guardCimigraphDir,
       },
     ]),
   );
@@ -460,9 +460,9 @@ describe('Cursor hook npx fallback host budget', () => {
   });
 
   it('sizes the npx timeout from the host budget with headroom', () => {
-    // Extract runcimigraphCli so the assertions are tied to the actual
+    // Extract runCimigraphCli so the assertions are tied to the actual
     // spawn wiring, not just to unrelated substrings elsewhere.
-    const fnStart = source.indexOf('function runcimigraphCli');
+    const fnStart = source.indexOf('function runCimigraphCli');
     const fnBody = source.slice(fnStart, source.indexOf('\n}\n', fnStart));
 
     // budget comes from hooks.json (seconds → ms) and the elapsed hook time
@@ -615,7 +615,7 @@ describe('Cursor hook npx fallback budget', () => {
     .join('\n');
 
   it('is no longer hard-capped at the old inner+5s budget', () => {
-    // main() calls runcimigraphCli(..., 7000), so the previous
+    // main() calls runCimigraphCli(..., 7000), so the previous
     // `Math.min(timeout + 5000, ...)` ceiling pinned every npx fallback at
     // 12000ms — exactly the cold `npx -y cimigraph` download the 60s manifest
     // was raised to accommodate. The budget must now follow the host window.
@@ -671,7 +671,7 @@ describe('Cursor hook npx fallback budget', () => {
     // the null return has to happen BEFORE the guard self-test spawn and
     // before any npx spawnSync, otherwise an exhausted window would still
     // pay for a self-test it has no budget to use.
-    const fnStart = source.indexOf('function runcimigraphCli');
+    const fnStart = source.indexOf('function runCimigraphCli');
     const fnBody = source.slice(fnStart, source.indexOf('\n}\n', fnStart));
     const skipAt = fnBody.indexOf('if (npxTimeout === null)');
     expect(skipAt).toBeGreaterThan(-1);
@@ -744,7 +744,7 @@ describe('Cursor npx spawn deadline', () => {
     runInContext(fs.readFileSync(CURSOR_HOOK, 'utf-8'), context);
     now = elapsedMs;
     const result = runInContext(
-      "runcimigraphCli(null, ['augment', '--', 'needle'], '/project', 7000)",
+      "runCimigraphCli(null, ['augment', '--', 'needle'], '/project', 7000)",
       context,
     );
     return { calls, result };
@@ -881,7 +881,7 @@ describe('Cursor hook guard timeout resolution', () => {
   });
 
   it.skipIf(!isUnix)('resolves a relative override against this process, not the tool cwd', () => {
-    // runcimigraphCli spawns with the tool request's cwd, so a relative
+    // runCimigraphCli spawns with the tool request's cwd, so a relative
     // override would ENOENT there — or, slashless, silently become a PATH
     // lookup. path.resolve makes the adopted path absolute.
     const stubDir = fs.mkdtempSync(path.join(os.tmpdir(), 'cimigraph-guard-relative-'));
@@ -1035,7 +1035,7 @@ describe('Cursor hook concurrency guard', () => {
 describe('Cursor hook concurrency guard (integration)', () => {
   it('exits silently when all MAX_INFLIGHT slots hold live pids', async () => {
     const { spawn } = await import('child_process');
-    const lockDir = path.join(guardGitNexusDir, '.hook-locks');
+    const lockDir = path.join(guardCimigraphDir, '.hook-locks');
     fs.mkdirSync(lockDir, { recursive: true });
 
     const sleepers = [0, 1, 2].map(() =>
@@ -1088,7 +1088,7 @@ describe('Cursor hook concurrency guard (integration)', () => {
   });
 
   it('reclaims a slot held by a dead pid', () => {
-    const lockDir = path.join(guardGitNexusDir, '.hook-locks');
+    const lockDir = path.join(guardCimigraphDir, '.hook-locks');
     fs.mkdirSync(lockDir, { recursive: true });
     const deadPid = 2_147_483_640;
     const stalePath = path.join(lockDir, 'slot-0.lock');

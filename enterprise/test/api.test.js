@@ -104,6 +104,13 @@ for (const driver of ['sqlite', 'postgres']) {
       assert.equal((await call(page)).status, 409);
       const current = await call(path);
       assert.equal(current.body.pages, 2);
+      for (const stats of [{ nodes: 502 }, { edges: 1 }]) {
+        const truncated = await call(path, {
+          ...put, etag: current.etag, body: { ...large, stats }, target: 1,
+        });
+        assert.equal(truncated.status, 400);
+        assert.deepEqual((await call(path)).body, current.body);
+      }
       function* failed() {
         for (const data of large.nodes) yield { type: 'node', data };
         throw new Error('export interrupted');

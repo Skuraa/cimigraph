@@ -15,7 +15,7 @@ import { initGitRepo } from '../helpers/temp-git-repo.js';
 
 describe('cleanCommand external storage ownership', () => {
   let fixture: TestDBHandle;
-  let previousGitNexusHome: string | undefined;
+  let previousCimigraphHome: string | undefined;
   let repoA: string;
   let repoB: string;
   let storageB: string;
@@ -23,7 +23,7 @@ describe('cleanCommand external storage ownership', () => {
 
   beforeEach(async () => {
     fixture = await createTempDir();
-    previousGitNexusHome = process.env.CIMIGRAPH_HOME;
+    previousCimigraphHome = process.env.CIMIGRAPH_HOME;
 
     const home = path.join(fixture.dbPath, 'home');
     repoA = path.join(fixture.dbPath, 'repo-a');
@@ -69,8 +69,8 @@ describe('cleanCommand external storage ownership', () => {
 
   afterEach(async () => {
     vi.restoreAllMocks();
-    if (previousGitNexusHome === undefined) delete process.env.CIMIGRAPH_HOME;
-    else process.env.CIMIGRAPH_HOME = previousGitNexusHome;
+    if (previousCimigraphHome === undefined) delete process.env.CIMIGRAPH_HOME;
+    else process.env.CIMIGRAPH_HOME = previousCimigraphHome;
     await fixture.cleanup();
   });
 
@@ -121,13 +121,13 @@ describe('cleanCommand external storage ownership', () => {
 
 describe('cleanCommand named branch empty-dir cleanup (#3331)', () => {
   let fixture: TestDBHandle;
-  let previousGitNexusHome: string | undefined;
+  let previousCimigraphHome: string | undefined;
   let repo: string;
   let storagePath: string;
 
   beforeEach(async () => {
     fixture = await createTempDir();
-    previousGitNexusHome = process.env.CIMIGRAPH_HOME;
+    previousCimigraphHome = process.env.CIMIGRAPH_HOME;
     const home = path.join(fixture.dbPath, 'home');
     repo = path.join(fixture.dbPath, 'repo');
     storagePath = path.join(repo, '.cimigraph');
@@ -164,8 +164,8 @@ describe('cleanCommand named branch empty-dir cleanup (#3331)', () => {
 
   afterEach(async () => {
     vi.restoreAllMocks();
-    if (previousGitNexusHome === undefined) delete process.env.CIMIGRAPH_HOME;
-    else process.env.CIMIGRAPH_HOME = previousGitNexusHome;
+    if (previousCimigraphHome === undefined) delete process.env.CIMIGRAPH_HOME;
+    else process.env.CIMIGRAPH_HOME = previousCimigraphHome;
     await fixture.cleanup();
   });
 

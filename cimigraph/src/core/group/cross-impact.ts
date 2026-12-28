@@ -114,7 +114,7 @@ export type BridgeNeighborRow = {
 
 export interface RunGroupImpactDeps {
   port: GroupToolPort;
-  gitnexusDir: string;
+  cimigraphDir: string;
 }
 
 function parseDirection(raw: unknown): 'upstream' | 'downstream' | null {
@@ -622,7 +622,7 @@ export async function runGroupImpact(
     timeoutMs,
   } = parsed;
 
-  const groupDir = getGroupDir(deps.gitnexusDir, name);
+  const groupDir = getGroupDir(deps.cimigraphDir, name);
   let config: GroupConfig;
   try {
     config = await loadGroupConfig(groupDir);

@@ -7,7 +7,7 @@ import { load } from 'js-yaml';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const workflow = load(
-  readFileSync(path.resolve(__dirname, '../../../.github/workflows/ci-report.yml'), 'utf8'),
+  readFileSync(path.resolve(__dirname, '../../../.github/reference-workflows/ci-report.yml'), 'utf8'),
 ) as {
   jobs: Record<string, { steps: Array<{ name: string; run?: string; with?: { script: string } }> }>;
 };

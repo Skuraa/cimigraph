@@ -989,9 +989,9 @@ args = ["mcp"]
     await setupCommand();
 
     expect((await fs.readdir(destHooksDir)).sort()).toEqual([
-      'claude-hook-runtime.cjs',
       'cimigraph-hook.cjs',
       'cimigraph-hook.json',
+      'claude-hook-runtime.cjs',
       'user-note.txt',
     ]);
     expect(await fs.readFile(path.join(destHooksDir, 'user-note.txt'), 'utf8')).toBe('keep me');

@@ -15,6 +15,8 @@ curl -fsS -H "Authorization: Bearer $TOKEN" \
 
 返回 `items` 和 `nextCursor`。每个图谱包含 `graphId`、`name`、`revision`、`lastCommit`、`indexedAt`、`stats` 和 `pages`。空库返回空数组。下一页传入 `cursor`。获取单图时在列表地址后加 `/{graphId}`，读取图数据时再加 `/pages/0?revision={revision}`。
 
+知识库 ID 与图谱 ID 各支持 1 到 128 个 ASCII 字母、数字、下划线和连字符，点号只能出现在非首位。graphId 在整个服务中唯一。小图的更新和删除需先读取单图元数据并传回响应中的 ETag 作为 If-Match。读取数据页期间如返回 409，应重新读取元数据并从第 0 页开始。
+
 ## 本地运行
 
 建议使用 Node.js 24.15 或更高的 24.x 版本、npm 和 Git。在仓库根目录执行。下面使用 SQLite 演示，不需要额外服务。
@@ -26,7 +28,7 @@ export BASE_URL=http://127.0.0.1:8080
 export TOKEN="$(node -p 'crypto.randomUUID()')"
 export CIMIGRAPH_TOKENS="[{\"token\":\"$TOKEN\",\"knowledgeBases\":[\"kb-demo\"],\"write\":true}]"
 npm run migrate --prefix enterprise
-npm start --prefix enterprise &
+node enterprise/src/server.js &
 API_PID=$!
 ```
 

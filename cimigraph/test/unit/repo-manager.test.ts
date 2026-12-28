@@ -874,7 +874,7 @@ describe('registerRepo name override + collision guard (#829)', () => {
   let tmpHome: Awaited<ReturnType<typeof createTempDir>>;
   let tmpRepoA: Awaited<ReturnType<typeof createTempDir>>;
   let tmpRepoB: Awaited<ReturnType<typeof createTempDir>>;
-  let savedGitnexusHome: string | undefined;
+  let savedCimigraphHome: string | undefined;
 
   const meta: RepoMeta = {
     repoPath: '',
@@ -887,13 +887,13 @@ describe('registerRepo name override + collision guard (#829)', () => {
     tmpHome = await createTempDir('cimigraph-registry-home-');
     tmpRepoA = await createTempDir('cimigraph-repo-a-');
     tmpRepoB = await createTempDir('cimigraph-repo-b-');
-    savedGitnexusHome = process.env.CIMIGRAPH_HOME;
+    savedCimigraphHome = process.env.CIMIGRAPH_HOME;
     process.env.CIMIGRAPH_HOME = tmpHome.dbPath;
   });
 
   afterEach(async () => {
-    if (savedGitnexusHome === undefined) delete process.env.CIMIGRAPH_HOME;
-    else process.env.CIMIGRAPH_HOME = savedGitnexusHome;
+    if (savedCimigraphHome === undefined) delete process.env.CIMIGRAPH_HOME;
+    else process.env.CIMIGRAPH_HOME = savedCimigraphHome;
     await tmpHome.cleanup();
     await tmpRepoA.cleanup();
     await tmpRepoB.cleanup();
@@ -1152,7 +1152,7 @@ describe('registerRepo refuses a registry name the strict reader would refuse', 
   let tmpHome: Awaited<ReturnType<typeof createTempDir>>;
   let tmpRepoA: Awaited<ReturnType<typeof createTempDir>>;
   let tmpRepoB: Awaited<ReturnType<typeof createTempDir>>;
-  let savedGitnexusHome: string | undefined;
+  let savedCimigraphHome: string | undefined;
 
   const meta: RepoMeta = {
     repoPath: '',
@@ -1169,13 +1169,13 @@ describe('registerRepo refuses a registry name the strict reader would refuse', 
     tmpHome = await createTempDir('cimigraph-registry-home-');
     tmpRepoA = await createTempDir('cimigraph-repo-a-');
     tmpRepoB = await createTempDir('cimigraph-repo-b-');
-    savedGitnexusHome = process.env.CIMIGRAPH_HOME;
+    savedCimigraphHome = process.env.CIMIGRAPH_HOME;
     process.env.CIMIGRAPH_HOME = tmpHome.dbPath;
   });
 
   afterEach(async () => {
-    if (savedGitnexusHome === undefined) delete process.env.CIMIGRAPH_HOME;
-    else process.env.CIMIGRAPH_HOME = savedGitnexusHome;
+    if (savedCimigraphHome === undefined) delete process.env.CIMIGRAPH_HOME;
+    else process.env.CIMIGRAPH_HOME = savedCimigraphHome;
     await tmpHome.cleanup();
     await tmpRepoA.cleanup();
     await tmpRepoB.cleanup();
@@ -1275,7 +1275,7 @@ describe('registry never emits or persists remoteUrl credentials (#2914)', () =>
 
   let tmpHome: Awaited<ReturnType<typeof createTempDir>>;
   let tmpRepo: Awaited<ReturnType<typeof createTempDir>>;
-  let savedGitnexusHome: string | undefined;
+  let savedCimigraphHome: string | undefined;
   let registryPath: string;
 
   const meta: RepoMeta = {
@@ -1288,14 +1288,14 @@ describe('registry never emits or persists remoteUrl credentials (#2914)', () =>
   beforeEach(async () => {
     tmpHome = await createTempDir('cimigraph-2914-home-');
     tmpRepo = await createTempDir('cimigraph-2914-repo-');
-    savedGitnexusHome = process.env.CIMIGRAPH_HOME;
+    savedCimigraphHome = process.env.CIMIGRAPH_HOME;
     process.env.CIMIGRAPH_HOME = tmpHome.dbPath;
     registryPath = path.join(tmpHome.dbPath, 'registry.json');
   });
 
   afterEach(async () => {
-    if (savedGitnexusHome === undefined) delete process.env.CIMIGRAPH_HOME;
-    else process.env.CIMIGRAPH_HOME = savedGitnexusHome;
+    if (savedCimigraphHome === undefined) delete process.env.CIMIGRAPH_HOME;
+    else process.env.CIMIGRAPH_HOME = savedCimigraphHome;
     await tmpHome.cleanup();
     await tmpRepo.cleanup();
   });
@@ -1368,7 +1368,7 @@ describe('registry never emits or persists remoteUrl credentials (#2914)', () =>
 describe('registerRepo branch nesting (#2106)', () => {
   let tmpHome: Awaited<ReturnType<typeof createTempDir>>;
   let tmpRepo: Awaited<ReturnType<typeof createTempDir>>;
-  let savedGitnexusHome: string | undefined;
+  let savedCimigraphHome: string | undefined;
 
   const metaFor = (branch: string, lastCommit: string): RepoMeta => ({
     repoPath: '',
@@ -1381,13 +1381,13 @@ describe('registerRepo branch nesting (#2106)', () => {
   beforeEach(async () => {
     tmpHome = await createTempDir('cimigraph-registry-branch-home-');
     tmpRepo = await createTempDir('cimigraph-registry-branch-repo-');
-    savedGitnexusHome = process.env.CIMIGRAPH_HOME;
+    savedCimigraphHome = process.env.CIMIGRAPH_HOME;
     process.env.CIMIGRAPH_HOME = tmpHome.dbPath;
   });
 
   afterEach(async () => {
-    if (savedGitnexusHome === undefined) delete process.env.CIMIGRAPH_HOME;
-    else process.env.CIMIGRAPH_HOME = savedGitnexusHome;
+    if (savedCimigraphHome === undefined) delete process.env.CIMIGRAPH_HOME;
+    else process.env.CIMIGRAPH_HOME = savedCimigraphHome;
     await tmpHome.cleanup();
     await tmpRepo.cleanup();
   });
@@ -1886,7 +1886,7 @@ describe('parseRepoNameFromUrl', () => {
 
 describe('getInferredRepoName + registerRepo (#979 — git remote inference)', () => {
   let tmpHome: Awaited<ReturnType<typeof createTempDir>>;
-  let savedGitnexusHome: string | undefined;
+  let savedCimigraphHome: string | undefined;
 
   const meta: RepoMeta = {
     repoPath: '',
@@ -1907,13 +1907,13 @@ describe('getInferredRepoName + registerRepo (#979 — git remote inference)', (
 
   beforeEach(async () => {
     tmpHome = await createTempDir('cimigraph-registry-home-979-');
-    savedGitnexusHome = process.env.CIMIGRAPH_HOME;
+    savedCimigraphHome = process.env.CIMIGRAPH_HOME;
     process.env.CIMIGRAPH_HOME = tmpHome.dbPath;
   });
 
   afterEach(async () => {
-    if (savedGitnexusHome === undefined) delete process.env.CIMIGRAPH_HOME;
-    else process.env.CIMIGRAPH_HOME = savedGitnexusHome;
+    if (savedCimigraphHome === undefined) delete process.env.CIMIGRAPH_HOME;
+    else process.env.CIMIGRAPH_HOME = savedCimigraphHome;
     await tmpHome.cleanup();
   });
 
@@ -2521,7 +2521,7 @@ describe('assertSafeStoragePath (#1003)', () => {
 describe('registerRepo worktree-aware basename fallback (#1259)', () => {
   let tmpHome: Awaited<ReturnType<typeof createTempDir>>;
   let tmpRepo: Awaited<ReturnType<typeof createTempDir>>;
-  let savedGitnexusHome: string | undefined;
+  let savedCimigraphHome: string | undefined;
 
   const meta: RepoMeta = {
     repoPath: '',
@@ -2533,13 +2533,13 @@ describe('registerRepo worktree-aware basename fallback (#1259)', () => {
   beforeEach(async () => {
     tmpHome = await createTempDir('cimigraph-registry-home-');
     tmpRepo = await createTempDir('cimigraph-canonical-repo-');
-    savedGitnexusHome = process.env.CIMIGRAPH_HOME;
+    savedCimigraphHome = process.env.CIMIGRAPH_HOME;
     process.env.CIMIGRAPH_HOME = tmpHome.dbPath;
   });
 
   afterEach(async () => {
-    if (savedGitnexusHome === undefined) delete process.env.CIMIGRAPH_HOME;
-    else process.env.CIMIGRAPH_HOME = savedGitnexusHome;
+    if (savedCimigraphHome === undefined) delete process.env.CIMIGRAPH_HOME;
+    else process.env.CIMIGRAPH_HOME = savedCimigraphHome;
     await tmpHome.cleanup();
     await tmpRepo.cleanup();
   });

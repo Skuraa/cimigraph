@@ -22,7 +22,7 @@ interface Job {
 }
 
 const source = readFileSync(
-  path.resolve(__dirname, '../../../.github/workflows/publish.yml'),
+  path.resolve(__dirname, '../../../.github/reference-workflows/publish.yml'),
   'utf8',
 );
 const { jobs, on } = load(source) as { jobs: Record<string, Job>; on: Record<string, unknown> };

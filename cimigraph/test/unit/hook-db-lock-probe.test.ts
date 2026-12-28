@@ -1,7 +1,7 @@
 /**
  * Direct unit tests for the Linux cmdline-first DB-owner scan (#2180).
  *
- * These exercise linuxProcScanFindcimigraphServer / hascimigraphDbLockedBycimigraphServer
+ * These exercise linuxProcScanFindCimigraphServer / hasCimigraphDbLockedByCimigraphServer
  * against a FAKE /proc tree (CIMIGRAPH_HOOK_PROC_ROOT) so the three-phase logic
  * (comm -> cmdline -> fd dev+ino) is asserted deterministically, without
  * scanning the test host's real /proc. One live e2e at the bottom uses the REAL
@@ -23,8 +23,8 @@ import { createFakeProcRoot, type FakeProcEntry } from '../utils/hook-test-helpe
 const PROBE_PATH = path.resolve(__dirname, '..', '..', 'hooks', 'claude', 'hook-db-lock-probe.cjs');
 
 type Probe = {
-  hasGitNexusDbLockedByGitNexusServer: (dbPath: string, myPid: number) => boolean;
-  linuxProcScanFindGitNexusServer?: (dbPathAbs: string, myPid: number) => string;
+  hasCimigraphDbLockedByCimigraphServer: (dbPath: string, myPid: number) => boolean;
+  linuxProcScanFindCimigraphServer?: (dbPathAbs: string, myPid: number) => string;
   getCmdlineMaxBytes?: () => number;
   resolveLinuxProcBudgetMs?: () => number;
   resolveHookBinary?: (tool: 'lsof' | 'ps') => string;
@@ -32,12 +32,12 @@ type Probe = {
 };
 const probe = createRequire(import.meta.url)(PROBE_PATH) as Probe;
 
-// The probe now exports linuxProcScanFindcimigraphServer unconditionally (F1
+// The probe now exports linuxProcScanFindCimigraphServer unconditionally (F1
 // white-box verdict assertions). Narrow it once here to a non-optional typed
 // fn so the per-test call sites stay assertion-free; a dedicated test below
 // pins that the export really is a function.
 type ScanVerdictFn = (dbPathAbs: string, myPid: number) => string;
-const scanVerdictFn = probe.linuxProcScanFindGitNexusServer as ScanVerdictFn;
+const scanVerdictFn = probe.linuxProcScanFindCimigraphServer as ScanVerdictFn;
 
 const isLinux = process.platform === 'linux';
 
@@ -92,7 +92,7 @@ function runScan(
   const procRoot = createFakeProcRoot(entries(lbugPath));
   cleanups.push(() => fs.rmSync(procRoot, { recursive: true, force: true }));
   setEnv({ CIMIGRAPH_HOOK_PROC_ROOT: procRoot, ...env });
-  const owned = probe.hasGitNexusDbLockedByGitNexusServer(lbugPath, 1);
+  const owned = probe.hasCimigraphDbLockedByCimigraphServer(lbugPath, 1);
   return { owned, lbugPath };
 }
 
@@ -100,7 +100,7 @@ const CIMIGRAPH_MCP_ARGV = (script: string) => ['node', script, 'mcp'];
 
 // ── Hook binary override: check and lookup agree on trimming (#2543 review) ──
 //
-// unixLsofPsFindcimigraphServer calls hasMissingHookBinaryOverride (trims) and
+// unixLsofPsFindCimigraphServer calls hasMissingHookBinaryOverride (trims) and
 // then resolveHookBinary. If the lookup did NOT trim, a padded-but-valid
 // override such as " /tmp/lsof " passed the missing-check yet fell through to
 // the built-in/PATH binary. Both helpers must see the same trimmed path.
@@ -433,7 +433,7 @@ describe.skipIf(!isLinux)('Linux cmdline-first DB-owner scan (#2180)', () => {
     // = 256 KiB) and the positive test above is not just "always escalates". The
     // cimigraph token is early so escalation runs, but a >256 KiB pad keeps the
     // `mcp` token beyond the ceiling, so the bounded read stops before reaching
-    // it → iscimigraphServerCommand sees no mode token → not a candidate →
+    // it → isCimigraphServerCommand sees no mode token → not a candidate →
     // not-owned. (A broken "escalate forever" impl would wrongly read to `mcp`
     // and report owned, failing this assertion.)
     const padPastCeil = 'x'.repeat(300000); // > HARD_CEIL (262144)
@@ -527,7 +527,7 @@ describe.skipIf(!isLinux)('Linux cmdline-first DB-owner scan (#2180)', () => {
   // readLinuxCmdline call before the scan-level budget was re-checked. F3 wires
   // outOfBudget into the escalation loop: when the deadline trips mid-read it
   // returns the CMDLINE_TIMEOUT *Symbol* (NOT '' — '' would flow through
-  // iscimigraphServerCommand as a non-candidate and silently drop a possible
+  // isCimigraphServerCommand as a non-candidate and silently drop a possible
   // owner, a fail-OPEN), and the Phase 1 caller maps that Symbol to the 'timeout'
   // verdict (fail-CLOSED). We drive the deadline deterministically by advancing
   // a Date.now spy after the first escalation read.
@@ -639,7 +639,7 @@ describe.skipIf(!isLinux)('Linux cmdline-first DB-owner scan (#2180)', () => {
     // Gate closed -> getProcRoot() returns '/proc'; our fake lbug fd is not in
     // the real /proc, so no owner is found.
     expect(verdict).toBe('not-owned');
-    expect(probe.hasGitNexusDbLockedByGitNexusServer(lbugPath, 1)).toBe(false);
+    expect(probe.hasCimigraphDbLockedByCimigraphServer(lbugPath, 1)).toBe(false);
   });
 
   // ── D4: unreadable candidate fd dir → honest tri-state verdict (F1) ──
@@ -658,8 +658,8 @@ describe.skipIf(!isLinux)('Linux cmdline-first DB-owner scan (#2180)', () => {
   // exported tri-state verdict directly — a boolean check could not tell the F1
   // fix from the old bug.
 
-  it('exports linuxProcScanFindcimigraphServer for white-box verdict assertions', () => {
-    expect(typeof probe.linuxProcScanFindGitNexusServer).toBe('function');
+  it('exports linuxProcScanFindCimigraphServer for white-box verdict assertions', () => {
+    expect(typeof probe.linuxProcScanFindCimigraphServer).toBe('function');
   });
 
   it('candidate fd dir EACCES → verdict timeout (honest fail-closed, NOT owned)', () => {
@@ -695,7 +695,7 @@ describe.skipIf(!isLinux)('Linux cmdline-first DB-owner scan (#2180)', () => {
     const verdict = scanVerdictFn(lbugPath, 1);
     expect(verdict).toBe('timeout');
     // And the dispatcher still fails closed (boolean true) on that timeout.
-    const owned = probe.hasGitNexusDbLockedByGitNexusServer(lbugPath, 1);
+    const owned = probe.hasCimigraphDbLockedByCimigraphServer(lbugPath, 1);
     expect(owned).toBe(true);
   });
 
@@ -790,7 +790,7 @@ describe.skipIf(!isLinux)('Linux cmdline-first DB-owner scan (#2180)', () => {
     const verdict = scanVerdictFn(lbugPath, 1);
     // EACCES is hit first and fails closed (timeout) — the protective outcome.
     expect(verdict).toBe('timeout');
-    expect(probe.hasGitNexusDbLockedByGitNexusServer(lbugPath, 1)).toBe(true);
+    expect(probe.hasCimigraphDbLockedByCimigraphServer(lbugPath, 1)).toBe(true);
   });
 });
 
@@ -812,7 +812,7 @@ function runScanFdEnotdir(): { verdict: string; owned: boolean } {
   fs.writeFileSync(path.join(pidDir, 'fd'), 'not a dir'); // readdir -> ENOTDIR
   setEnv({ CIMIGRAPH_HOOK_PROC_ROOT: procRoot });
   const verdict = scanVerdictFn(lbugPath, 1);
-  const owned = probe.hasGitNexusDbLockedByGitNexusServer(lbugPath, 1);
+  const owned = probe.hasCimigraphDbLockedByCimigraphServer(lbugPath, 1);
   return { verdict, owned };
 }
 
@@ -893,7 +893,7 @@ describe.skipIf(!isLinux)('Linux DB-owner scan — live /proc e2e (#2180)', () =
         CIMIGRAPH_HOOK_LINUX_PROC_BUDGET_MS: '10000',
       });
       const t0 = Date.now();
-      const owned = probe.hasGitNexusDbLockedByGitNexusServer(lbugPath, process.pid);
+      const owned = probe.hasCimigraphDbLockedByCimigraphServer(lbugPath, process.pid);
       const ms = Date.now() - t0;
       expect(owned).toBe(true);
       // Coarse regression guard against the old O(procs×fds)+lsof path (~1.2s+).

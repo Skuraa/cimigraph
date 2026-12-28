@@ -8,7 +8,7 @@ const path = require('path');
 const { randomUUID } = require('crypto');
 const { spawnSync } = require('child_process');
 const {
-  hasGitNexusDbLockedByGitNexusServer,
+  hasCimigraphDbLockedByCimigraphServer,
   resolveUnixGuardTimeout,
 } = require('./hook-db-lock-probe.cjs');
 const { formatAnalyzeCommand } = require('./resolve-analyze-cmd.cjs');
@@ -40,8 +40,8 @@ function readInput() {
   }
 }
 
-function hasGitNexusServerOwner(lbugPath) {
-  return hasGitNexusDbLockedByGitNexusServer(lbugPath, process.pid);
+function hasCimigraphServerOwner(lbugPath) {
+  return hasCimigraphDbLockedByCimigraphServer(lbugPath, process.pid);
 }
 
 /**
@@ -108,7 +108,7 @@ let unguardedCliWarned = false;
  * their direct child. On the supervised path, Node's timeout can also stop the
  * guard before escalation. These existing limitations remain unchanged.
  */
-function runGitNexusCli(target, args, cwd, timeout) {
+function runCimigraphCli(target, args, cwd, timeout) {
   const isWin = process.platform === 'win32';
   const guard = isWin ? null : resolveUnixGuardTimeout();
   if (!isWin && !guard && !unguardedCliWarned && isDebugEnabled()) {
@@ -287,7 +287,7 @@ function handlePreToolUse(input, { resolveCli, acquireHookSlot }) {
 
   let result = '';
   try {
-    if (hasGitNexusServerOwner(repo.lbugPath)) {
+    if (hasCimigraphServerOwner(repo.lbugPath)) {
       // #2396: skip a competing CLI when a cimigraph DB owner is confirmed or
       // the probe is inconclusive. Suggest MCP conditionally via the sanctioned
       // additionalContext channel; mirror the skip reason to stderr only under
@@ -308,7 +308,7 @@ function handlePreToolUse(input, { resolveCli, acquireHookSlot }) {
         }
         return;
       }
-      const child = runGitNexusCli(target, ['augment', '--', ...patterns], cwd, 7000);
+      const child = runCimigraphCli(target, ['augment', '--', ...patterns], cwd, 7000);
       if (!child.error && child.status === 0) {
         result = extractAugmentContext(child.stderr || '');
       }
@@ -427,4 +427,4 @@ function main(options) {
   }
 }
 
-module.exports = { runClaudeHook: main, runGitNexusCli };
+module.exports = { runClaudeHook: main, runCimigraphCli };

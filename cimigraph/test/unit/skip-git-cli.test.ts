@@ -61,15 +61,15 @@ describe('--skip-git CLI flag', () => {
     // pipeline re-index complete and silently no skill files written — the
     // silent-contradiction case flagged in PR 1485 review.
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'gn-index-only-skills-'));
-    const gitnexusHome = fs.mkdtempSync(path.join(os.tmpdir(), 'gn-index-only-skills-home-'));
+    const cimigraphHome = fs.mkdtempSync(path.join(os.tmpdir(), 'gn-index-only-skills-home-'));
     // Make tmpDir a git repo so analyze accepts it without --skip-git.
     execSync('git init', { cwd: tmpDir, stdio: 'ignore' });
     fs.writeFileSync(path.join(tmpDir, 'a.ts'), 'export const a = 1;\n');
 
     const env = {
       ...process.env,
-      HOME: gitnexusHome,
-      CIMIGRAPH_HOME: gitnexusHome,
+      HOME: cimigraphHome,
+      CIMIGRAPH_HOME: cimigraphHome,
       // This suite tests repository-root selection, not extension installation.
       // Keep child CLI runs offline so an unavailable FTS download cannot consume
       // Vitest's per-test timeout.
@@ -97,7 +97,7 @@ describe('--skip-git CLI flag', () => {
       expect(output).toContain('--index-only overrides --skills');
     } finally {
       fs.rmSync(tmpDir, { recursive: true, force: true });
-      fs.rmSync(gitnexusHome, { recursive: true, force: true });
+      fs.rmSync(cimigraphHome, { recursive: true, force: true });
     }
   });
 
@@ -122,7 +122,7 @@ describe('--skip-git CLI flag', () => {
 
   it('still respects .cimigraphignore when run with --skip-git', () => {
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'gn-skip-git-ignore-'));
-    const gitnexusHome = fs.mkdtempSync(path.join(os.tmpdir(), 'gn-skip-git-ignore-home-'));
+    const cimigraphHome = fs.mkdtempSync(path.join(os.tmpdir(), 'gn-skip-git-ignore-home-'));
     fs.mkdirSync(path.join(tmpDir, 'src'), { recursive: true });
     fs.mkdirSync(path.join(tmpDir, 'customskip'), { recursive: true });
     fs.writeFileSync(path.join(tmpDir, '.cimigraphignore'), 'customskip/\n');
@@ -134,8 +134,8 @@ describe('--skip-git CLI flag', () => {
 
     const env = {
       ...process.env,
-      HOME: gitnexusHome,
-      CIMIGRAPH_HOME: gitnexusHome,
+      HOME: cimigraphHome,
+      CIMIGRAPH_HOME: cimigraphHome,
       CIMIGRAPH_LBUG_EXTENSION_INSTALL: 'never',
     };
 
@@ -192,25 +192,25 @@ describe('--skip-git CLI flag', () => {
       expect(JSON.parse(leakedContext).error).toBe("Symbol 'leaked' not found");
     } finally {
       fs.rmSync(tmpDir, { recursive: true, force: true });
-      fs.rmSync(gitnexusHome, { recursive: true, force: true });
+      fs.rmSync(cimigraphHome, { recursive: true, force: true });
     }
   });
 
   describe('--skip-git does not walk up to parent git repo (#1232)', () => {
     let parentDir: string;
-    let gitnexusHome: string;
+    let cimigraphHome: string;
 
     function testEnv() {
       return {
         ...process.env,
-        HOME: gitnexusHome,
-        CIMIGRAPH_HOME: gitnexusHome,
+        HOME: cimigraphHome,
+        CIMIGRAPH_HOME: cimigraphHome,
         CIMIGRAPH_LBUG_EXTENSION_INSTALL: 'never',
       };
     }
 
     function readRegistry(): Array<{ name: string; path: string }> {
-      const registryPath = path.join(gitnexusHome, 'registry.json');
+      const registryPath = path.join(cimigraphHome, 'registry.json');
       expect(fs.existsSync(registryPath)).toBe(true);
       return JSON.parse(fs.readFileSync(registryPath, 'utf8'));
     }
@@ -258,7 +258,7 @@ describe('--skip-git CLI flag', () => {
       //       package.json
       //       src/index.ts
       parentDir = fs.mkdtempSync(path.join(os.tmpdir(), 'gn-skip-git-'));
-      gitnexusHome = fs.mkdtempSync(path.join(os.tmpdir(), 'gn-skip-git-home-'));
+      cimigraphHome = fs.mkdtempSync(path.join(os.tmpdir(), 'gn-skip-git-home-'));
       initParentGitRepo();
       fs.mkdirSync(path.join(parentDir, 'COOLIO', 'src'), { recursive: true });
       fs.writeFileSync(
@@ -285,8 +285,8 @@ describe('--skip-git CLI flag', () => {
       if (parentDir) {
         fs.rmSync(parentDir, { recursive: true, force: true });
       }
-      if (gitnexusHome) {
-        fs.rmSync(gitnexusHome, { recursive: true, force: true });
+      if (cimigraphHome) {
+        fs.rmSync(cimigraphHome, { recursive: true, force: true });
       }
     }
 

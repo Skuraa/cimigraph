@@ -31,7 +31,7 @@ describe('assignShards', () => {
         ignore: config.exclude,
       }).map((moduleId) => ({ moduleId: path.resolve(moduleId), project: { config } }));
     });
-    const workflow = readFileSync(path.join(root, '../.github/workflows/ci-tests.yml'), 'utf8');
+    const workflow = readFileSync(path.join(root, '../.github/reference-workflows/ci-tests.yml'), 'utf8');
     const count = Number(workflow.match(/^\s+COV_TOTAL=(\d+)\b/m)?.[1]);
     expect(count).toBeGreaterThan(0);
     const bins = assignShards(specs, count, specWeight, (spec) => spec.moduleId);

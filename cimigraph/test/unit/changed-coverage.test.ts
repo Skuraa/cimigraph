@@ -622,7 +622,7 @@ it.skipIf(process.platform !== 'linux').each([
   'stages %s in the PR artifact before a failing gate, including a partial run',
   (file, reportPath, hasCli, hasWeb) => {
     const contract = load(
-      readFileSync(path.join(root, '.github/workflows/ci-tests.yml'), 'utf8'),
+      readFileSync(path.join(root, '.github/reference-workflows/ci-tests.yml'), 'utf8'),
     ) as {
       jobs: Record<
         string,

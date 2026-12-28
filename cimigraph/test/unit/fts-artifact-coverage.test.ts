@@ -68,7 +68,7 @@ describe('findPairingProblems (pure pairing core)', () => {
 
 describe('Dependabot ignore for @ladybugdb/core', () => {
   it('ignores the core package in the cimigraph npm ecosystem so daily bumps stay off', () => {
-    const raw = readFileSync(path.join(REPO_ROOT, '.github/dependabot.yml'), 'utf8');
+    const raw = readFileSync(path.join(REPO_ROOT, '.github/reference-workflows/dependabot.yml'), 'utf8');
     const parsed = load(raw) as {
       updates?: Array<{
         'package-ecosystem'?: string;
@@ -76,11 +76,11 @@ describe('Dependabot ignore for @ladybugdb/core', () => {
         ignore?: Array<{ 'dependency-name'?: string }>;
       }>;
     };
-    const gitnexusNpm = (parsed.updates ?? []).find(
+    const cimigraphNpm = (parsed.updates ?? []).find(
       (u) => u['package-ecosystem'] === 'npm' && u.directory === '/cimigraph',
     );
-    expect(gitnexusNpm, 'expected an npm ecosystem entry for /cimigraph').toBeDefined();
-    const names = (gitnexusNpm?.ignore ?? []).map((i) => i['dependency-name']);
+    expect(cimigraphNpm, 'expected an npm ecosystem entry for /cimigraph').toBeDefined();
+    const names = (cimigraphNpm?.ignore ?? []).map((i) => i['dependency-name']);
     expect(names).toContain('@ladybugdb/core');
   });
 });

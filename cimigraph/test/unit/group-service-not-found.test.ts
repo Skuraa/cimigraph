@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const loadGroupConfigMock = vi.fn();
 const getGroupDirMock = vi.fn(() => '/fake/.cimigraph/groups/missing');
-const getDefaultGitnexusDirMock = vi.fn(() => '/fake/.cimigraph');
+const getDefaultCimigraphDirMock = vi.fn(() => '/fake/.cimigraph');
 const readContractRegistryMock = vi.fn(() => null);
 const listGroupsMock = vi.fn(() => []);
 const syncGroupMock = vi.fn();
@@ -15,7 +15,7 @@ vi.mock('../../src/core/group/config-parser.js', async () => {
 });
 
 vi.mock('../../src/core/group/storage.js', () => ({
-  getDefaultGitnexusDir: getDefaultGitnexusDirMock,
+  getDefaultGitnexusDir: getDefaultCimigraphDirMock,
   getGroupDir: getGroupDirMock,
   readContractRegistry: readContractRegistryMock,
   listGroups: listGroupsMock,

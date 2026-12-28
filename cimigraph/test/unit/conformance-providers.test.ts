@@ -31,7 +31,7 @@ type Job = {
   strategy?: { matrix?: { include?: { provider: string; label: string }[] } };
 };
 const jobs = (
-  load(readFileSync(path.join(root, '.github/workflows/ci-tests.yml'), 'utf8')) as {
+  load(readFileSync(path.join(root, '.github/reference-workflows/ci-tests.yml'), 'utf8')) as {
     jobs: Record<string, Job>;
   }
 ).jobs;

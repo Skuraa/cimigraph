@@ -38,11 +38,11 @@ import { createTempDir } from '../helpers/test-db.js';
 
 describe('end-of-run adopt is best-effort (#2364 F5)', () => {
   let tmpHome: Awaited<ReturnType<typeof createTempDir>>;
-  let savedGitnexusHome: string | undefined;
+  let savedCimigraphHome: string | undefined;
 
   beforeEach(async () => {
     tmpHome = await createTempDir('cimigraph-adopt-besteffort-home-');
-    savedGitnexusHome = process.env.CIMIGRAPH_HOME;
+    savedCimigraphHome = process.env.CIMIGRAPH_HOME;
     process.env.CIMIGRAPH_HOME = tmpHome.dbPath;
     rmCtx.adoptMock.mockReset();
     rmCtx.adoptMock.mockImplementation(
@@ -51,8 +51,8 @@ describe('end-of-run adopt is best-effort (#2364 F5)', () => {
   });
 
   afterEach(async () => {
-    if (savedGitnexusHome === undefined) delete process.env.CIMIGRAPH_HOME;
-    else process.env.CIMIGRAPH_HOME = savedGitnexusHome;
+    if (savedCimigraphHome === undefined) delete process.env.CIMIGRAPH_HOME;
+    else process.env.CIMIGRAPH_HOME = savedCimigraphHome;
     await tmpHome.cleanup();
   });
 
