@@ -1,0 +1,79 @@
+// The catalogue only needs parameterized statements and one transactional writer.
+// Both drivers return arrays of rows and use '?' for bound values.
+export async function openDatabase(env = process.env) {
+  const driver = env.CIMIGRAPH_DRIVER || 'postgres';
+  if (driver === 'sqlite') {
+    const { DatabaseSync } = await import('node:sqlite');
+    const db = new DatabaseSync(env.CIMIGRAPH_SQLITE || 'cimigraph.sqlite');
+    db.exec('PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000; PRAGMA journal_mode=WAL');
+    const run = async (sql, params = []) => db.prepare(sql).all(...params);
+    // A single connection must not see another request's uncommitted pages.
+    let next = Promise.resolve();
+    function enqueue(fn) {
+      const result = next.then(fn);
+      next = result.catch(() => {});
+      return result;
+    }
+    return {
+      driver,
+      query: (...args) => enqueue(() => run(...args)),
+      transaction: fn => enqueue(() => transaction(run, fn, 'BEGIN IMMEDIATE')),
+      close: () => enqueue(() => db.close()),
+    };
+  }
+  if (driver !== 'postgres' || !env.DATABASE_URL) {
+    throw new Error('Set DATABASE_URL for postgres or choose CIMIGRAPH_DRIVER=sqlite for local use.');
+  }
+  const { Pool } = await import('pg');
+  const pool = new Pool({
+    connectionString: env.DATABASE_URL, max: 10,
+    connectionTimeoutMillis: 4000, statement_timeout: 30000,
+    idle_in_transaction_session_timeout: 60000,
+    application_name: 'cimigraph',
+  });
+  pool.on('error', err => console.error('Idle database connection failed', err.code));
+  const bind = client => async (sql, params = []) => {
+    let i = 0;
+    return (await client.query(sql.replaceAll('?', () => '$' + (++i)), params)).rows;
+  };
+  return {
+    driver, query: bind(pool),
+    async transaction(fn) {
+      const client = await pool.connect();
+      try { return await transaction(bind(client), fn, 'BEGIN'); }
+      finally { client.release(); }
+    },
+    close: () => pool.end(),
+  };
+}
+
+async function transaction(query, fn, begin) {
+  await query(begin);
+  try {
+    const result = await fn(query);
+    await query('COMMIT');
+    return result;
+  } catch (error) {
+    await query('ROLLBACK').catch(() => {});
+    throw error;
+  }
+}
+
+export async function migrate(db) {
+  await db.transaction(async query => {
+    if (db.driver === 'postgres') await query('SELECT pg_advisory_xact_lock(139796711)');
+    const collation = db.driver === 'postgres' ? 'COLLATE "C"' : 'COLLATE BINARY';
+    await query(`CREATE TABLE IF NOT EXISTS cimigraph_graphs (
+      graph_id TEXT ${collation} PRIMARY KEY,
+      kb_id TEXT ${collation} NOT NULL,
+      revision TEXT NOT NULL,
+      metadata TEXT NOT NULL
+    )`);
+    await query('CREATE INDEX IF NOT EXISTS cimigraph_kb_graph ON cimigraph_graphs(kb_id,graph_id)');
+    await query(`CREATE TABLE IF NOT EXISTS cimigraph_pages (
+      graph_id TEXT ${collation} NOT NULL REFERENCES cimigraph_graphs(graph_id) ON DELETE CASCADE,
+      page INTEGER NOT NULL, payload TEXT NOT NULL,
+      PRIMARY KEY(graph_id,page)
+    )`);
+  });
+}

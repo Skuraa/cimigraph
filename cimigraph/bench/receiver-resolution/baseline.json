@@ -1,0 +1,242 @@
+{
+  "shapeArm": {
+    "cobol": {
+      "plainChain": "N/A",
+      "plainDeepChain": "N/A",
+      "optionalChain": "N/A",
+      "nonNullAssert": "N/A",
+      "awaitParen": "N/A",
+      "explicitTypeArgs": "N/A",
+      "indexElement": "N/A",
+      "fieldReceiverCall": "N/A",
+      "decoratedReceiverBase": "N/A",
+      "decoratedFieldType": "N/A"
+    },
+    "typescript": {
+      "plainChain": "RESOLVES",
+      "plainDeepChain": "RESOLVES",
+      "optionalChain": "RESOLVES",
+      "nonNullAssert": "RESOLVES",
+      "awaitParen": "RESOLVES",
+      "explicitTypeArgs": "RESOLVES",
+      "indexElement": "RESOLVES",
+      "fourHopChain": "RESOLVES",
+      "fieldReceiverCall": "RESOLVES",
+      "decoratedReceiverBase": "N/A",
+      "decoratedFieldType": "RESOLVES"
+    },
+    "php": {
+      "arrowCallChain": "VISIBLE-GAP",
+      "arrowPropertyPath": "RESOLVES",
+      "plainChain": "RESOLVES",
+      "plainDeepChain": "RESOLVES",
+      "optionalChain": "RESOLVES",
+      "nonNullAssert": "N/A",
+      "awaitParen": "N/A",
+      "explicitTypeArgs": "N/A",
+      "indexElement": "VISIBLE-GAP",
+      "fieldReceiverCall": "RESOLVES",
+      "decoratedReceiverBase": "N/A",
+      "decoratedFieldType": "RESOLVES"
+    },
+    "cpp": {
+      "pointerArrowChain": "RESOLVES",
+      "valueDotChain": "RESOLVES",
+      "plainChain": "RESOLVES",
+      "plainDeepChain": "RESOLVES",
+      "optionalChain": "N/A",
+      "nonNullAssert": "N/A",
+      "awaitParen": "VISIBLE-GAP",
+      "explicitTypeArgs": "VISIBLE-GAP",
+      "indexElement": "RESOLVES",
+      "fieldReceiverCall": "RESOLVES",
+      "decoratedReceiverBase": "N/A",
+      "decoratedFieldType": "RESOLVES"
+    },
+    "go": {
+      "plainChain": "RESOLVES",
+      "plainDeepChain": "RESOLVES",
+      "optionalChain": "N/A",
+      "nonNullAssert": "N/A",
+      "awaitParen": "N/A",
+      "explicitTypeArgs": "N/A",
+      "indexElement": "RESOLVES",
+      "fieldReceiverCall": "RESOLVES",
+      "decoratedReceiverBase": "RESOLVES",
+      "decoratedFieldType": "RESOLVES"
+    },
+    "javascript": {
+      "plainChain": "RESOLVES",
+      "untypedChain": "VISIBLE-GAP",
+      "plainDeepChain": "RESOLVES",
+      "optionalChain": "RESOLVES",
+      "nonNullAssert": "N/A",
+      "awaitParen": "RESOLVES",
+      "explicitTypeArgs": "N/A",
+      "indexElement": "RESOLVES",
+      "fieldReceiverCall": "RESOLVES",
+      "decoratedReceiverBase": "N/A",
+      "decoratedFieldType": "N/A"
+    },
+    "python": {
+      "plainChain": "RESOLVES",
+      "plainDeepChain": "RESOLVES",
+      "optionalChain": "N/A",
+      "nonNullAssert": "N/A",
+      "awaitParen": "RESOLVES",
+      "explicitTypeArgs": "N/A",
+      "indexElement": "RESOLVES",
+      "fieldReceiverCall": "RESOLVES",
+      "decoratedReceiverBase": "N/A",
+      "decoratedFieldType": "RESOLVES"
+    },
+    "java": {
+      "plainChain": "RESOLVES",
+      "plainDeepChain": "RESOLVES",
+      "optionalChain": "N/A",
+      "nonNullAssert": "N/A",
+      "awaitParen": "N/A",
+      "explicitTypeArgs": "RESOLVES",
+      "indexElement": "RESOLVES",
+      "fieldReceiverCall": "RESOLVES",
+      "decoratedReceiverBase": "N/A",
+      "decoratedFieldType": "N/A"
+    },
+    "csharp": {
+      "plainChain": "RESOLVES",
+      "plainDeepChain": "RESOLVES",
+      "optionalChain": "RESOLVES",
+      "nonNullAssert": "RESOLVES",
+      "awaitParen": "RESOLVES",
+      "explicitTypeArgs": "RESOLVES",
+      "indexElement": "RESOLVES",
+      "fieldReceiverCall": "RESOLVES",
+      "decoratedReceiverBase": "N/A",
+      "decoratedFieldType": "RESOLVES"
+    },
+    "ruby": {
+      "plainChain": "RESOLVES",
+      "untypedChain": "VISIBLE-GAP",
+      "plainDeepChain": "VISIBLE-GAP",
+      "optionalChain": "RESOLVES",
+      "nonNullAssert": "N/A",
+      "awaitParen": "N/A",
+      "explicitTypeArgs": "N/A",
+      "indexElement": "VISIBLE-GAP",
+      "fieldReceiverCall": "RESOLVES",
+      "decoratedReceiverBase": "N/A",
+      "decoratedFieldType": "N/A"
+    },
+    "rust": {
+      "plainChain": "RESOLVES",
+      "plainDeepChain": "RESOLVES",
+      "optionalChain": "N/A",
+      "nonNullAssert": "N/A",
+      "awaitParen": "RESOLVES",
+      "explicitTypeArgs": "RESOLVES",
+      "indexElement": "RESOLVES",
+      "fieldReceiverCall": "RESOLVES",
+      "decoratedReceiverBase": "RESOLVES",
+      "decoratedFieldType": "RESOLVES"
+    },
+    "c": {
+      "plainChain": "N/A",
+      "plainDeepChain": "N/A",
+      "optionalChain": "N/A",
+      "nonNullAssert": "N/A",
+      "awaitParen": "N/A",
+      "explicitTypeArgs": "N/A",
+      "indexElement": "N/A",
+      "fieldReceiverCall": "N/A",
+      "decoratedReceiverBase": "N/A",
+      "decoratedFieldType": "N/A"
+    },
+    "kotlin": {
+      "plainChain": "RESOLVES",
+      "plainDeepChain": "RESOLVES",
+      "optionalChain": "RESOLVES",
+      "nonNullAssert": "RESOLVES",
+      "awaitParen": "RESOLVES",
+      "explicitTypeArgs": "RESOLVES",
+      "indexElement": "RESOLVES",
+      "fieldReceiverCall": "RESOLVES",
+      "decoratedReceiverBase": "N/A",
+      "decoratedFieldType": "RESOLVES"
+    },
+    "swift": {
+      "plainChain": "RESOLVES",
+      "plainDeepChain": "RESOLVES",
+      "optionalChain": "RESOLVES",
+      "nonNullAssert": "RESOLVES",
+      "awaitParen": "RESOLVES",
+      "explicitTypeArgs": "N/A",
+      "indexElement": "RESOLVES",
+      "fieldReceiverCall": "RESOLVES",
+      "decoratedReceiverBase": "N/A",
+      "decoratedFieldType": "RESOLVES"
+    },
+    "dart": {
+      "plainChain": "RESOLVES",
+      "plainDeepChain": "RESOLVES",
+      "optionalChain": "RESOLVES",
+      "nonNullAssert": "RESOLVES",
+      "awaitParen": "RESOLVES",
+      "explicitTypeArgs": "RESOLVES",
+      "indexElement": "RESOLVES",
+      "fieldReceiverCall": "RESOLVES",
+      "decoratedReceiverBase": "N/A",
+      "decoratedFieldType": "RESOLVES"
+    },
+    "vue": {
+      "plainChain": "RESOLVES",
+      "plainDeepChain": "RESOLVES",
+      "optionalChain": "RESOLVES",
+      "nonNullAssert": "RESOLVES",
+      "awaitParen": "RESOLVES",
+      "explicitTypeArgs": "RESOLVES",
+      "indexElement": "RESOLVES",
+      "fourHopChain": "RESOLVES",
+      "fieldReceiverCall": "RESOLVES",
+      "decoratedReceiverBase": "N/A",
+      "decoratedFieldType": "RESOLVES"
+    }
+  },
+  "countArm": {
+    "callDrops": 416,
+    "totalDropsAllKinds": 664,
+    "bySiteKind": {
+      "call": 416,
+      "read": 248
+    },
+    "callDropsByExtension": {
+      ".go": 126,
+      ".py": 84,
+      ".java": 68,
+      ".ts": 25,
+      ".php": 21,
+      ".R": 21,
+      ".kt": 18,
+      ".rs": 12,
+      ".zig": 10,
+      ".cs": 8,
+      ".swift": 8,
+      ".js": 7,
+      ".tsx": 6,
+      ".kts": 1,
+      ".dart": 1
+    },
+    "callDropsByShape": {
+      "chain-unwrap": 141,
+      "no-chain": 109,
+      "chain-field": 78,
+      "<<unclassified>>": 52,
+      "chain-call": 36
+    },
+    "callDropsByOrigin": {
+      "in-program": 197,
+      "unknown": 155,
+      "<<unclassified>>": 41,
+      "external": 23
+    }
+  }
+}

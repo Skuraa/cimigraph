@@ -1,0 +1,9 @@
+# Keep generated parsers, synthetic repositories, and bulk test corpora
+# out of this repository's own code graph.
+cimigraph/vendor/
+cimigraph/prebuilds/
+cimigraph/test/
+cimigraph/tools/
+cimigraph/bench/
+cimigraph-web/test/
+cimigraph-web/e2e/

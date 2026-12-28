@@ -1,0 +1,19 @@
+dist/
+coverage/
+cimigraph/vendor/
+cimigraph/test/fixtures/
+# Line/column-sensitive callable identity and taint regression.
+cimigraph/test/integration/cfg/fixtures/inline-taint-repo/
+cimigraph-web/test/fixtures/
+cimigraph-web/playwright-report/
+cimigraph-web/test-results/
+*.d.ts
+*.snap
+*.wasm
+*.md
+.cimigraph/
+.vercel/
+.claude-flow/
+.swarm/
+assets/
+repomix-output*

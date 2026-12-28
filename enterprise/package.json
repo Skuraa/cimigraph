@@ -1,0 +1,25 @@
+{
+  "name": "cimigraph-enterprise",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.13"
+  },
+  "scripts": {
+    "start": "node src/server.js",
+    "test": "node --test test/*.test.js",
+    "migrate": "node src/migrate.js",
+    "index": "node src/index-repository.js",
+    "bench": "node bench.js",
+    "test:e2e": "node --test test/index.e2e.js",
+    "test:k8s": "node --test test/kubernetes.js"
+  },
+  "dependencies": {
+    "pg": "8.23.1"
+  },
+  "devDependencies": {
+    "kubernetes-models": "5.1.0",
+    "yaml": "2.9.1"
+  }
+}

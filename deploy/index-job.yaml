@@ -1,0 +1,62 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  generateName: cimigraph-index-
+spec:
+  backoffLimit: 1
+  activeDeadlineSeconds: 3600
+  ttlSecondsAfterFinished: 86400
+  template:
+    metadata:
+      labels:
+        app: cimigraph-index
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: index
+          image: registry.example.com/cimigraph/cli:1.0.0
+          command: ["/bin/sh", "-ec"]
+          args:
+            - |
+              mkdir -p /work/repo
+              cp -R /source/. /work/repo/
+              exec node /app/enterprise/src/index-repository.js "$KB_ID" "$GRAPH_ID" /work/repo
+          env:
+            - {name: KB_ID, value: kb-demo}
+            - {name: GRAPH_ID, value: billing}
+            - {name: HOME, value: /work}
+            - {name: CIMIGRAPH_HOME, value: /work/.cimigraph}
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: cimigraph-db
+                  key: database-url
+          volumeMounts:
+            - {name: source, mountPath: /source, readOnly: true}
+            - {name: work, mountPath: /work}
+            - {name: tmp, mountPath: /tmp}
+          securityContext:
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests: {cpu: "1", memory: 2Gi}
+            limits: {cpu: "4", memory: 8Gi}
+      volumes:
+        - name: source
+          persistentVolumeClaim:
+            claimName: cimigraph-source
+            readOnly: true
+        - name: work
+          emptyDir: {sizeLimit: 30Gi}
+        - name: tmp
+          emptyDir: {sizeLimit: 4Gi}

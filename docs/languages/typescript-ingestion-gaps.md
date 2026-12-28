@@ -1,0 +1,112 @@
+# TypeScript Ingestion Gaps
+
+Audited on 2026-10-23 with freshly built production sources at `c35806d24` and
+the accompanying benchmark changes. See the [measurement audit](receiver-resolution-audit.md)
+for commands, target checks, exclusions and test limits. Historical reports below
+remain separate from freshly measured receiver cases; broader ingestion is not
+exhaustively assessed.
+
+## Receiver shape snapshot
+
+States below come from [baseline.json](../../cimigraph/bench/receiver-resolution/baseline.json).
+The [harness](../../cimigraph/bench/receiver-resolution/measure.mjs) defines each
+spelling and its N/A reason. RESOLVES requires the exact expected declaration ID
+and no same-named call to a different owner. WRONG-TARGET records incorrect edges.
+
+| Shape                   | Recorded state | Expression or exclusion                                                                                     |
+| ----------------------- | -------------- | ----------------------------------------------------------------------------------------------------------- |
+| `plainChain`            | RESOLVES       | `svc.getUser().save();`                                                                                     |
+| `plainDeepChain`        | RESOLVES       | `svc.getUser().address.save();`                                                                             |
+| `optionalChain`         | RESOLVES       | `svc?.getUser().save();`                                                                                    |
+| `nonNullAssert`         | RESOLVES       | `svc!.getUser().save();`                                                                                    |
+| `awaitParen`            | RESOLVES       | `(await svc.getUserAsync()).save();`                                                                        |
+| `explicitTypeArgs`      | RESOLVES       | `svc.getTyped<User>().save();`                                                                              |
+| `indexElement`          | RESOLVES       | `repos[0].save();`                                                                                          |
+| `fourHopChain`          | RESOLVES       | `root.getSvc().getUser().address.getCity().save();`                                                         |
+| `fieldReceiverCall`     | RESOLVES       | `this.repo.save();`                                                                                         |
+| `decoratedReceiverBase` | N/A            | TypeScript `this` carries no type decoration — there is no pointer/reference spelling on a method receiver. |
+| `decoratedFieldType`    | RESOLVES       | `this.repo!.save();`                                                                                        |
+
+Every applicable shape resolves, including four-hop chains, indexed receivers and explicit type arguments. These are fixed examples, not a complete type-checker contract. The roadmap still lists type predicates, positional destructuring and discriminated-union narrowing as historical candidates requiring current reproductions.
+
+## Planning candidates
+
+| ID            | Evidence           | Gap or boundary                                                                            | Next planning step and acceptance                                                                                                                                |
+| ------------- | ------------------ | ------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| TYPESCRIPT-01 | Historical reports | The deferred narrowing/destructuring items are not marked complete by the receiver series. | Audit each against current tests and pin a failing example before planning code. Define what metadata crosses extraction, ParsedFile and scope resolution.       |
+| TYPESCRIPT-02 | Coverage audit     | Passing fixed shapes do not prove complete generic substitution or callable ownership.     | Retain type-parameter, callable-alternative and workspace-package boundaries. Require full target identities and ambiguous/shadowed negatives for new inference. |
+
+## Code and regression entry points
+
+The [class field tests](../../cimigraph/tools/compiler-conformance/typescript/test/resolution/closure-binding-labels.test.ts)
+check that a call in a function-valued field belongs to the field's
+`Method` (#4709). The name may be private or a computed literal.
+Direct and indexed calls use the field's written function type for argument
+counts, even when the body ignores those arguments. Parentheses around
+a function type in a field annotation or an `as` assertion preserve its
+signature. Rest parameters allow
+extra arguments while preserving the required prefix. An unannotated field
+uses the initializer's signature. An unresolved type assertion keeps the
+bounds unknown. The tests repeat these checks after cache replay.
+They also distinguish the single bare parameter in `n => n` from a
+parenthesized list such as `(n: number, m: number) => n + m`.
+An ordinary initializer such as `title = load()` runs on the class.
+
+The [compiler fixture](../../cimigraph/test/fixtures/compiler-conformance/typescript-callable-fields/)
+checks both directions of the call graph for a computed field with
+`satisfies`, a private function expression, an angle-bracket assertion
+and two classes with a same-named field. When a type alias or callable
+interface supplies the signature, the field initializer identifies the callable
+body. For a generator field, `this.changes()` targets the field and
+`yield save()` records a call from that field. The owning class and field
+name identify the published method.
+The [parser tests](../../cimigraph/test/unit/tree-sitter-queries.test.ts)
+check that an ordinary generic call or a JSX element stays a data initializer.
+
+Run `npm run test:conformance:typescript` from a built `cimigraph/` checkout.
+
+The [index signature tests](../../cimigraph/tools/compiler-conformance/typescript/test/resolution/typed-subscript-operands.test.ts)
+compare an `Array<User>` declared inside a module with a native `User[]`.
+Only the module's own index signature returns `Address` (#4461).
+
+The [configuration tests](../../cimigraph/tools/compiler-conformance/typescript/test/resolution/incremental-resolution-config.test.ts)
+compare persisted imports and calls with a fresh index after a project, alias
+or Vite entry changes (#4544). An installed preset can change without a Git
+commit. The analyzer checks the effective project options, references and
+workspace source entries before reusing the graph. This includes inherited
+settings and the entry selected by an ignored Vite config.
+TypeScript also checks Nuxt client and Nitro server auto-imports separately.
+Regenerating `.nuxt/imports.d.ts` can redirect both `IMPORTS` and `CALLS`
+at the same commit, even when Git ignores the generated file.
+This check does not install packages or evaluate configuration scripts.
+
+The [solution fixture](../../cimigraph/test/fixtures/compiler-conformance/typescript-solution-sibling-projects/) checks that
+`@/lib/format` uses the project that includes the importing file (#4617).
+A solution with an empty `files` or `include` list delegates to its references
+when neither list selects files. Omitting both lists enables the project's
+default recursive selection.
+Without `exclude`, the resolver omits the effective `outDir` and
+`declarationDir` after applying `extends`. An explicit `exclude` replaces
+those defaults. Files listed in `files` still belong to the project.
+An include such as `src/*/entry.ts` matches files one directory below `src`.
+For a dotted directory, `src/v1.0` matches the literal path. Use
+`src/v1.0/**/*` to include descendants. If `tsconfig.json` lives in `v1.0`
+and omits both `include` and `files`, the default still includes its subdirectories.
+If multiple projects include the file, the resolver uses their settings only when
+the [relevant options agree](../../cimigraph/test/unit/tsconfig-index.test.ts). Otherwise it keeps
+the solution’s settings.
+The [callback tests](../../cimigraph/tools/compiler-conformance/typescript/test/resolution/callable-value-flow.test.ts) follow an imported function through a wrapper in another file.
+
+With `CIMIGRAPH_MAX_PROPERTY_DISPATCH_EDGES_PER_KEY` enabled (#4167),
+[dispatch tests](../../cimigraph/tools/compiler-conformance/typescript/test/resolution/property-dispatch-edge-budget.test.ts) count a target shared by
+receiver-specific and generic registrations once per call. [Incremental tests](../../cimigraph/tools/compiler-conformance/typescript/test/resolution/property-dispatch-budget-incremental.test.ts)
+compare results with a fresh graph when the effective limit changes.
+The fan-out warning reports zero dropped pairs if no eligible calls use the key.
+
+- [Language provider directory](../../cimigraph/src/core/ingestion/languages/typescript/).
+- [Scope resolver](../../cimigraph/src/core/ingestion/languages/typescript/scope-resolver.ts).
+- [typescript-callable-alternatives.test.ts](../../cimigraph/tools/compiler-conformance/typescript/test/resolution/typescript-callable-alternatives.test.ts).
+- Compiler conformance fixtures: [type parameters](../../cimigraph/test/fixtures/lang-resolution/typescript-type-parameters/) and [pnpm workspace imports](../../cimigraph/test/fixtures/lang-resolution/typescript-pnpm-workspace-imports/).
+
+Evidence details: [receiver baseline notes](../../cimigraph/bench/receiver-resolution/BASELINE.md) and
+[current roadmap](../../type-resolution-roadmap.md#current-backlog).

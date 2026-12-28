@@ -1,0 +1,194 @@
+openapi: 3.0.3
+info:
+  title: cimigraph 知识库图谱 API
+  version: 1.0.0
+security:
+  - bearer: []
+paths:
+  /api/v1/knowledge-bases/{knowledgeBaseId}/graphs:
+    parameters:
+      - $ref: '#/components/parameters/kb'
+    get:
+      operationId: listGraphs
+      summary: 按知识库 ID 查询图谱，按 graphId 升序返回
+      parameters:
+        - name: cursor
+          in: query
+          schema: { $ref: '#/components/schemas/Id' }
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 200, default: 50 }
+      responses:
+        '200':
+          description: 当前页，空库返回空数组
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [knowledgeBaseId, items, nextCursor]
+                properties:
+                  knowledgeBaseId: { $ref: '#/components/schemas/Id' }
+                  items:
+                    type: array
+                    items: { $ref: '#/components/schemas/Graph' }
+                  nextCursor: { type: string, nullable: true }
+        default: { $ref: '#/components/responses/Error' }
+  /api/v1/knowledge-bases/{knowledgeBaseId}/graphs/{graphId}:
+    parameters:
+      - $ref: '#/components/parameters/kb'
+      - $ref: '#/components/parameters/id'
+    get:
+      operationId: getGraph
+      summary: 查询单张图谱的版本、分页数与统计
+      responses:
+        '200': { $ref: '#/components/responses/Metadata' }
+        default: { $ref: '#/components/responses/Error' }
+    put:
+      operationId: publishGraph
+      summary: 导入并绑定完整图谱，更新需携带 If-Match，最大 8 MiB
+      parameters:
+        - in: header
+          name: If-Match
+          description: 更新时使用上次读取的 ETag，带双引号
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, nodes, relationships]
+              properties:
+                name: { type: string, minLength: 1, maxLength: 256 }
+                lastCommit: { type: string, pattern: '^[A-Fa-f0-9]{0,64}$' }
+                indexedAt: { type: string, format: date-time }
+                stats: { $ref: '#/components/schemas/Stats' }
+                nodes:
+                  type: array
+                  minItems: 1
+                  items: { $ref: '#/components/schemas/Node' }
+                relationships:
+                  type: array
+                  items: { $ref: '#/components/schemas/Relationship' }
+            example:
+              name: billing
+              nodes:
+                - { id: p, label: Function, properties: { name: pay } }
+                - { id: s, label: Function, properties: { name: send } }
+              relationships:
+                - { type: CALLS, sourceId: p, targetId: s }
+      responses:
+        '201': { $ref: '#/components/responses/Metadata' }
+        '200': { $ref: '#/components/responses/Metadata' }
+        '409': { $ref: '#/components/responses/Error' }
+        '412': { $ref: '#/components/responses/Error' }
+        default: { $ref: '#/components/responses/Error' }
+    delete:
+      operationId: removeGraph
+      summary: 删除当前知识库中的图谱及其数据页
+      parameters:
+        - in: header
+          name: If-Match
+          required: true
+          schema: { type: string }
+      responses:
+        '204': { description: 已删除 }
+        default: { $ref: '#/components/responses/Error' }
+  /api/v1/knowledge-bases/{knowledgeBaseId}/graphs/{graphId}/pages/{page}:
+    parameters:
+      - $ref: '#/components/parameters/kb'
+      - $ref: '#/components/parameters/id'
+    get:
+      operationId: getGraphPage
+      summary: 获取指定版本的节点及关系，页码从 0 开始
+      parameters:
+        - name: page
+          in: path
+          required: true
+          schema: { type: integer, format: int32, minimum: 0 }
+        - name: revision
+          in: query
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: 单页记录数组
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  required: [type, data]
+                  properties:
+                    type: { type: string, enum: [node, relationship] }
+                    data:
+                      anyOf:
+                        - { $ref: '#/components/schemas/Node' }
+                        - { $ref: '#/components/schemas/Relationship' }
+        '409': { $ref: '#/components/responses/Error' }
+        default: { $ref: '#/components/responses/Error' }
+components:
+  securitySchemes:
+    bearer: { type: http, scheme: bearer }
+  parameters:
+    kb:
+      name: knowledgeBaseId
+      in: path
+      required: true
+      schema: { $ref: '#/components/schemas/Id' }
+    id:
+      name: graphId
+      in: path
+      required: true
+      schema: { $ref: '#/components/schemas/Id' }
+  responses:
+    Metadata:
+      description: 图谱详情
+      headers:
+        ETag:
+          schema: { type: string }
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Graph' }
+    Error:
+      description: 400 参数错误，401 未登录，403 无权，404 未找到，409 冲突，412 版本失效，413 超限，415 格式不支持，428 缺少前置条件，503 存储不可用
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              error: { type: string }
+  schemas:
+    Id:
+      type: string
+      pattern: '^[A-Za-z0-9_-][A-Za-z0-9_.-]{0,127}$'
+    Node:
+      type: object
+      required: [id, label]
+      properties:
+        id: { type: string, minLength: 1 }
+        label: { type: string, minLength: 1 }
+        properties: { type: object }
+    Relationship:
+      type: object
+      required: [type, sourceId, targetId]
+      properties:
+        type: { type: string, minLength: 1 }
+        sourceId: { type: string, minLength: 1 }
+        targetId: { type: string, minLength: 1 }
+    Stats:
+      type: object
+      additionalProperties: { type: integer, minimum: 0 }
+    Graph:
+      type: object
+      required: [knowledgeBaseId, graphId, name, revision, indexedAt, lastCommit, stats, pages]
+      properties:
+        knowledgeBaseId: { $ref: '#/components/schemas/Id' }
+        graphId: { $ref: '#/components/schemas/Id' }
+        name: { type: string }
+        revision: { type: string, format: uuid }
+        indexedAt: { type: string, format: date-time }
+        lastCommit: { type: string }
+        stats: { $ref: '#/components/schemas/Stats' }
+        pages: { type: integer, minimum: 1 }
