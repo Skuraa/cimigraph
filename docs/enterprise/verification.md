@@ -106,3 +106,33 @@ TEST_KB=internal TEST_GRAPH=cimigraph npm run test:replicas --prefix enterprise
 ```sh
 API_IMAGE="$REGISTRY/api:$TAG" CLI_IMAGE="$REGISTRY/cli:$TAG" sh enterprise/test/containers.sh
 ```
+
+## 大图浏览验证
+
+2026-12-29，在本机使用上文 68,480 个节点、217,163 条边的项目索引检查轻量图谱。
+
+- Chrome 中文界面按默认阈值跳过全图。进入轻量图谱，检查社区翻页、进入 Storage 社区、搜索 runGroupImpact、查看调用图、翻页、继续追踪、返回和退出。在多次完整操作中均未请求 `/api/graph`。见 [实测截图](light-graph.png)。
+- 使用一个独立的 TypeScript 测试仓库生成 5 个节点和 8 条边。Chrome 英文界面默认打开完整图谱，在力导向、顺序和径向布局间切换。再用 `skipGraph=1` 进入轻量图谱，查询 total 的两个调用方 checkout 与 refund，退出后恢复全图。浏览器控制台没有未捕获的页面错误。
+- 两次 Web 回归各有 58 个测试文件、629 项通过。新增测试覆盖请求参数、列表翻页、邻居上限、仓库切换、过期响应和重试。另有 53 项源码文件检查、Web 静态服务与图谱流式接口测试通过。前端单独构建及 CLI 内嵌 Web 构建均通过，仍有依赖包体积和动态导入提示。
+
+### 响应体大小
+
+同一索引、同一个本机服务，重复两轮，结果一致。统计未压缩的响应正文，不含 HTTP 头、静态资源或进入项目时的公共请求。
+
+| 读取范围 | 响应字节数 |
+|---|---:|
+| 完整图谱 285,643 条记录，NDJSON，不带源码正文 | 119,425,838 |
+| 轻量图谱的社区首页 | 731 |
+| 搜索 runGroupImpact | 376 |
+| 调用方首页 | 184 |
+| 被调用方首页 | 1,138 |
+| 以上四次局部查询合计，调用图当前显示 7 个节点 | 2,429 |
+
+完整图谱与局部浏览返回的数据范围不同。该对照只反映一次具体浏览路径的传输量，不能用于计算浏览器帧率或等量数据处理速度。选择完整图谱仍可能出现长时间布局和内存压力。
+
+安装依赖、构建 Web 并启动本地 CLI 服务后，使用 Node.js 24 在仓库根目录执行 [测量脚本](../../cimigraph-web/scripts/measure-graph-transfer.mjs)。参数依次为已索引仓库、符号名和服务端口。脚本会主动读取一次完整图谱，请在测试环境运行。
+
+```sh
+node cimigraph-web/scripts/measure-graph-transfer.mjs cimigraph runGroupImpact 4747
+npm test --prefix cimigraph-web -- --maxWorkers=3
+```

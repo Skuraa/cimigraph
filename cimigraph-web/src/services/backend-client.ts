@@ -1082,11 +1082,13 @@ const parseNdjsonGraphResponse = async (
 export const runQuery = async (
   cypher: string,
   repo?: string,
+  options?: { params?: Record<string, string | number>; signal?: AbortSignal },
 ): Promise<Record<string, unknown>[]> => {
   const response = await fetchWithTimeout(`${_backendUrl}/api/query`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ cypher, repo }),
+    body: JSON.stringify({ cypher, repo, params: options?.params }),
+    signal: options?.signal,
   });
   await assertOk(response);
   const body = await response.json();

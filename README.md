@@ -60,3 +60,11 @@ node cimigraph/dist/cli/index.js serve
 ```
 
 本地工具默认使用 4747 端口，提供 Web 浏览器、查询、影响分析、增量索引、语义向量、Wiki 和可选的 MCP。企业 API 默认使用 8080 端口，单独部署，未向知识库调用方开放本地主机的文件系统或 MCP。更多分析引擎细节见 [引擎架构](ARCHITECTURE.md) 和 [运维手册](RUNBOOK.md)。
+
+### 大图浏览
+
+Web 默认在节点超过 25,000 个或边超过 50,000 条时暂停全图下载。在图谱区域点 **轻量图谱**，按社区浏览或直接搜索函数、方法和类。选择符号后，左侧显示谁调用它，右侧显示它调用谁。点击邻接符号可以继续追踪，箭头按钮可翻页和返回。也可以退出轻量模式，选择 **仍然加载图谱**。
+
+在较小项目中也可用 `http://127.0.0.1:4747/?project=cimigraph&skipGraph=1` 进入选择页，将 cimigraph 替换为已索引的项目名。该视图连接本地分析服务。独立的企业 API 继续提供知识库目录和数据页。详见 [大图浏览设计](docs/enterprise/design.md#大图浏览) 和 [验证数据](docs/enterprise/verification.md#大图浏览验证)。
+
+![轻量图谱展示 runGroupImpact 的调用方和被调用方](docs/enterprise/light-graph.png)

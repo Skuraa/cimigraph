@@ -64,6 +64,7 @@ export const Header = ({
     currentRepo,
     graph,
     graphMode,
+    chatOnlyNodeCount,
     openChatPanel,
     isRightPanelOpen,
     rightPanelTab,
@@ -132,7 +133,7 @@ export const Header = ({
   // Keyboard shortcut (Cmd+K / Ctrl+K)
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && e.key === 'k') {
+      if (graphMode !== 'chatOnly' && (e.metaKey || e.ctrlKey) && e.key === 'k') {
         e.preventDefault();
         inputRef.current?.focus();
         setIsSearchOpen(true);
@@ -144,7 +145,7 @@ export const Header = ({
     };
     document.addEventListener('keydown', handleKeyDown);
     return () => document.removeEventListener('keydown', handleKeyDown);
-  }, []);
+  }, [graphMode]);
 
   // Handle keyboard navigation in results
   const handleKeyDown = (e: React.KeyboardEvent) => {
@@ -465,7 +466,16 @@ export const Header = ({
       </div>
 
       {/* Center - Search */}
-      <div className="relative mx-6 max-w-md flex-1" ref={searchRef}>
+      {graphMode === 'chatOnly' && chatOnlyNodeCount != null && (
+        <span className="text-xs text-text-secondary">
+          {t('common:counts.nodes', { count: chatOnlyNodeCount })}
+        </span>
+      )}
+      <div
+        hidden={graphMode === 'chatOnly'}
+        className="relative mx-6 max-w-md flex-1"
+        ref={searchRef}
+      >
         <div className="flex items-center gap-2.5 rounded-lg border border-border-subtle bg-surface px-3.5 py-2 transition-all focus-within:border-accent focus-within:ring-2 focus-within:ring-accent/20">
           <Search className="h-4 w-4 flex-shrink-0 text-text-muted" />
           <input

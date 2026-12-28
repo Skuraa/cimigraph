@@ -222,6 +222,7 @@ export const FileTreePanel = ({ onFocusNode }: FileTreePanelProps) => {
   const { t } = useTranslation(['common', 'graph']);
   const {
     graph,
+    graphMode,
     visibleLabels,
     toggleLabelVisibility,
     visibleEdgeTypes,
@@ -305,6 +306,8 @@ export const FileTreePanel = ({ onFocusNode }: FileTreePanelProps) => {
   );
 
   const selectedPath = selectedNode?.properties.filePath || null;
+
+  if (graphMode === 'chatOnly') return null;
 
   if (isCollapsed) {
     return (
