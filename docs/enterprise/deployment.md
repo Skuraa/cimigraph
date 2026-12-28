@@ -1,6 +1,6 @@
 # Kubernetes 部署与验收
 
-集群内提供 HTTP 服务和按需索引 Job。生产用共享 PostgreSQL。每个 API 副本只保存连接池，可独立替换。SQLite 适用于本地演示。部署前确认 [许可与声明](../../NOTICE)、集群上下文、镜像仓库和数据驻留要求。
+集群内提供 HTTP 服务和按需索引 Job。生产用共享 PostgreSQL。每个 API 副本只保存连接池，可独立替换。SQLite 适用于本地演示。部署前确认集群上下文、镜像仓库和数据驻留要求。
 
 ## 1. 构建和发布
 
@@ -21,7 +21,7 @@ docker push "$REGISTRY/cli:$TAG"
 
 准备专用数据库、具备建表建索引权限的迁移角色和运行角色。两个连接使用同一个 schema 和 search_path。每个 API 进程最多 10 条连接，为滚动更新的第 4 个副本、迁移、并行 Job 和运维预留连接。生产库应配置 TLS 并验证服务器证书、备份和恢复，按实际并发评估连接池与 WAL 空间。
 
-初次部署可在同一受信环境里先以迁移角色运行 `npm ci --prefix enterprise` 和 `DATABASE_URL="$MIGRATION_URL" npm run migrate --prefix enterprise`。在应用 schema 内为运行角色授权。示例假定使用 public 和 cimigraph_app。
+初次部署可在同一受信环境里先以迁移角色运行 `npm ci --prefix enterprise` 和 `DATABASE_URL="$MIGRATION_URL" npm run migrate --prefix enterprise`。按以下示例设置运行角色的数据库权限。示例假定使用 public 和 cimigraph_app。
 
 ```sql
 GRANT USAGE ON SCHEMA public TO cimigraph_app;

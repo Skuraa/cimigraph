@@ -6,7 +6,7 @@
 
 ## 接入知识库
 
-平台服务持有由管理员配置的 Bearer 令牌。只读令牌可以只授权指定知识库。以下示例假设已设置 API 根地址和令牌。
+平台服务持有由管理员配置的 Bearer 令牌。可将只读令牌的访问范围限定到指定知识库。以下示例假设已设置 API 根地址和令牌。
 
 ```sh
 curl -fsS -H "Authorization: Bearer $TOKEN" \
@@ -19,7 +19,7 @@ curl -fsS -H "Authorization: Bearer $TOKEN" \
 
 ## 本地运行
 
-建议使用 Node.js 24.15 或更高的 24.x 版本、npm 和 Git。在仓库根目录执行。下面使用 SQLite 演示，不需要额外服务。
+建议使用 Node.js 24.15 或更高的 24.x 版本、npm 和 Git。本仓库未发布到公共 npm，请在仓库根目录使用锁文件构建。下面使用 SQLite 演示，不需要额外服务。
 
 ```sh
 npm ci --prefix enterprise
@@ -60,7 +60,3 @@ node cimigraph/dist/cli/index.js serve
 ```
 
 本地工具默认使用 4747 端口，提供 Web 浏览器、查询、影响分析、增量索引、语义向量、Wiki 和可选的 MCP。企业 API 默认使用 8080 端口，单独部署，未向知识库调用方开放本地主机的文件系统或 MCP。更多分析引擎细节见 [引擎架构](ARCHITECTURE.md) 和 [运维手册](RUNBOOK.md)。
-
-## 许可证
-
-基于上游提交 `c69cae3f094c722d86dcc8f3edf67ea28bd4f788`。原作采用 [PolyForm Noncommercial 1.0.0](LICENSE)，[版权声明](NOTICE)随代码和镜像保留。用于商业场景前须另行确认授权。本仓库未发布到公共 npm，部署时从本仓库锁文件构建。
