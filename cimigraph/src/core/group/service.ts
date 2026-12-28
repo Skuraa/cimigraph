@@ -28,7 +28,12 @@ import {
   normalizeServicePrefix,
   repoInSubgroup,
 } from './group-path-utils.js';
-import { getDefaultGitnexusDir, getGroupDir, listGroups, readContractRegistry } from './storage.js';
+import {
+  getDefaultCimigraphDir,
+  getGroupDir,
+  listGroups,
+  readContractRegistry,
+} from './storage.js';
 // `./sync.js` is imported LAZILY in `groupSync` — see the comment at its call
 // site. It statically pulls the six contract extractors and, through them, the
 // native tree-sitter binding; a static import here puts all of that on MCP
@@ -507,7 +512,7 @@ export class GroupService {
       const groups = await listGroups();
       return { groups };
     }
-    const groupDir = getGroupDir(getDefaultGitnexusDir(), name);
+    const groupDir = getGroupDir(getDefaultCimigraphDir(), name);
     let config: GroupConfig;
     try {
       config = await loadGroupConfig(groupDir);
@@ -534,7 +539,7 @@ export class GroupService {
     if ('error' in exactOnly) return exactOnly;
     const retired = rejectRetiredSyncParams(params);
     if (retired) return retired;
-    const groupDir = getGroupDir(getDefaultGitnexusDir(), name);
+    const groupDir = getGroupDir(getDefaultCimigraphDir(), name);
     let config: GroupConfig;
     try {
       config = await loadGroupConfig(groupDir);
@@ -600,7 +605,7 @@ export class GroupService {
   async groupContracts(params: Record<string, unknown>): Promise<unknown> {
     const name = String(params.name ?? '').trim();
     if (!name) return { error: 'name is required' };
-    const groupDir = getGroupDir(getDefaultGitnexusDir(), name);
+    const groupDir = getGroupDir(getDefaultCimigraphDir(), name);
     const loaded = await loadContractRegistryResilient(groupDir);
     if (loaded.ok === false) {
       if (loaded.error.includes('No contracts.json')) {
@@ -671,12 +676,12 @@ export class GroupService {
 
   async groupImpact(params: Record<string, unknown>): Promise<unknown> {
     const { runGroupImpact } = await import('./cross-impact.js');
-    return runGroupImpact({ port: this.port, cimigraphDir: getDefaultGitnexusDir() }, params);
+    return runGroupImpact({ port: this.port, cimigraphDir: getDefaultCimigraphDir() }, params);
   }
 
   async groupTrace(params: Record<string, unknown>): Promise<unknown> {
     const { runGroupTrace } = await import('./cross-trace.js');
-    return runGroupTrace({ port: this.port, cimigraphDir: getDefaultGitnexusDir() }, params);
+    return runGroupTrace({ port: this.port, cimigraphDir: getDefaultCimigraphDir() }, params);
   }
 
   async groupContext(params: Record<string, unknown>): Promise<GroupContextResult> {
@@ -708,7 +713,7 @@ export class GroupService {
     }
     const chain_depth = parsedChainDepth.value;
 
-    const groupDir = getGroupDir(getDefaultGitnexusDir(), name);
+    const groupDir = getGroupDir(getDefaultCimigraphDir(), name);
     let config: GroupConfig;
     try {
       config = await loadGroupConfig(groupDir);
@@ -815,7 +820,7 @@ export class GroupService {
     const chain_depth = parsedChainDepth.value;
     const subgroup = typeof params.subgroup === 'string' ? params.subgroup : undefined;
     const subgroupExact = params.subgroupExact === true;
-    const groupDir = getGroupDir(getDefaultGitnexusDir(), name);
+    const groupDir = getGroupDir(getDefaultCimigraphDir(), name);
     let config: GroupConfig;
     try {
       config = await loadGroupConfig(groupDir);
@@ -916,7 +921,7 @@ export class GroupService {
   async groupStatus(params: Record<string, unknown>): Promise<unknown> {
     const name = String(params.name ?? '').trim();
     if (!name) return { error: 'name is required' };
-    const groupDir = getGroupDir(getDefaultGitnexusDir(), name);
+    const groupDir = getGroupDir(getDefaultCimigraphDir(), name);
     let config: GroupConfig;
     try {
       config = await loadGroupConfig(groupDir);

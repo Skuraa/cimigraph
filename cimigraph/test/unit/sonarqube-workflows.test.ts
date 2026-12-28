@@ -48,7 +48,8 @@ type Workflow = {
 };
 
 const root = path.resolve(__dirname, '../../..');
-const workflowPath = (name: string) => path.join(root, '.github/reference-workflows', name + '.yml');
+const workflowPath = (name: string) =>
+  path.join(root, '.github/reference-workflows', name + '.yml');
 const workflowText = (name: string) => readFileSync(workflowPath(name), 'utf8');
 const workflow = (name: string) => load(workflowText(name)) as Workflow;
 
@@ -272,8 +273,8 @@ describe('SonarQube Cloud analysis in GitHub Actions', () => {
         }),
     );
     const list = (key: string) => (settings.get(key) ?? '').split(',').filter(Boolean);
-    expect(settings.get('sonar.organization')).toBe('abhigyanpatwari');
-    expect(settings.get('sonar.projectKey')).toBe('abhigyanpatwari_cimigraph');
+    expect(settings.get('sonar.organization')).toBe('skuraa');
+    expect(settings.get('sonar.projectKey')).toBe('skuraa_cimigraph');
     expect(settings.get('sonar.sources')).toBe('.');
     expect(settings.get('sonar.tests')).toBe('.');
     expect(list('sonar.test.inclusions').length).toBeGreaterThan(0);
@@ -390,8 +391,8 @@ describe.skipIf(process.platform === 'win32')('SonarQube scan step', () => {
     expect(lines).toEqual(
       expect.arrayContaining([
         '-Dproject.settings=/runner/temp/sonar-project.properties',
-        '-Dsonar.organization=abhigyanpatwari',
-        '-Dsonar.projectKey=abhigyanpatwari_cimigraph',
+        '-Dsonar.organization=skuraa',
+        '-Dsonar.projectKey=skuraa_cimigraph',
         '-Dsonar.qualitygate.wait=true',
         '-Dsonar.java.binaries=/runner/temp/sonar-empty',
         `-Dsonar.scm.revision=${HEAD}`,

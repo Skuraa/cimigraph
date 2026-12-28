@@ -31,7 +31,7 @@ import {
   storeRootOfCheckoutSlot,
   type SharedStoreLayout,
 } from './shared-store.js';
-import { GITNEXUS_DIR, INDEX_METADATA_FILE, LEGACY_METADATA_FILE } from './storage-constants.js';
+import { CIMIGRAPH_DIR, INDEX_METADATA_FILE, LEGACY_METADATA_FILE } from './storage-constants.js';
 
 type StoreRoot = Pick<SharedStoreLayout, 'root'>;
 
@@ -444,7 +444,7 @@ const POINTER_DIR_KEEP = new Set([SHARED_STORE_POINTER, '.gitignore', 'run.cjs']
 const probePointerDir = async (
   checkoutPath: string,
 ): Promise<{ status: 'missing' } | { status: 'contained'; dir: string } | { status: 'unsafe' }> => {
-  const dir = path.join(checkoutPath, GITNEXUS_DIR);
+  const dir = path.join(checkoutPath, CIMIGRAPH_DIR);
   let stat: Awaited<ReturnType<typeof fs.lstat>>;
   try {
     stat = await fs.lstat(dir);
@@ -454,7 +454,7 @@ const probePointerDir = async (
   if (stat.isSymbolicLink() || !stat.isDirectory()) return { status: 'unsafe' };
   try {
     const real = await fs.realpath(dir);
-    const expected = path.join(await fs.realpath(checkoutPath), GITNEXUS_DIR);
+    const expected = path.join(await fs.realpath(checkoutPath), CIMIGRAPH_DIR);
     return path.relative(real, expected) === ''
       ? { status: 'contained', dir }
       : { status: 'unsafe' };
@@ -472,7 +472,7 @@ export const writeSharedStorePointer = async (
   layout: Pick<SharedStoreLayout, 'key' | 'checkoutSlot'>,
 ): Promise<void> => {
   if ((await probePointerDir(checkoutPath)).status === 'missing') {
-    await fs.mkdir(path.join(checkoutPath, GITNEXUS_DIR), { recursive: true });
+    await fs.mkdir(path.join(checkoutPath, CIMIGRAPH_DIR), { recursive: true });
   }
   const probe = await probePointerDir(checkoutPath);
   if (probe.status !== 'contained') return;

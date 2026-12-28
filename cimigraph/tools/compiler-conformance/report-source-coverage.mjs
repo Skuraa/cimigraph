@@ -79,7 +79,7 @@ function sourceMapFor(compiled, code) {
   const map = existsSync(mapPath) && JSON.parse(readFileSync(mapPath, 'utf8'));
   if (code.includes('/_shared/index.js') && pathToFileURL(compiled).href !== bundle) {
     // Older builds rewrote the import after emitting the map.
-    if (map?.x_gitnexus_generated_sha256 !== createHash('sha256').update(code).digest('hex')) {
+    if (map?.x_cimigraph_generated_sha256 !== createHash('sha256').update(code).digest('hex')) {
       if (requireBundle) throw new Error(`Stale packaged import source map: ${compiled}`);
       return;
     }

@@ -126,8 +126,8 @@ export type AutoSyncConfigLoadResult =
   | { ok: true; config: AutoSyncConfig }
   | { ok: false; reason: 'missing' | 'unreadable' | 'invalid'; message: string };
 
-export function getAutoSyncConfigPath(gitnexusDir = getGlobalDir()): string {
-  return path.join(gitnexusDir, AUTO_SYNC_CONFIG_FILE);
+export function getAutoSyncConfigPath(cimigraphDir = getGlobalDir()): string {
+  return path.join(cimigraphDir, AUTO_SYNC_CONFIG_FILE);
 }
 
 export function parseBranchCandidates(branchValue: unknown): string[] {

@@ -44,7 +44,7 @@ beforeEach(() => {
   vi.mocked(fs.closeSync).mockImplementation(actual.closeSync);
   Object.assign(fs.constants, actual.constants);
   vi.clearAllMocks();
-  dir = actual.mkdtempSync(path.join(os.tmpdir(), 'gnx-recovery-metadata-race-'));
+  dir = actual.mkdtempSync(path.join(os.tmpdir(), 'cimigraph-recovery-metadata-race-'));
   metadataPath = path.join(dir, 'cimigraph.json');
   actual.writeFileSync(path.join(dir, stagingFile), 'stage');
 });

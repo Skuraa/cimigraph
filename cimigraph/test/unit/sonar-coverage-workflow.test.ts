@@ -66,7 +66,7 @@ describe('SonarQube Cloud quality gate', () => {
     head_sha: 'pr-head-sha',
     status: 'completed',
     conclusion: 'success',
-    details_url: 'https://sonarcloud.io/dashboard?id=abhigyanpatwari_cimigraph&pullRequest=123',
+    details_url: 'https://sonarcloud.io/dashboard?id=skuraa_cimigraph&pullRequest=123',
   };
 
   it('checks every PR with read-only access and no checkout', () => {
@@ -98,7 +98,7 @@ describe('SonarQube Cloud quality gate', () => {
   async function verify(
     polls: ((typeof run)[] | ApiError)[],
     {
-      owner = 'abhigyanpatwari',
+      owner = 'skuraa',
       repo = 'cimigraph',
       base = 'main',
       defaultBranch = 'main',
@@ -168,7 +168,7 @@ describe('SonarQube Cloud quality gate', () => {
     ]);
     expect(listForRef).toHaveBeenCalledTimes(3);
     expect(listRules).toHaveBeenCalledExactlyOnceWith({
-      owner: 'abhigyanpatwari',
+      owner: 'skuraa',
       repo: 'cimigraph',
       branch: 'main',
       per_page: 100,
@@ -225,7 +225,7 @@ describe('SonarQube Cloud quality gate', () => {
   it.each([
     { status: 'in_progress', details_url: branchUrl },
     { details_url: branchUrl.replace('branch=feature', 'branch=') },
-    { details_url: branchUrl.replace('id=abhigyanpatwari_cimigraph&', '') },
+    { details_url: branchUrl.replace('id=skuraa_cimigraph&', '') },
     { details_url: branchUrl + '&pullRequest=' },
     { details_url: branchUrl + '&pullRequest=123' },
     { details_url: run.details_url + '&pullRequest=456' },

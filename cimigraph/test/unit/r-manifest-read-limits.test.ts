@@ -19,7 +19,7 @@ let root: string;
 let counter = 0;
 
 beforeAll(async () => {
-  root = await fs.mkdtemp(path.join(os.tmpdir(), 'gnx-r-manifest-'));
+  root = await fs.mkdtemp(path.join(os.tmpdir(), 'cimigraph-r-manifest-'));
 });
 
 afterAll(async () => {

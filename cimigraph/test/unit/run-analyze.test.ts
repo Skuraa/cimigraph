@@ -1472,7 +1472,7 @@ describe('collectBranchCacheKeys (#2106 R6)', () => {
   };
 
   it('collects sibling branch keys, excluding the current run dir', async () => {
-    const tmp = await createTempDir('gnx-cachekeys-');
+    const tmp = await createTempDir('cimigraph-cachekeys-');
     try {
       const storagePath = path.join(tmp.dbPath, '.cimigraph');
       await writeMeta(storagePath, ['a', 'b']); // flat
@@ -1494,7 +1494,7 @@ describe('collectBranchCacheKeys (#2106 R6)', () => {
   });
 
   it('single-branch (flat only) excluded → empty (byte-identical prune)', async () => {
-    const tmp = await createTempDir('gnx-cachekeys-solo-');
+    const tmp = await createTempDir('cimigraph-cachekeys-solo-');
     try {
       const storagePath = path.join(tmp.dbPath, '.cimigraph');
       await writeMeta(storagePath, ['a', 'b']);
@@ -1508,7 +1508,7 @@ describe('collectBranchCacheKeys (#2106 R6)', () => {
   });
 
   it('a corrupt sibling meta sets complete=false (fail-safe retention)', async () => {
-    const tmp = await createTempDir('gnx-cachekeys-corrupt-');
+    const tmp = await createTempDir('cimigraph-cachekeys-corrupt-');
     try {
       const storagePath = path.join(tmp.dbPath, '.cimigraph');
       await writeMeta(storagePath, ['a']);
@@ -1524,7 +1524,7 @@ describe('collectBranchCacheKeys (#2106 R6)', () => {
   });
 
   it('falls back to legacy meta.json sibling keys during migration', async () => {
-    const tmp = await createTempDir('gnx-cachekeys-legacy-');
+    const tmp = await createTempDir('cimigraph-cachekeys-legacy-');
     try {
       const storagePath = path.join(tmp.dbPath, '.cimigraph');
       await writeMeta(storagePath, ['a']);

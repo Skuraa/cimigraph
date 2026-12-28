@@ -39,8 +39,7 @@ Scope per maintainer comment on #4243: enum nodes/HAS_PROPERTY/ACCESSES are done
 
 ## PR #4258 review follow-up (2026-11-28)
 
-- Vercel check: "Authorization required to deploy" — fork PRs need a NexusCore team member to authorize the preview; not a code issue, nothing to fix here.
-- nexus-check finding (receiver-bound-calls.ts:4309): VALID IN PART. Case 4 (direct typed receiver) already filtered reads (tests prove it), but Case 0 (compound receiver) and Case 3b (chain-typed) used the default exclusion (undefined for TS) for calls and plain `findOwnedMember` for reads. Probe: `h.op.startsWith('x')`, `h.op.eq`, `h.cfg.count` (read/write), `h.cfg.load()` still linked.
+- Review finding (receiver-bound-calls.ts:4309): VALID IN PART. Case 4 (direct typed receiver) already filtered reads (tests prove it), but Case 0 (compound receiver) and Case 3b (chain-typed) used the default exclusion (undefined for TS) for calls and plain `findOwnedMember` for reads. Probe: `h.op.startsWith('x')`, `h.op.eq`, `h.cfg.count` (read/write), `h.cfg.load()` still linked.
 - FIX: both walks pass `excludeFromInstance` on the call path; reads/writes go through a new local `findInstanceMember`, which equals `findOwnedMember` unless the provider sets `separateStaticAndInstanceMethods` (TS only).
 - Probe diff: drops exactly the 5 wrong edges above. Namespace-qualified class access (`ns.Cfg.count`, `ns.Cfg.load()`, `ns.Op.eq`) still links — now via the class-name path (edge reason `read`/`write` instead of `import-resolved`).
 - Known gap kept: `Box.shared.count` (static holder through a static field) still links via Case 6.

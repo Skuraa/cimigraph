@@ -1,6 +1,6 @@
-## GitNexus vendor notice
+## cimigraph vendor notice
 
-This directory is a GitNexus-managed minimal **runtime** package derived from
+This directory is a cimigraph-managed minimal **runtime** package derived from
 `tree-sitter-kotlin` (fwcd), pinned to the **unreleased `main` commit
 [`d6af96d2`](https://github.com/fwcd/tree-sitter-kotlin/commit/d6af96d2e23ef0a8ff5ab512864378cf08fba311)**
 (`package.json` version `0.4.0-gd6af96d`). It is pinned to `main` rather than
@@ -24,13 +24,13 @@ workflow itself compiles from (see below).
 Upstream `tree-sitter-kotlin` ships **source only** — its npm tarball has no
 `prebuilds/` — so a plain `npm install` compiles the native binding from source
 and requires a C/C++ toolchain (`python3`/`make`/`g++`). To make Kotlin parsing
-toolchain-free on every host (Swift parity), GitNexus builds the platform
+toolchain-free on every host (Swift parity), cimigraph builds the platform
 prebuilds itself and vendors them here. `node-gyp-build` selects the correct
 binary at require time; `build-tree-sitter-grammars.cjs` activates the binding
 (prefer prebuild, else source-build) at install time.
 
 `tree-sitter-swift` is handled the same way: its source is vendored and its
-prebuilds are **GitNexus-cross-built** from that vendored source. Kotlin now
+prebuilds are **cross-built** from that vendored source. Kotlin now
 uses this exact path too (workflow registry `kind: 'vendored'`, switched from
 `'npm'` when this pin moved to an unreleased commit), so all of
 Dart/Proto/Swift/Kotlin go through one uniform `kind: 'vendored'` build.
@@ -45,7 +45,7 @@ Dart/Proto/Swift/Kotlin go through one uniform `kind: 'vendored'` build.
    upstream ref (a release tag, or — as now — a pinned `main` commit). For a
    pinned commit the generated `parser.c` is committed upstream, so copy it
    directly; if you re-pin to a ref that does not commit `parser.c`, regenerate
-   it with `tree-sitter generate` first. Preserve the GitNexus CommonJS loader
+   it with `tree-sitter generate` first. Preserve the cimigraph CommonJS loader
    and `binding.gyp`: its MSVC settings enable C11 for the scanner's static
    assertions on Windows (`cflags_c` alone does not reach MSBuild).
 3. Regenerate the six native prebuilds by running the
@@ -53,7 +53,7 @@ Dart/Proto/Swift/Kotlin go through one uniform `kind: 'vendored'` build.
    `{linux,darwin,win32}-{x64,arm64}` from this vendored source and opens a PR
    committing them under `prebuilds/`). While `kind: 'vendored'`, the workflow
    does NOT touch npm for kotlin.
-4. Verify the packed GitNexus tarball can `require('tree-sitter-kotlin')` and
+4. Verify the packed cimigraph tarball can `require('tree-sitter-kotlin')` and
    parse a Kotlin snippet (including a `fun interface`) on each target
    platform-arch (the workflow's validate step does this in CI).
 

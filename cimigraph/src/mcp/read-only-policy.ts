@@ -1,6 +1,6 @@
 import { GROUP_HELP_SECTION, READ_ONLY_TOOL_ANNOTATIONS, type CIMIGRAPH_TOOLS } from './tools.js';
 
-type GitNexusTool = (typeof CIMIGRAPH_TOOLS)[number];
+type CimigraphTool = (typeof CIMIGRAPH_TOOLS)[number];
 
 export const MCP_READ_ONLY_TOOLS = new Set([
   'list_repos',
@@ -125,7 +125,7 @@ export function scrubGroupDescription(description: string): string {
 }
 
 /** The listed keys also validate calls. Keep accepted options, but explain when they do nothing. */
-export function singleRepositoryProperties(tool: GitNexusTool) {
+export function singleRepositoryProperties(tool: CimigraphTool) {
   const properties = { ...tool.inputSchema.properties };
   delete properties.subgroup;
   delete properties.crossDepth;
@@ -138,7 +138,7 @@ export function singleRepositoryProperties(tool: GitNexusTool) {
   return properties;
 }
 
-export function toolForReadOnlyMcp(tool: GitNexusTool, readOnly: boolean): GitNexusTool {
+export function toolForReadOnlyMcp(tool: CimigraphTool, readOnly: boolean): CimigraphTool {
   if (!readOnly) return tool;
 
   const properties = singleRepositoryProperties(tool);

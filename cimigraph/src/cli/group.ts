@@ -66,8 +66,8 @@ export function registerGroupCommands(program: Command): void {
     .description('Create a new group with template group.yaml')
     .option('--force', 'Overwrite existing group')
     .action(async (name: string, opts: { force?: boolean }) => {
-      const { createGroupDir, getDefaultGitnexusDir } = await import('../core/group/storage.js');
-      const dir = await createGroupDir(getDefaultGitnexusDir(), name, opts.force);
+      const { createGroupDir, getDefaultCimigraphDir } = await import('../core/group/storage.js');
+      const dir = await createGroupDir(getDefaultCimigraphDir(), name, opts.force);
       console.log(`Created group "${name}" at ${dir}`);
       console.log('Edit group.yaml to add repos, then run: cimigraph group sync ' + name);
     });
@@ -78,8 +78,8 @@ export function registerGroupCommands(program: Command): void {
       'Add a repo to a group. <groupPath> = hierarchy path (e.g. hr/hiring/backend), <registryName> = name from registry',
     )
     .action(async (groupName: string, groupPath: string, registryName: string) => {
-      const { getGroupDir, getDefaultGitnexusDir } = await import('../core/group/storage.js');
-      const groupDir = getGroupDir(getDefaultGitnexusDir(), groupName);
+      const { getGroupDir, getDefaultCimigraphDir } = await import('../core/group/storage.js');
+      const groupDir = getGroupDir(getDefaultCimigraphDir(), groupName);
       const config = await loadConfiguredGroup(groupDir, groupName);
       if (!config) return;
       config.repos[groupPath] = registryName;
@@ -93,8 +93,8 @@ export function registerGroupCommands(program: Command): void {
     .command('remove <group> <path>')
     .description('Remove a repo from a group')
     .action(async (groupName: string, repoPath: string) => {
-      const { getGroupDir, getDefaultGitnexusDir } = await import('../core/group/storage.js');
-      const groupDir = getGroupDir(getDefaultGitnexusDir(), groupName);
+      const { getGroupDir, getDefaultCimigraphDir } = await import('../core/group/storage.js');
+      const groupDir = getGroupDir(getDefaultCimigraphDir(), groupName);
       const config = await loadConfiguredGroup(groupDir, groupName);
       if (!config) return;
       if (!(repoPath in config.repos)) {
@@ -111,7 +111,7 @@ export function registerGroupCommands(program: Command): void {
     .command('list [name]')
     .description('List all groups or details of one')
     .action(async (name?: string) => {
-      const { listGroups, getDefaultGitnexusDir, getGroupDir } =
+      const { listGroups, getDefaultCimigraphDir, getGroupDir } =
         await import('../core/group/storage.js');
       if (!name) {
         const groups = await listGroups();
@@ -123,7 +123,7 @@ export function registerGroupCommands(program: Command): void {
         groups.forEach((g) => console.log(`  ${g}`));
         return;
       }
-      const groupDir = getGroupDir(getDefaultGitnexusDir(), name);
+      const groupDir = getGroupDir(getDefaultCimigraphDir(), name);
       const config = await loadConfiguredGroup(groupDir, name);
       if (!config) return;
       console.log(`Group: ${config.name}`);
@@ -144,11 +144,11 @@ export function registerGroupCommands(program: Command): void {
     .command('status <name>')
     .description('Check staleness of group and repos')
     .action(async (name: string) => {
-      const { readContractRegistry, getGroupDir, getDefaultGitnexusDir } =
+      const { readContractRegistry, getGroupDir, getDefaultCimigraphDir } =
         await import('../core/group/storage.js');
       const { LocalBackend } = await import('../mcp/local/local-backend.js');
 
-      const groupDir = getGroupDir(getDefaultGitnexusDir(), name);
+      const groupDir = getGroupDir(getDefaultCimigraphDir(), name);
 
       const backend = new LocalBackend();
       try {
@@ -268,8 +268,8 @@ export function registerGroupCommands(program: Command): void {
     .option('--verbose', 'Show additional sync diagnostics')
     .option('--json', 'JSON output')
     .action(async (name: string, opts: Record<string, boolean | undefined>) => {
-      const { getGroupDir, getDefaultGitnexusDir } = await import('../core/group/storage.js');
-      const groupDir = getGroupDir(getDefaultGitnexusDir(), name);
+      const { getGroupDir, getDefaultCimigraphDir } = await import('../core/group/storage.js');
+      const groupDir = getGroupDir(getDefaultCimigraphDir(), name);
       const config = await loadConfiguredGroup(groupDir, name);
       if (!config) return;
 

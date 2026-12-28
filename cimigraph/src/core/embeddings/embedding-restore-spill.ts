@@ -21,7 +21,7 @@ import { assertValidEmbeddingKey } from './embedding-keys.js';
 /** In-RAM vector copies stay below this row count; larger tables use the spill. */
 export const DEFAULT_EMBEDDING_CACHE_IN_MEMORY_ROW_LIMIT = 2048;
 
-const SPILL_MAGIC = 'GNXE';
+const SPILL_MAGIC = 'CIME';
 const SPILL_VERSION = 1;
 const SPILL_HEADER_BYTES = 12;
 

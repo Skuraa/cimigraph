@@ -24,7 +24,7 @@ import path from 'path';
 import { stripWindowsLongPathPrefix } from '../lib/utils.js';
 import { getGlobalDir } from './global-dir.js';
 import {
-  GITNEXUS_DIR,
+  CIMIGRAPH_DIR,
   INDEX_METADATA_FILE,
   LEGACY_METADATA_FILE,
   LBUG_DIRECTORY,
@@ -367,7 +367,7 @@ export const resolveGraphWritePath = (storagePath: string): string => {
  */
 export const readSharedStorePointer = (checkoutPath: string): string | null => {
   const root = path.resolve(checkoutPath);
-  const pointerPath = path.resolve(root, GITNEXUS_DIR, SHARED_STORE_POINTER);
+  const pointerPath = path.resolve(root, CIMIGRAPH_DIR, SHARED_STORE_POINTER);
   const pointerRel = path.relative(root, pointerPath);
   if (pointerRel.startsWith('..') || path.isAbsolute(pointerRel)) return null;
   let pointer: { checkoutSlot?: unknown; storeKey?: unknown };

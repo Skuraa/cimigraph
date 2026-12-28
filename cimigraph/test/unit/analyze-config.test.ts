@@ -11,7 +11,7 @@ import {
   resolveDefaultBranch,
   validateBranchName,
   sanitizeDetectedBranch,
-  GitNexusRcError,
+  CimigraphRcError,
   CIMIGRAPH_RC_FILENAME,
   DEFAULT_BRANCH_FALLBACK,
 } from '../../src/cli/analyze-config.js';
@@ -114,7 +114,7 @@ describe('analyze-config (.cimigraphrc support, #243)', () => {
 
   it('throws an actionable error on invalid JSON, naming the file', async () => {
     await writeRc('{ not valid json ');
-    expect(() => loadAnalyzeConfig(dir)).toThrow(GitNexusRcError);
+    expect(() => loadAnalyzeConfig(dir)).toThrow(CimigraphRcError);
     try {
       loadAnalyzeConfig(dir);
     } catch (err) {
@@ -611,7 +611,7 @@ describe('analyze-config (.cimigraphrc support, #243)', () => {
   });
 
   it('resolveDefaultBranch: invalid CLI branch throws (user error)', () => {
-    expect(() => resolveDefaultBranch({ cliBranch: 'bad branch' })).toThrow(GitNexusRcError);
+    expect(() => resolveDefaultBranch({ cliBranch: 'bad branch' })).toThrow(CimigraphRcError);
     expect(() => resolveDefaultBranch({ cliBranch: 'bad branch' })).toThrow(/--default-branch/);
   });
 
@@ -659,7 +659,7 @@ describe('analyze-config (.cimigraphrc support, #243)', () => {
 
   it('validateBranchName rejects a backtick (breaks generated Markdown) (#1996)', () => {
     expect(() => validateBranchName('main`evil', 'src')).toThrow(/backtick/);
-    expect(() => validateBranchName('a`b', 'src')).toThrow(GitNexusRcError);
+    expect(() => validateBranchName('a`b', 'src')).toThrow(CimigraphRcError);
     // sanitizeDetectedBranch swallows it → falls back via the resolver chain.
     expect(sanitizeDetectedBranch('main`evil')).toBeUndefined();
   });
@@ -670,16 +670,16 @@ describe('analyze-config (.cimigraphrc support, #243)', () => {
   });
 
   it('validateBranchName rejects HEAD (case-sensitive) and accepts head (#3199)', () => {
-    expect(() => validateBranchName('HEAD', 'src')).toThrow(GitNexusRcError);
+    expect(() => validateBranchName('HEAD', 'src')).toThrow(CimigraphRcError);
     expect(() => validateBranchName('HEAD', 'src')).toThrow(/must not be "HEAD"/);
-    expect(() => validateBranchName('  HEAD  ', 'src')).toThrow(GitNexusRcError);
+    expect(() => validateBranchName('  HEAD  ', 'src')).toThrow(CimigraphRcError);
     expect(validateBranchName('head', 'src')).toBe('head');
   });
 
   it('validateBranchName rejects a force-refspec "+" prefix (#3199)', () => {
-    expect(() => validateBranchName('+main', 'src')).toThrow(GitNexusRcError);
+    expect(() => validateBranchName('+main', 'src')).toThrow(CimigraphRcError);
     expect(() => validateBranchName('+main', 'src')).toThrow(/must not start with "\+"/);
-    expect(() => validateBranchName('+develop', 'src')).toThrow(GitNexusRcError);
+    expect(() => validateBranchName('+develop', 'src')).toThrow(CimigraphRcError);
     expect(() => validateBranchName('+develop', 'src')).toThrow(/must not start with "\+"/);
   });
 

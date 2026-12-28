@@ -354,7 +354,9 @@ describe('source hygiene', () => {
     // Narrowing the collector back to src/, or back to .ts only, is what let
     // this defect land twice. Each of these would go red on that narrowing.
     expect(outsideSrc.length).toBeGreaterThan(0);
-    expect(outsideSrc.filter((rel) => rel.startsWith('cimigraph/bench/')).length).toBeGreaterThan(0);
+    expect(outsideSrc.filter((rel) => rel.startsWith('cimigraph/bench/')).length).toBeGreaterThan(
+      0,
+    );
     expect(outsideSrc.filter((rel) => rel.startsWith('cimigraph/test/')).length).toBeGreaterThan(0);
     expect(outsideSrc.filter((rel) => rel.endsWith('.mjs')).length).toBeGreaterThan(0);
   });
@@ -445,8 +447,8 @@ describe('source hygiene', () => {
     // have left all of them outside the guard.
     expect(collected).toContain('Dockerfile.enterprise');
     expect(collected).toContain('Dockerfile.cli');
-    expect(collected).toContain('NOTICE');
-    expect(collected).toContain('LICENSE');
+    expect(collected).toContain('.dockerignore');
+    expect(collected).toContain('.gitattributes');
     expect(byExtension('.gitignore')).toBeGreaterThan(0);
     expect(byExtension('.prettierrc')).toBeGreaterThan(0);
   });

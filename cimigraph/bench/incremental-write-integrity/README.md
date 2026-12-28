@@ -158,8 +158,8 @@ Build the runtime with `npm run build`. Save this configuration outside the repo
 ```json
 {
   "runtime": "/absolute/path/to/cimigraph",
-  "storage": "/tmp/gnx-identity-memory",
-  "output": "/tmp/gnx-identity-memory/seed.json",
+  "storage": "/tmp/cimigraph-identity-memory",
+  "output": "/tmp/cimigraph-identity-memory/seed.json",
   "count": 1048576,
   "width": 0,
   "mode": "seed",

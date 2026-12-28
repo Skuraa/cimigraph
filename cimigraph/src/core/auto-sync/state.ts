@@ -22,26 +22,26 @@ export interface AutoSyncCommitStateEntry {
 
 export type AutoSyncCommitState = Record<string, AutoSyncCommitStateEntry>;
 
-export function getAutoSyncWatchDir(gitnexusDir = getGlobalDir()): string {
-  return path.join(gitnexusDir, 'watch');
+export function getAutoSyncWatchDir(cimigraphDir = getGlobalDir()): string {
+  return path.join(cimigraphDir, 'watch');
 }
 
-export function getAutoSyncMutexPath(gitnexusDir = getGlobalDir()): string {
-  return path.join(getAutoSyncWatchDir(gitnexusDir), 'watch.mutex');
+export function getAutoSyncMutexPath(cimigraphDir = getGlobalDir()): string {
+  return path.join(getAutoSyncWatchDir(cimigraphDir), 'watch.mutex');
 }
 
-export function getAutoSyncStatePath(gitnexusDir = getGlobalDir()): string {
-  return path.join(getAutoSyncWatchDir(gitnexusDir), 'auto-sync-state.json');
+export function getAutoSyncStatePath(cimigraphDir = getGlobalDir()): string {
+  return path.join(getAutoSyncWatchDir(cimigraphDir), 'auto-sync-state.json');
 }
 
-export function getProjectCommitInfoPath(gitnexusDir = getGlobalDir()): string {
-  return path.join(getAutoSyncWatchDir(gitnexusDir), 'project_commit_info.txt');
+export function getProjectCommitInfoPath(cimigraphDir = getGlobalDir()): string {
+  return path.join(getAutoSyncWatchDir(cimigraphDir), 'project_commit_info.txt');
 }
 
-export async function resetAutoSyncState(gitnexusDir = getGlobalDir()): Promise<boolean> {
+export async function resetAutoSyncState(cimigraphDir = getGlobalDir()): Promise<boolean> {
   let releaseLock: () => Promise<void>;
   try {
-    releaseLock = await acquireFileLock(getAutoSyncMutexPath(gitnexusDir));
+    releaseLock = await acquireFileLock(getAutoSyncMutexPath(cimigraphDir));
   } catch (error) {
     if (error instanceof FileLockBusyError) return false;
     throw error;
@@ -49,8 +49,8 @@ export async function resetAutoSyncState(gitnexusDir = getGlobalDir()): Promise<
 
   try {
     await Promise.all([
-      fs.rm(getAutoSyncStatePath(gitnexusDir), { force: true }),
-      fs.rm(getProjectCommitInfoPath(gitnexusDir), { force: true }),
+      fs.rm(getAutoSyncStatePath(cimigraphDir), { force: true }),
+      fs.rm(getProjectCommitInfoPath(cimigraphDir), { force: true }),
     ]);
     return true;
   } finally {

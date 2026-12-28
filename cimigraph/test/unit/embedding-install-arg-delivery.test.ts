@@ -57,7 +57,7 @@ const capture = (opts: CaptureOpts): Promise<string[]> =>
 
 /** Spawn an argv-echo the SAME way installEmbeddingRuntime spawns npm on this platform. */
 async function roundTrip(intended: string[]): Promise<string[]> {
-  const dir = mkdtempSync(join(tmpdir(), 'gnx-argv-'));
+  const dir = mkdtempSync(join(tmpdir(), 'cimigraph-argv-'));
   try {
     writeFileSync(
       join(dir, 'echo-argv.mjs'),

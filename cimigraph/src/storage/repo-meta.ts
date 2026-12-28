@@ -39,7 +39,7 @@ import type { ScopeExtractionFailureSummary } from '../core/ingestion/scope-reso
 import type { StoredRebuildReason } from '../core/rebuild-reasons.js';
 import { INDEX_METADATA_FILE, LEGACY_METADATA_FILE } from './storage-constants.js';
 
-export { GITNEXUS_DIR, INDEX_METADATA_FILE, LEGACY_METADATA_FILE } from './storage-constants.js';
+export { CIMIGRAPH_DIR, INDEX_METADATA_FILE, LEGACY_METADATA_FILE } from './storage-constants.js';
 
 /** How much source text an index is allowed to persist. */
 export type ContentRetention = 'full' | 'symbol' | 'none';

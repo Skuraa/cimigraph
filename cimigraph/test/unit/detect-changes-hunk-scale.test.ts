@@ -72,7 +72,7 @@ import { diffArgsFor } from '../helpers/detect-changes-diff-args.js';
 import { createTempDirPool } from '../helpers/temp-dir-pool.js';
 import { commitAll, initGitRepo } from '../helpers/temp-git-repo.js';
 
-const tempDirs = createTempDirPool('gnx-hunk-scale-');
+const tempDirs = createTempDirPool('cimigraph-hunk-scale-');
 
 /** A git repo with `files` tracked files of `lines` numbered lines each. */
 function makeRepo(files: string[], lines: number): string {
@@ -603,7 +603,10 @@ describe('provider call compatibility in detect_changes', () => {
         encoding: 'utf8',
       });
       writeFileSync(path.join(dir, 'model.py'), original.replace('pass', 'return amount'));
-      writeFileSync(path.join(dir, '.cimigraph', 'meta.json'), JSON.stringify({ contentRetention }));
+      writeFileSync(
+        path.join(dir, '.cimigraph', 'meta.json'),
+        JSON.stringify({ contentRetention }),
+      );
       const result = await runDetectChanges();
       expect(result.partial).toBeUndefined();
       expect(result.summary).toMatchObject({ risk_level: 'low', incompatible_calls_checked: true });

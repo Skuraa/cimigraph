@@ -211,7 +211,7 @@ function recordRelationship(rel, graphIdToCanonical, fileIdToRel, propertyKeyByG
   }
 }
 
-export function extractGitNexusGoSnapshot(result, observation) {
+export function extractCimigraphGoSnapshot(result, observation) {
   const nodeLookup = buildGraphNodeLookup(result.graph);
   const state = {
     defCanonicalById: new Map(),
@@ -307,7 +307,7 @@ export async function readGoSnapshot(projectDir) {
   });
   assert.ok(observation, `No scope resolution observation emitted for ${projectDir}`);
 
-  return extractGitNexusGoSnapshot(result, observation);
+  return extractCimigraphGoSnapshot(result, observation);
 }
 
 function publishedSiteKey({ file, start, end, caller, target }) {

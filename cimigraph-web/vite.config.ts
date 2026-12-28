@@ -5,12 +5,12 @@ import path from 'path';
 import { createRequire } from 'module';
 
 const _require = createRequire(import.meta.url);
-const gitnexusPkg = _require('../cimigraph/package.json');
+const cimigraphPkg = _require('../cimigraph/package.json');
 
 export default defineConfig({
   plugins: [react({ jsxRuntime: 'automatic' }), tailwindcss()],
   define: {
-    __REQUIRED_NODE_VERSION__: JSON.stringify(gitnexusPkg.engines.node.replace(/[>=^~\s]/g, '')),
+    __REQUIRED_NODE_VERSION__: JSON.stringify(cimigraphPkg.engines.node.replace(/[>=^~\s]/g, '')),
   },
   resolve: {
     alias: {

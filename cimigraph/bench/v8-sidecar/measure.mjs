@@ -26,7 +26,7 @@ if (!srcStorage) {
 }
 
 const srcStoreDir = path.join(srcStorage, 'parsedfile-store');
-const benchRoot = await mkdtemp(path.join(tmpdir(), 'gnx-v8-bench-'));
+const benchRoot = await mkdtemp(path.join(tmpdir(), 'cimigraph-v8-bench-'));
 const storeDir = path.join(benchRoot, 'parsedfile-store');
 const PATH_SOURCE_SHARDS = 8;
 const RUNS = 3;

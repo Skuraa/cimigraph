@@ -746,7 +746,7 @@ describe('runFullAnalysis FTS crash marker', () => {
     }));
     vi.doMock('../../src/storage/repo-manager.js', async (importActual) => ({
       ...(await importActual<typeof import('../../src/storage/repo-manager.js')>()),
-      ensureGitNexusIgnored: vi.fn(async () => undefined),
+      ensureCimigraphIgnored: vi.fn(async () => undefined),
     }));
 
     const tmpRepo = await createTempDir('cimigraph-fts-crash-repair-admit-');
@@ -1428,7 +1428,7 @@ describe('runFullAnalysis FTS crash marker', () => {
     }));
     vi.doMock('../../src/storage/repo-manager.js', async (importActual) => ({
       ...(await importActual<typeof import('../../src/storage/repo-manager.js')>()),
-      ensureGitNexusIgnored: vi.fn(async () => undefined),
+      ensureCimigraphIgnored: vi.fn(async () => undefined),
     }));
 
     const tmpRepo = await createTempDir('cimigraph-fts-crash-repair-park-');
@@ -1489,7 +1489,7 @@ describe('runFullAnalysis FTS crash marker', () => {
     }));
     vi.doMock('../../src/storage/repo-manager.js', async (importActual) => ({
       ...(await importActual<typeof import('../../src/storage/repo-manager.js')>()),
-      ensureGitNexusIgnored: vi.fn(async () => undefined),
+      ensureCimigraphIgnored: vi.fn(async () => undefined),
     }));
 
     const tmpRepo = await createTempDir('cimigraph-fts-crash-repair-persisted-');

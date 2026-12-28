@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { runPipelineFromRepo } from '../../../dist/core/ingestion/pipeline.js';
-import { compareGoSnapshot, extractGitNexusGoSnapshot, readGoSnapshot } from './check.mjs';
+import { compareGoSnapshot, extractCimigraphGoSnapshot, readGoSnapshot } from './check.mjs';
 import { runGoOracle } from './go-report.mjs';
 
 async function fixtureGraph(name) {
@@ -16,7 +16,7 @@ async function fixtureGraph(name) {
       observation = value;
     },
   });
-  compareGoSnapshot(oracle, extractGitNexusGoSnapshot(result, observation));
+  compareGoSnapshot(oracle, extractCimigraphGoSnapshot(result, observation));
   return { oracle, result, observation };
 }
 
@@ -41,7 +41,7 @@ test('rejects a second published edge to a valid target at a different call site
     id: `rel:CALLS:${maker.sourceId}->${maker.targetId}:${outer.start}:${outer.end}`,
   });
   assert.throws(
-    () => compareGoSnapshot(oracle, extractGitNexusGoSnapshot(result, observation)),
+    () => compareGoSnapshot(oracle, extractCimigraphGoSnapshot(result, observation)),
     /main\/main.go:26:20\.\.26:37/,
   );
 });
@@ -59,7 +59,7 @@ test('rejects an unlocated file-level call in a compiler-rejected source file', 
     id: 'CALLS:' + file.id + '->' + maker.targetId,
   });
   assert.throws(
-    () => compareGoSnapshot(oracle, extractGitNexusGoSnapshot(result, observation)),
+    () => compareGoSnapshot(oracle, extractCimigraphGoSnapshot(result, observation)),
     /Unexpected published package-level CALLS in main\/main.go/,
   );
 });
@@ -91,7 +91,7 @@ test('requires both stored ranges for two calls to the same method', async () =>
   assert.equal(first.targetId, second.targetId);
   assert.equal(result.graph.removeRelationship(first.id), true);
 
-  const actual = extractGitNexusGoSnapshot(result, observation);
+  const actual = extractCimigraphGoSnapshot(result, observation);
   const target = oracle.sites.find((site) => site.file === 'app/main.go' && site.start === '10:5');
   assert.ok(target);
   assert.equal(actual.callReport.sites.filter((site) => site.target === target.target).length, 2);

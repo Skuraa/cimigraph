@@ -28,7 +28,7 @@ afterEach(() => {
 it('preserves quiesced recovery and the exact guard path without running the operation', async () => {
   vi.useFakeTimers();
   vi.stubEnv('CIMIGRAPH_INDEX_LOCK_BACKEND', 'file');
-  const groupDir = mkdtempSync(path.join(os.tmpdir(), 'gnx-group-guard-'));
+  const groupDir = mkdtempSync(path.join(os.tmpdir(), 'cimigraph-group-guard-'));
   const guardPath = path.join(getGroupSyncLockDir(groupDir), 'analyze.lock.guard');
   mkdirSync(getGroupSyncLockDir(groupDir));
   writeFileSync(guardPath, '');

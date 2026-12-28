@@ -73,18 +73,18 @@ describe('writeBridgeMeta — tempfile hardening', () => {
 
 describe('createGroupDir — exclusive-create on group.yaml', () => {
   it('refuses to overwrite an existing group without force', async () => {
-    const gnxDir = path.join(tmpRoot, 'gnx-existing');
-    await createGroupDir(gnxDir, 'mygroup');
+    const cimigraphDir = path.join(tmpRoot, 'cimigraph-existing');
+    await createGroupDir(cimigraphDir, 'mygroup');
     // Second call without force should throw — same behavior as before this
     // commit, but now backed by O_EXCL at the writeFile level rather than
     // only the up-front existence check (closes the TOCTOU CodeQL flagged).
-    await expect(createGroupDir(gnxDir, 'mygroup')).rejects.toThrow(/already exists/);
+    await expect(createGroupDir(cimigraphDir, 'mygroup')).rejects.toThrow(/already exists/);
   });
 
   it('overwrites with force=true', async () => {
-    const gnxDir = path.join(tmpRoot, 'gnx-force');
-    await createGroupDir(gnxDir, 'mygroup');
+    const cimigraphDir = path.join(tmpRoot, 'cimigraph-force');
+    await createGroupDir(cimigraphDir, 'mygroup');
     // Should succeed without throwing.
-    await expect(createGroupDir(gnxDir, 'mygroup', true)).resolves.toBeTruthy();
+    await expect(createGroupDir(cimigraphDir, 'mygroup', true)).resolves.toBeTruthy();
   });
 });

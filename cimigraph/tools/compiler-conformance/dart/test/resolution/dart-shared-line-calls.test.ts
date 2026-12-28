@@ -10,7 +10,7 @@ import {
 } from '../../../support/fixtures.js';
 
 it('preserves signature lines and calls when a body ends on a shared line', async () => {
-  const repo = fs.mkdtempSync(path.join(os.tmpdir(), 'gnx-dart-ranges-'));
+  const repo = fs.mkdtempSync(path.join(os.tmpdir(), 'cimigraph-dart-ranges-'));
   try {
     writeFixtureRepo(repo, {
       'signature.dart': `int plus(

@@ -18,7 +18,7 @@ import fs from 'fs/promises';
 import {
   loadMeta,
   saveMeta,
-  ensureGitNexusIgnored,
+  ensureCimigraphIgnored,
   registerRepo,
 } from '../storage/repo-manager.js';
 import { getGitRoot, getRemoteUrl, isGitRepo } from '../storage/git.js';
@@ -154,7 +154,7 @@ export const indexCommand = async (inputPathParts?: string[], options?: IndexOpt
     await saveMeta(storagePath, meta);
   }
   await registerRepo(repoPath, meta, { storagePath, recoverBranches: true });
-  await ensureGitNexusIgnored(repoPath, storagePath);
+  await ensureCimigraphIgnored(repoPath, storagePath);
 
   const projectName = path.basename(repoPath);
   const { stats } = meta;

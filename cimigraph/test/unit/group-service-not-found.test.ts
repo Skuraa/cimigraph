@@ -15,7 +15,7 @@ vi.mock('../../src/core/group/config-parser.js', async () => {
 });
 
 vi.mock('../../src/core/group/storage.js', () => ({
-  getDefaultGitnexusDir: getDefaultCimigraphDirMock,
+  getDefaultCimigraphDir: getDefaultCimigraphDirMock,
   getGroupDir: getGroupDirMock,
   readContractRegistry: readContractRegistryMock,
   listGroups: listGroupsMock,

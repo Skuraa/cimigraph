@@ -70,7 +70,7 @@ describe('LocalBackend read_file and grep', () => {
   let symlinks = false;
 
   beforeEach(async () => {
-    root = await fs.mkdtemp(path.join(os.tmpdir(), 'gnx-mcp-src-'));
+    root = await fs.mkdtemp(path.join(os.tmpdir(), 'cimigraph-mcp-src-'));
     dirs.push(root);
     storage = path.join(root, '.cimigraph');
     await fs.mkdir(path.join(storage, 'lbug'), { recursive: true });
@@ -80,7 +80,7 @@ describe('LocalBackend read_file and grep', () => {
     await fs.writeFile(path.join(root, 'literals.txt'), 'a.b\naxb\n', 'utf-8');
     await fs.writeFile(path.join(root, 'case.txt'), 'Token\ntoken\n', 'utf-8');
     await fs.writeFile(path.join(root, '..config'), 'dotfile\n', 'utf-8');
-    const outside = await fs.mkdtemp(path.join(os.tmpdir(), 'gnx-mcp-out-'));
+    const outside = await fs.mkdtemp(path.join(os.tmpdir(), 'cimigraph-mcp-out-'));
     dirs.push(outside);
     await fs.writeFile(path.join(outside, 'secret.txt'), 'top secret\n', 'utf-8');
     try {
@@ -203,7 +203,7 @@ describe('LocalBackend read_file and grep', () => {
   });
 
   it('errors when the checkout directory is gone, including for grep', async () => {
-    const orphanStorage = await fs.mkdtemp(path.join(os.tmpdir(), 'gnx-mcp-meta-'));
+    const orphanStorage = await fs.mkdtemp(path.join(os.tmpdir(), 'cimigraph-mcp-meta-'));
     dirs.push(orphanStorage);
     await fs.mkdir(path.join(orphanStorage, 'lbug'), { recursive: true });
     await writeMeta(orphanStorage, 'full');

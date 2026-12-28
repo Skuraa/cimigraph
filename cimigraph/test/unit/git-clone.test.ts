@@ -1886,7 +1886,7 @@ describe('git-clone', () => {
   });
 
   it('keeps long paths enabled across a system config include', async () => {
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'gnx-system-config-'));
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'cimigraph-system-config-'));
     const original = path.join(root, 'system.gitconfig');
     try {
       await fs.writeFile(original, '[core]\n  longpaths = false\n');
@@ -1914,7 +1914,9 @@ describe('git-clone', () => {
     ])(
       'refreshes a $mode checkout with global long paths disabled',
       async ({ branch, system }) => {
-        const root = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'gnx-refresh-')));
+        const root = await fs.realpath(
+          await fs.mkdtemp(path.join(os.tmpdir(), 'cimigraph-refresh-')),
+        );
         const source = path.join(root, 'source');
         const cloneRoot = path.join(root, 'p'.repeat(120));
         const target = path.join(cloneRoot, 'repo');
@@ -1987,7 +1989,9 @@ describe('git-clone', () => {
     );
 
     it('still runs Git when the temporary config directory is unavailable', async () => {
-      const root = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'gnx-no-config-')));
+      const root = await fs.realpath(
+        await fs.mkdtemp(path.join(os.tmpdir(), 'cimigraph-no-config-')),
+      );
       try {
         vi.stubEnv('GIT_CONFIG_GLOBAL', path.join(root, 'missing-global'));
         vi.stubEnv('GIT_CONFIG_NOSYSTEM', '1');
@@ -2006,7 +2010,9 @@ describe('git-clone', () => {
     });
 
     it('does not start the worktree command after the config preparation budget expires', async () => {
-      const root = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'gnx-git-timeout-')));
+      const root = await fs.realpath(
+        await fs.mkdtemp(path.join(os.tmpdir(), 'cimigraph-git-timeout-')),
+      );
       try {
         vi.stubEnv('GIT_CONFIG_GLOBAL', path.join(root, 'missing-global'));
         vi.stubEnv('GIT_CONFIG_NOSYSTEM', '1');

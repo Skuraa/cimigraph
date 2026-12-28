@@ -205,7 +205,7 @@ describe('status branch rendering (#2106)', () => {
   it.each(['symbol', 'none'] as const)(
     'status --repo reports source-unavailable when checkout exists but contentRetention is %s',
     async (contentRetention) => {
-      const checkout = await fs.mkdtemp(path.join(os.tmpdir(), 'gnx-status-src-'));
+      const checkout = await fs.mkdtemp(path.join(os.tmpdir(), 'cimigraph-status-src-'));
       try {
         const entry = { path: checkout, storagePath: '/external/repo-slot' };
         (readRegistryStrict as any).mockResolvedValue([entry]);
@@ -231,7 +231,7 @@ describe('status branch rendering (#2106)', () => {
   );
 
   it('status --repo reports sourceAvailable when checkout exists and retention is full', async () => {
-    const checkout = await fs.mkdtemp(path.join(os.tmpdir(), 'gnx-status-full-'));
+    const checkout = await fs.mkdtemp(path.join(os.tmpdir(), 'cimigraph-status-full-'));
     try {
       const entry = { path: checkout, storagePath: '/external/repo-slot' };
       (readRegistryStrict as any).mockResolvedValue([entry]);

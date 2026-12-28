@@ -435,7 +435,7 @@ describe('runFullAnalysis FTS repair and verification failure paths', () => {
     }));
     vi.doMock('../../src/storage/repo-manager.js', async (importActual) => ({
       ...(await importActual<typeof import('../../src/storage/repo-manager.js')>()),
-      ensureGitNexusIgnored: vi.fn(async () => undefined),
+      ensureCimigraphIgnored: vi.fn(async () => undefined),
     }));
 
     const tmpRepo = await createTempDir('cimigraph-run-analyze-repair-stamp-');
@@ -521,7 +521,7 @@ describe('runFullAnalysis FTS repair and verification failure paths', () => {
     }));
     vi.doMock('../../src/storage/repo-manager.js', async (importActual) => ({
       ...(await importActual<typeof import('../../src/storage/repo-manager.js')>()),
-      ensureGitNexusIgnored: vi.fn(async () => undefined),
+      ensureCimigraphIgnored: vi.fn(async () => undefined),
     }));
 
     const tmpRepo = await createTempDir('cimigraph-run-analyze-repair-name-');
@@ -567,7 +567,7 @@ describe('runFullAnalysis FTS repair and verification failure paths', () => {
     }));
     vi.doMock('../../src/storage/repo-manager.js', async (importActual) => ({
       ...(await importActual<typeof import('../../src/storage/repo-manager.js')>()),
-      ensureGitNexusIgnored: vi.fn(async () => undefined),
+      ensureCimigraphIgnored: vi.fn(async () => undefined),
     }));
 
     const tmpRepo = await createTempDir('cimigraph-run-analyze-repair-legacy-meta-');
@@ -614,7 +614,7 @@ describe('runFullAnalysis FTS repair and verification failure paths', () => {
     }));
     vi.doMock('../../src/storage/repo-manager.js', async (importActual) => ({
       ...(await importActual<typeof import('../../src/storage/repo-manager.js')>()),
-      ensureGitNexusIgnored: vi.fn(async () => undefined),
+      ensureCimigraphIgnored: vi.fn(async () => undefined),
       // Repair itself (createSearchFTSIndexes/verify) already succeeded by the
       // time this fires — a write failure here must degrade, not fail the run.
       saveMeta: vi.fn(async () => {
@@ -675,7 +675,7 @@ describe('runFullAnalysis FTS repair and verification failure paths', () => {
     }));
     vi.doMock('../../src/storage/repo-manager.js', async (importActual) => ({
       ...(await importActual<typeof import('../../src/storage/repo-manager.js')>()),
-      ensureGitNexusIgnored: vi.fn(async () => undefined),
+      ensureCimigraphIgnored: vi.fn(async () => undefined),
     }));
 
     const tmpRepo = await createTempDir('cimigraph-run-analyze-repair-race-');
@@ -1110,7 +1110,7 @@ describe('runFullAnalysis FTS repair and verification failure paths', () => {
     vi.doMock('../../src/storage/repo-manager.js', async (importActual) => ({
       ...(await importActual<typeof import('../../src/storage/repo-manager.js')>()),
       registerRepo: vi.fn(async () => 'degraded-repo'),
-      ensureGitNexusIgnored: vi.fn(async () => undefined),
+      ensureCimigraphIgnored: vi.fn(async () => undefined),
     }));
 
     const tmpRepo = await createTempDir('cimigraph-run-analyze-fts-degrade-');
@@ -1182,7 +1182,7 @@ describe('runFullAnalysis FTS repair and verification failure paths', () => {
     vi.doMock('../../src/storage/repo-manager.js', async (importActual) => ({
       ...(await importActual<typeof import('../../src/storage/repo-manager.js')>()),
       registerRepo: vi.fn(async () => 'degraded-repo'),
-      ensureGitNexusIgnored: vi.fn(async () => undefined),
+      ensureCimigraphIgnored: vi.fn(async () => undefined),
     }));
     // A Windows error-126 reason routes the degrade log through the missing_dependency branch.
     vi.doMock('../../src/core/lbug/extension-loader.js', async (importActual) => ({
@@ -1325,7 +1325,7 @@ describe('runFullAnalysis wipe-and-restore vector-index stamp (tri-review 466951
     vi.doMock('../../src/storage/repo-manager.js', async (importActual) => ({
       ...(await importActual<typeof import('../../src/storage/repo-manager.js')>()),
       registerRepo: vi.fn(async () => 'vector-stamp-repo'),
-      ensureGitNexusIgnored: vi.fn(async () => undefined),
+      ensureCimigraphIgnored: vi.fn(async () => undefined),
     }));
     // Real pipeline module (the real batchInsertEmbeddings drives the restore
     // through the mocked executeWithReusedStatement) with ONLY the index
@@ -1438,7 +1438,7 @@ describe('runFullAnalysis wipe-and-restore vector-index stamp (tri-review 466951
     vi.doMock('../../src/storage/repo-manager.js', async (importActual) => ({
       ...(await importActual<typeof import('../../src/storage/repo-manager.js')>()),
       registerRepo: vi.fn(async () => 'cache-load-reject-repo'),
-      ensureGitNexusIgnored: vi.fn(async () => undefined),
+      ensureCimigraphIgnored: vi.fn(async () => undefined),
     }));
     vi.doMock('../../src/core/embeddings/embedding-pipeline.js', async (importActual) => ({
       ...(await importActual<typeof import('../../src/core/embeddings/embedding-pipeline.js')>()),
@@ -1539,7 +1539,7 @@ describe('runFullAnalysis wipe-and-restore vector-index stamp (tri-review 466951
     vi.doMock('../../src/storage/repo-manager.js', async (importActual) => ({
       ...(await importActual<typeof import('../../src/storage/repo-manager.js')>()),
       registerRepo: vi.fn(async () => 'ktd7-skip-set-repo'),
-      ensureGitNexusIgnored: vi.fn(async () => undefined),
+      ensureCimigraphIgnored: vi.fn(async () => undefined),
     }));
     const runEmbeddingPipeline = vi.fn(
       async (
@@ -1652,7 +1652,7 @@ describe('runFullAnalysis wipe-and-restore vector-index stamp (tri-review 466951
     vi.doMock('../../src/storage/repo-manager.js', async (importActual) => ({
       ...(await importActual<typeof import('../../src/storage/repo-manager.js')>()),
       registerRepo: vi.fn(async () => 'partial-restore-skip-set-repo'),
-      ensureGitNexusIgnored: vi.fn(async () => undefined),
+      ensureCimigraphIgnored: vi.fn(async () => undefined),
     }));
     const runEmbeddingPipeline = vi.fn(
       async (
@@ -1783,7 +1783,7 @@ describe('runFullAnalysis dirty-recovery parking failure fails fast (this shippi
     vi.doMock('../../src/storage/repo-manager.js', async (importActual) => ({
       ...(await importActual<typeof import('../../src/storage/repo-manager.js')>()),
       registerRepo: vi.fn(async () => 'park-fail-repo'),
-      ensureGitNexusIgnored: vi.fn(async () => undefined),
+      ensureCimigraphIgnored: vi.fn(async () => undefined),
     }));
     // If the fail-fast gate were broken, the explicit --embeddings below
     // would reach Phase 4 and initialize a REAL embedder in CI — stub it so
@@ -2071,7 +2071,7 @@ describe('runFullAnalysis Phase 5 embedding gate (#2790)', () => {
     vi.doMock('../../src/storage/repo-manager.js', async (importActual) => ({
       ...(await importActual<typeof import('../../src/storage/repo-manager.js')>()),
       registerRepo: vi.fn(async () => 'embedding-gate-repo'),
-      ensureGitNexusIgnored: vi.fn(async () => undefined),
+      ensureCimigraphIgnored: vi.fn(async () => undefined),
     }));
     // Fixed identity: keeps the local embedder (and its native runtime) out of
     // a gate test that never embeds anything for real.
@@ -2432,7 +2432,7 @@ describe('runFullAnalysis embedding-checkpoint meta write (#2790)', () => {
     vi.doMock('../../src/storage/repo-manager.js', async (importActual) => ({
       ...(await importActual<typeof import('../../src/storage/repo-manager.js')>()),
       registerRepo: vi.fn(async () => 'checkpoint-meta-repo'),
-      ensureGitNexusIgnored: vi.fn(async () => undefined),
+      ensureCimigraphIgnored: vi.fn(async () => undefined),
     }));
     vi.doMock('../../src/core/embeddings/embedding-identity.js', () => ({
       resolveEmbeddingIdentity: vi.fn(() => ({
@@ -2698,7 +2698,7 @@ describe('runFullAnalysis embedding-checkpoint resilience (#2790 review)', () =>
     vi.doMock('../../src/storage/repo-manager.js', async (importActual) => ({
       ...(await importActual<typeof import('../../src/storage/repo-manager.js')>()),
       registerRepo: vi.fn(async () => 'embedding-resilience-repo'),
-      ensureGitNexusIgnored: vi.fn(async () => undefined),
+      ensureCimigraphIgnored: vi.fn(async () => undefined),
     }));
     // Fixed identity: keeps the local embedder (and its native runtime) out of
     // tests that never embed anything for real. A checkpoint written with a

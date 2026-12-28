@@ -1,5 +1,5 @@
 /** Shared on-disk names for cimigraph repository indexes. */
-export const GITNEXUS_DIR = '.cimigraph';
+export const CIMIGRAPH_DIR = '.cimigraph';
 export const INDEX_METADATA_FILE = 'cimigraph.json';
 // Dual-written mirror kept for consumers that still use the pre-rename name.
 export const LEGACY_METADATA_FILE = 'meta.json';

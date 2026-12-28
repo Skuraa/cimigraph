@@ -91,7 +91,7 @@ export async function resolveConfiguredCloneRoot(localPath: string): Promise<Aut
     'Configured clone root realpath escaped its normalized path',
   );
   assertNotDangerousRoot(realRoot);
-  assertNotGitNexusInternalRoot(realRoot);
+  assertNotCimigraphInternalRoot(realRoot);
   const quarantineRoot = path.join(getAutoSyncWatchDir(), 'quarantine');
   await pruneQuarantineEntries(quarantineRoot);
 
@@ -221,13 +221,13 @@ function assertNotDangerousRoot(root: string): void {
     throw new Error(`Refusing filesystem root as clone root: ${root}`);
 }
 
-function assertNotGitNexusInternalRoot(root: string): void {
-  const gitnexusDir = path.resolve(getGlobalDir());
+function assertNotCimigraphInternalRoot(root: string): void {
+  const cimigraphDir = path.resolve(getGlobalDir());
   const blocked = [
-    path.join(gitnexusDir, 'groups'),
-    path.join(gitnexusDir, 'indexes'),
-    path.join(gitnexusDir, 'quarantine'),
-    path.join(getAutoSyncWatchDir(gitnexusDir), 'quarantine'),
+    path.join(cimigraphDir, 'groups'),
+    path.join(cimigraphDir, 'indexes'),
+    path.join(cimigraphDir, 'quarantine'),
+    path.join(getAutoSyncWatchDir(cimigraphDir), 'quarantine'),
   ];
   for (const blockedRoot of blocked) {
     const rel = path.relative(blockedRoot, root);

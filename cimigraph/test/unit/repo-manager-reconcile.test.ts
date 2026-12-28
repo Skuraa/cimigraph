@@ -327,7 +327,7 @@ describe('runFullAnalysis metadata reconciliation (mocked pipeline)', () => {
     vi.doMock('../../src/storage/repo-manager.js', async (importActual) => ({
       ...(await importActual<typeof import('../../src/storage/repo-manager.js')>()),
       registerRepo: vi.fn(async () => 'reconcile-e2e-repo'),
-      ensureGitNexusIgnored: vi.fn(async () => undefined),
+      ensureCimigraphIgnored: vi.fn(async () => undefined),
     }));
 
     const tmpRepo = await createTempDir('cimigraph-reconcile-analyze-e2e-');

@@ -145,7 +145,7 @@ fs.writeFileSync(output, 'export {};\\n');
       .map((line) => line.trim())
       .filter((line) => line && !line.startsWith('#'));
     const copy = instructions.indexOf(`COPY ${LOADER_SOURCE} ./${LOADER_SOURCE}`);
-    const install = instructions.indexOf('RUN npm ci --prefix cimigraph');
+    const install = instructions.indexOf('RUN npm ci --prefix cimigraph --foreground-scripts');
     const runtimeStage = instructions.findIndex((line) => /^FROM .+ AS runtime$/.test(line));
 
     expect(copy).toBeGreaterThanOrEqual(0);

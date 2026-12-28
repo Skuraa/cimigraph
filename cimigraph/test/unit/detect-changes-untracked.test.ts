@@ -15,7 +15,7 @@ import { createTempDirPool } from '../helpers/temp-dir-pool.js';
 import { commitAll, initGitRepo } from '../helpers/temp-git-repo.js';
 import { findToolDefinition } from '../../src/mcp/tools.js';
 
-const tempDirs = createTempDirPool('gnx-detect-untracked-');
+const tempDirs = createTempDirPool('cimigraph-detect-untracked-');
 
 describe('detect_changes scope all — untracked source omission (#4177)', () => {
   let repoDir: string;

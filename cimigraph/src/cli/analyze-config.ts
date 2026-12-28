@@ -51,7 +51,7 @@ export const DEFAULT_BRANCH_FALLBACK = 'main';
  * returns `undefined`). The message is user-facing and names the file so the
  * CLI can print it verbatim before starting the progress bar.
  */
-export class GitNexusRcError extends Error {
+export class CimigraphRcError extends Error {
   constructor(message: string) {
     super(message);
     this.name = 'cimigraphRcError';
@@ -158,7 +158,7 @@ const assertNoHiddenChars = (value: string, source: string): void => {
   for (const ch of value) {
     const cp = ch.codePointAt(0);
     if (cp !== undefined && isHiddenOrControl(cp)) {
-      throw new GitNexusRcError(
+      throw new CimigraphRcError(
         `${source}: value contains control or hidden/bidirectional characters, which are not allowed.`,
       );
     }
@@ -175,7 +175,7 @@ export function validateBranchName(value: string, source: string): string {
     return validateBranchNameCore(value, source);
   } catch (err) {
     if (err instanceof InvalidBranchError) {
-      throw new GitNexusRcError(err.message);
+      throw new CimigraphRcError(err.message);
     }
     throw err;
   }
@@ -192,46 +192,46 @@ const normalizeValue = (
     try {
       return spec.normalize(value, source);
     } catch (error) {
-      throw new GitNexusRcError((error as Error).message);
+      throw new CimigraphRcError((error as Error).message);
     }
   }
   switch (spec.kind) {
     case 'instruction-file':
       if (value === 'AGENTS.md' || value === 'CLAUDE.md') return value;
-      throw new GitNexusRcError(`${source} must be AGENTS.md or CLAUDE.md.`);
+      throw new CimigraphRcError(`${source} must be AGENTS.md or CLAUDE.md.`);
     case 'boolean':
       if (typeof value !== 'boolean') {
-        throw new GitNexusRcError(`${source} must be a boolean (true/false).`);
+        throw new CimigraphRcError(`${source} must be a boolean (true/false).`);
       }
       return value;
     case 'boolean-negate':
       if (typeof value !== 'boolean') {
-        throw new GitNexusRcError(`${source} must be a boolean (true/false).`);
+        throw new CimigraphRcError(`${source} must be a boolean (true/false).`);
       }
       return !value;
     case 'branch':
       if (typeof value !== 'string') {
-        throw new GitNexusRcError(`${source} must be a string branch name.`);
+        throw new CimigraphRcError(`${source} must be a string branch name.`);
       }
       return validateBranchName(value, source);
     case 'path': {
       if (typeof value !== 'string') {
-        throw new GitNexusRcError(`${source} must be a file or directory path.`);
+        throw new CimigraphRcError(`${source} must be a file or directory path.`);
       }
       const trimmed = value.trim();
       if (!trimmed) {
-        throw new GitNexusRcError(`${source} must not be empty.`);
+        throw new CimigraphRcError(`${source} must not be empty.`);
       }
       assertNoHiddenChars(trimmed, source);
       return trimmed;
     }
     case 'string': {
       if (typeof value !== 'string') {
-        throw new GitNexusRcError(`${source} must be a string.`);
+        throw new CimigraphRcError(`${source} must be a string.`);
       }
       const trimmed = value.trim();
       if (!trimmed) {
-        throw new GitNexusRcError(`${source} must not be empty.`);
+        throw new CimigraphRcError(`${source} must not be empty.`);
       }
       assertNoHiddenChars(trimmed, source);
       // `name` flows into the generated AGENTS.md/CLAUDE.md as `**${name}**` and
@@ -242,7 +242,7 @@ const normalizeValue = (
       // embeddingDevice (the other `string`-kind option) only ever holds a
       // fixed device token, so this guard never rejects a valid value there.
       if (/[`*[\]<>]/.test(trimmed)) {
-        throw new GitNexusRcError(
+        throw new CimigraphRcError(
           `${source} must not contain Markdown-significant characters (\` * [ ] < >).`,
         );
       }
@@ -253,23 +253,23 @@ const normalizeValue = (
       // messages here stay key-agnostic (no fetch-wrapper coupling in the
       // shared normalizer; #1589/#1852 review F7).
       if (!Array.isArray(value)) {
-        throw new GitNexusRcError(`${source} must be an array of strings.`);
+        throw new CimigraphRcError(`${source} must be an array of strings.`);
       }
       const names: string[] = [];
       for (const item of value) {
         if (typeof item !== 'string') {
-          throw new GitNexusRcError(`${source} entries must all be strings.`);
+          throw new CimigraphRcError(`${source} entries must all be strings.`);
         }
         const trimmed = item.trim();
         if (!trimmed) {
-          throw new GitNexusRcError(`${source} entries must not be empty.`);
+          throw new CimigraphRcError(`${source} entries must not be empty.`);
         }
         assertNoHiddenChars(trimmed, source);
         // Values may be interpolated into a RegExp downstream. Restrict to
         // identifier / member-access shapes so a config value can never smuggle
         // regex metacharacters into a consumer.
         if (!/^[A-Za-z_$][A-Za-z0-9_$.]*$/.test(trimmed)) {
-          throw new GitNexusRcError(
+          throw new CimigraphRcError(
             `${source} entry "${trimmed}" must be an identifier or member name ` +
               `(letters, digits, _, $, . — e.g. "client.get").`,
           );
@@ -277,7 +277,7 @@ const normalizeValue = (
         names.push(trimmed);
       }
       if (names.length === 0) {
-        throw new GitNexusRcError(`${source} must list at least one string.`);
+        throw new CimigraphRcError(`${source} must list at least one string.`);
       }
       // De-duplicate and cap to a sane bound so a pathological config cannot
       // blow up the consumer scan's alternation.
@@ -290,18 +290,18 @@ const normalizeValue = (
       // error messages stay in one place.
       if (typeof value === 'number') {
         if (!Number.isFinite(value)) {
-          throw new GitNexusRcError(`${source} must be a finite number.`);
+          throw new CimigraphRcError(`${source} must be a finite number.`);
         }
         return String(value);
       }
       if (typeof value === 'string') {
         const trimmed = value.trim();
         if (!trimmed) {
-          throw new GitNexusRcError(`${source} must not be empty.`);
+          throw new CimigraphRcError(`${source} must not be empty.`);
         }
         return trimmed;
       }
-      throw new GitNexusRcError(`${source} must be a number or numeric string.`);
+      throw new CimigraphRcError(`${source} must be a number or numeric string.`);
     }
     case 'embeddings': {
       // Mirror `--embeddings [limit]`: boolean toggles, a non-negative integer
@@ -309,19 +309,19 @@ const normalizeValue = (
       if (typeof value === 'boolean') return value;
       if (typeof value === 'number') {
         if (!Number.isInteger(value) || value < 0) {
-          throw new GitNexusRcError(
+          throw new CimigraphRcError(
             `${source} must be true/false or a non-negative integer (node cap; 0 disables the cap).`,
           );
         }
         return String(value);
       }
-      throw new GitNexusRcError(
+      throw new CimigraphRcError(
         `${source} must be a boolean or a non-negative integer (node cap; 0 disables the cap).`,
       );
     }
     default:
       // Exhaustive — kept for forward-compat if a new kind is added.
-      throw new GitNexusRcError(`${source}: unsupported config value kind.`);
+      throw new CimigraphRcError(`${source}: unsupported config value kind.`);
   }
 };
 
@@ -344,12 +344,12 @@ const normalizeLevel = (
     // truthy) and would slip past `if (!spec)`, hitting the wrong error branch
     // instead of the documented "Unknown key" message (#1996 tri-review P3).
     if (!Object.hasOwn(KEY_SPECS, key)) {
-      throw new GitNexusRcError(`Unknown key "${key}" in ${source}. ${ALLOWED_KEYS_HINT}`);
+      throw new CimigraphRcError(`Unknown key "${key}" in ${source}. ${ALLOWED_KEYS_HINT}`);
     }
     const spec = KEY_SPECS[key];
     const prev = setBy.get(spec.target);
     if (prev && prev !== key) {
-      throw new GitNexusRcError(
+      throw new CimigraphRcError(
         `${source}: "${prev}" and "${key}" both configure the same option; set only one.`,
       );
     }
@@ -373,7 +373,9 @@ export function loadAnalyzeConfig(repoRoot: string): Partial<AnalyzeOptions> | u
     raw = fs.readFileSync(filePath, 'utf-8');
   } catch (err) {
     if ((err as NodeJS.ErrnoException)?.code === 'ENOENT') return withEnvConfig(undefined);
-    throw new GitNexusRcError(`Could not read ${CIMIGRAPH_RC_FILENAME}: ${(err as Error).message}`);
+    throw new CimigraphRcError(
+      `Could not read ${CIMIGRAPH_RC_FILENAME}: ${(err as Error).message}`,
+    );
   }
 
   return withEnvConfig(parseAnalyzeConfig(raw));
@@ -387,7 +389,9 @@ export async function loadAnalyzeConfigStrict(
   try {
     raw = await readRepoControlFile(repoRoot, CIMIGRAPH_RC_FILENAME);
   } catch (err) {
-    throw new GitNexusRcError(`Could not read ${CIMIGRAPH_RC_FILENAME}: ${(err as Error).message}`);
+    throw new CimigraphRcError(
+      `Could not read ${CIMIGRAPH_RC_FILENAME}: ${(err as Error).message}`,
+    );
   }
   return withEnvConfig(raw === null ? undefined : parseAnalyzeConfig(raw));
 }
@@ -439,13 +443,13 @@ function withEnvConfig(
   if (!envPath) return repoConfig;
   const label = `${CIMIGRAPH_RC_ENV} file "${envPath}"`;
   if (!path.isAbsolute(envPath)) {
-    throw new GitNexusRcError(`${CIMIGRAPH_RC_ENV} must be an absolute path (got "${envPath}").`);
+    throw new CimigraphRcError(`${CIMIGRAPH_RC_ENV} must be an absolute path (got "${envPath}").`);
   }
   let raw: string;
   try {
     raw = readBoundedConfigFile(envPath);
   } catch (err) {
-    throw new GitNexusRcError(`Could not read ${label}: ${(err as Error).message}`);
+    throw new CimigraphRcError(`Could not read ${label}: ${(err as Error).message}`);
   }
   const envConfig = parseAnalyzeConfig(raw, label);
   logger.debug(
@@ -471,14 +475,14 @@ function parseAnalyzeConfig(
   try {
     parsed = JSON.parse(raw);
   } catch (err) {
-    throw new GitNexusRcError(
+    throw new CimigraphRcError(
       `${source} is not valid JSON: ${(err as Error).message}. ` +
         `Expected a JSON object such as {"defaultBranch": "develop", "skipContextFiles": true}.`,
     );
   }
 
   if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
-    throw new GitNexusRcError(`${source} must contain a JSON object.`);
+    throw new CimigraphRcError(`${source} must contain a JSON object.`);
   }
 
   const obj = parsed as Record<string, unknown>;
@@ -488,7 +492,7 @@ function parseAnalyzeConfig(
   if (Object.prototype.hasOwnProperty.call(obj, NESTED_KEY)) {
     const nestedRaw = obj[NESTED_KEY];
     if (nestedRaw === null || typeof nestedRaw !== 'object' || Array.isArray(nestedRaw)) {
-      throw new GitNexusRcError(`${source} "${NESTED_KEY}" must be a JSON object.`);
+      throw new CimigraphRcError(`${source} "${NESTED_KEY}" must be a JSON object.`);
     }
     nested = normalizeLevel(nestedRaw as Record<string, unknown>, {
       allowNestedKey: false,

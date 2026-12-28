@@ -22,7 +22,7 @@ import { computeFileHashes } from '../../src/storage/file-hash.js';
 import { listWorkingTreeDirtyPaths } from '../../src/storage/git.js';
 import {
   CIMIGRAPH_MANAGED_PATH_EXCLUDES,
-  isGitNexusManagedPath,
+  isCimigraphManagedPath,
 } from '../../src/storage/cimigraph-managed-paths.js';
 
 const gitExecutable = (() => {
@@ -451,18 +451,18 @@ describe('detectIndexContentDrift', () => {
 
 describe('iscimigraphManagedPath', () => {
   it('matches managed files and whole managed trees', () => {
-    expect(isGitNexusManagedPath('AGENTS.md')).toBe(true);
-    expect(isGitNexusManagedPath('CLAUDE.md')).toBe(true);
-    expect(isGitNexusManagedPath('.agents/skills/cimigraph-area-auth/SKILL.md')).toBe(true);
-    expect(isGitNexusManagedPath('.cimigraph/meta.json')).toBe(true);
+    expect(isCimigraphManagedPath('AGENTS.md')).toBe(true);
+    expect(isCimigraphManagedPath('CLAUDE.md')).toBe(true);
+    expect(isCimigraphManagedPath('.agents/skills/cimigraph-area-auth/SKILL.md')).toBe(true);
+    expect(isCimigraphManagedPath('.cimigraph/meta.json')).toBe(true);
   });
 
   it('does not match prefix collisions or nested lookalikes', () => {
     // Same boundaries the `:(exclude)` pathspecs enforce for isWorkingTreeDirty.
-    expect(isGitNexusManagedPath('.agentsrc')).toBe(false);
-    expect(isGitNexusManagedPath('.claudefoo')).toBe(false);
-    expect(isGitNexusManagedPath('subdir/.agents/x')).toBe(false);
-    expect(isGitNexusManagedPath('docs/AGENTS.md')).toBe(false);
+    expect(isCimigraphManagedPath('.agentsrc')).toBe(false);
+    expect(isCimigraphManagedPath('.claudefoo')).toBe(false);
+    expect(isCimigraphManagedPath('subdir/.agents/x')).toBe(false);
+    expect(isCimigraphManagedPath('docs/AGENTS.md')).toBe(false);
   });
 
   it('emits root-anchored recursive pathspecs for every managed path', () => {

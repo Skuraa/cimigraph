@@ -82,7 +82,7 @@ const fixtureRoots: string[] = [];
  * separate-clone-per-pinned-branch layout #3199 made routine.
  */
 function makeClones(): { mainClone: string; branchClone: string } {
-  const root = mkdtempSync(path.join(os.tmpdir(), 'gnx-3291-'));
+  const root = mkdtempSync(path.join(os.tmpdir(), 'cimigraph-3291-'));
   fixtureRoots.push(root);
 
   const source = path.join(root, 'source');

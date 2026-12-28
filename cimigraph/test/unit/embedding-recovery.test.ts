@@ -38,7 +38,7 @@ let dir: string;
 beforeEach(() => {
   // realpath: on macOS os.tmpdir() is a /var symlink to /private/var, and the
   // recovery reader returns canonical paths (see vendored-extension-path.test.ts).
-  dir = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'gnx-embedding-recovery-')));
+  dir = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'cimigraph-embedding-recovery-')));
   writeFileSync(path.join(dir, stagingFile), 'stage');
 });
 afterEach(() => rmSync(dir, { recursive: true, force: true }));

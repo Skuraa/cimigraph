@@ -15,7 +15,7 @@ import { isIndexLockGuardTimeout } from '../storage/index-lock.js';
 import { getGitRoot, hasGitDir } from '../storage/git.js';
 import type { AnalyzerRunnerIdentity } from '../storage/repo-manager.js';
 import { ANALYZE_STORAGE_REQUIREMENTS, requireStoragePath } from '../storage/storage-resolver.js';
-import { GITNEXUS_DIR } from '../storage/repo-meta.js';
+import { CIMIGRAPH_DIR } from '../storage/repo-meta.js';
 import {
   CIMIGRAPH_RC_ENV,
   loadAnalyzeConfigStrict,
@@ -88,7 +88,7 @@ function isConfigControlPath(filePath: string): boolean {
 
 function isAnalyzerOwnedWatchPath(filePath: string): boolean {
   const normalized = posixWatchPath(filePath).replace(/\/+$/, '');
-  return normalized === GITNEXUS_DIR || normalized.startsWith(`${GITNEXUS_DIR}/`);
+  return normalized === CIMIGRAPH_DIR || normalized.startsWith(`${CIMIGRAPH_DIR}/`);
 }
 
 function repoRelativeWatchPath(repoPath: string, candidate: string): string | null {

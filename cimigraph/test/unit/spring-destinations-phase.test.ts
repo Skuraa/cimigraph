@@ -712,7 +712,7 @@ operations:
   });
 
   async function specDir(body: string = KAFKA_DOCUMENT): Promise<string> {
-    const dir = await mkdtemp(path.join(tmpdir(), 'gnx-phase-spec-'));
+    const dir = await mkdtemp(path.join(tmpdir(), 'cimigraph-phase-spec-'));
     createdDirs.push(dir);
     await writeFile(path.join(dir, 'asyncapi.yaml'), body, 'utf-8');
     return dir;
@@ -910,7 +910,7 @@ operations:
     // to tell a mistyped directory from a repository with no documents. That is
     // only true if the warn actually fires, and nothing asserted that it did —
     // the block could be deleted with the suite green.
-    const empty = await mkdtemp(path.join(tmpdir(), 'gnx-phase-empty-'));
+    const empty = await mkdtemp(path.join(tmpdir(), 'cimigraph-phase-empty-'));
     createdDirs.push(empty);
     const populated = await specDir();
 
@@ -947,7 +947,7 @@ operations:
   });
 
   it('reports a configured path that yielded nothing, rather than staying silent', async () => {
-    const empty = await mkdtemp(path.join(tmpdir(), 'gnx-phase-spec-empty-'));
+    const empty = await mkdtemp(path.join(tmpdir(), 'cimigraph-phase-spec-empty-'));
     const output = await runWithSpec([], empty);
     expect(output.specDocuments).toEqual({
       symlinksSkipped: 0,

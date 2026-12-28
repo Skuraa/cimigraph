@@ -13,7 +13,7 @@ import { diffArgsFor } from '../helpers/detect-changes-diff-args.js';
 import { createTempDirPool } from '../helpers/temp-dir-pool.js';
 import { commitAll, initGitRepo } from '../helpers/temp-git-repo.js';
 
-const tempDirs = createTempDirPool('gnx-indexed-image-');
+const tempDirs = createTempDirPool('cimigraph-indexed-image-');
 const sha256 = (bytes: string | Buffer) => createHash('sha256').update(bytes).digest('hex');
 
 const BEFORE = 'a\nb\nc\n';

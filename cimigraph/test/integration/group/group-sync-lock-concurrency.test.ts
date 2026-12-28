@@ -145,7 +145,7 @@ const spawnHolder = (opts: {
 };
 
 beforeEach(() => {
-  home = mkdtempSync(path.join(os.tmpdir(), 'gnx-group-lock-'));
+  home = mkdtempSync(path.join(os.tmpdir(), 'cimigraph-group-lock-'));
 });
 
 afterEach(async () => {

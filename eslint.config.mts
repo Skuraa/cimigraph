@@ -8,7 +8,7 @@ import requireSafeParse from './eslint-rules/require-safe-parse.ts';
 import noInlineConfidence from './eslint-rules/no-inline-confidence.ts';
 
 // Local plugin hosting custom rules that enforce cimigraph-specific invariants.
-const gitnexusLocalPlugin = {
+const cimigraphLocalPlugin = {
   rules: {
     'require-safe-parse': requireSafeParse,
     'no-inline-confidence': noInlineConfidence,
@@ -22,7 +22,7 @@ type FlatConfig = Omit<Linter.Config, 'plugins'> & {
     '@typescript-eslint'?: typeof tsPlugin;
     'unused-imports'?: typeof unusedImports;
     'react-hooks'?: typeof reactHooks;
-    cimigraph?: typeof gitnexusLocalPlugin;
+    cimigraph?: typeof cimigraphLocalPlugin;
   };
 };
 
@@ -169,7 +169,7 @@ export default [
   {
     files: ['cimigraph/src/core/**/*.ts'],
     plugins: {
-      cimigraph: gitnexusLocalPlugin,
+      cimigraph: cimigraphLocalPlugin,
     },
     rules: {
       'cimigraph/require-safe-parse': 'error',
@@ -191,7 +191,7 @@ export default [
       'cimigraph/src/core/ingestion/pipeline-phases/di.ts',
     ],
     plugins: {
-      cimigraph: gitnexusLocalPlugin,
+      cimigraph: cimigraphLocalPlugin,
     },
     rules: {
       'cimigraph/no-inline-confidence': 'error',

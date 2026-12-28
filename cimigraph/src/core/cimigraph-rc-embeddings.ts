@@ -8,21 +8,21 @@ import { readRepoControlFile } from '../config/repo-control-file.js';
 
 export const CIMIGRAPH_RC_FILENAME = '.cimigraphrc';
 
-export class AutoSyncGitnexusRcError extends Error {
+export class AutoSyncCimigraphRcError extends Error {
   constructor(message: string) {
     super(message);
     this.name = 'AutoSynccimigraphRcError';
   }
 }
 
-export async function embeddingsFromGitnexusRc(
+export async function embeddingsFromCimigraphRc(
   repoRoot: string,
 ): Promise<Pick<AnalyzeOptions, 'embeddings' | 'embeddingsNodeLimit'>> {
   let raw: string | null;
   try {
     raw = await readRepoControlFile(repoRoot, CIMIGRAPH_RC_FILENAME);
   } catch (err) {
-    throw new AutoSyncGitnexusRcError(
+    throw new AutoSyncCimigraphRcError(
       `Could not read ${CIMIGRAPH_RC_FILENAME}: ${(err as Error).message}`,
     );
   }
@@ -32,10 +32,10 @@ export async function embeddingsFromGitnexusRc(
   try {
     parsed = JSON.parse(raw);
   } catch {
-    throw new AutoSyncGitnexusRcError(`${CIMIGRAPH_RC_FILENAME} is not valid JSON`);
+    throw new AutoSyncCimigraphRcError(`${CIMIGRAPH_RC_FILENAME} is not valid JSON`);
   }
   if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
-    throw new AutoSyncGitnexusRcError(`${CIMIGRAPH_RC_FILENAME} must contain a JSON object.`);
+    throw new AutoSyncCimigraphRcError(`${CIMIGRAPH_RC_FILENAME} must contain a JSON object.`);
   }
   const obj = parsed as Record<string, unknown>;
   let embeddingsVal: unknown = obj.embeddings;
@@ -51,13 +51,13 @@ export async function embeddingsFromGitnexusRc(
   }
   if (typeof embeddingsVal === 'number') {
     if (!Number.isInteger(embeddingsVal) || embeddingsVal < 0) {
-      throw new AutoSyncGitnexusRcError(
+      throw new AutoSyncCimigraphRcError(
         `${CIMIGRAPH_RC_FILENAME} embeddings must be true/false or a non-negative integer`,
       );
     }
     return { embeddings: true, embeddingsNodeLimit: embeddingsVal };
   }
-  throw new AutoSyncGitnexusRcError(
+  throw new AutoSyncCimigraphRcError(
     `${CIMIGRAPH_RC_FILENAME} embeddings must be a boolean or a non-negative integer`,
   );
 }

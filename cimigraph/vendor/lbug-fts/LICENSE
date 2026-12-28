@@ -1,7 +1,6 @@
 The files under `prebuilds/` are the LadybugDB FTS extension, redistributed
 unchanged from https://extension.ladybugdb.com/. LadybugDB is MIT-licensed.
-There is no upstream-published digest for these artifacts; GitNexus records
-SHA-256 locally in `prebuilds/SHA256SUMS`.
+Local SHA-256 digests are recorded in `prebuilds/SHA256SUMS`.
 
 MIT License
 

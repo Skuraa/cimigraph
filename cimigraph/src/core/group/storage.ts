@@ -7,12 +7,12 @@ import { getGlobalDir } from '../../storage/global-dir.js';
 
 export const CONTRACTS_FILE = 'contracts.json';
 
-export function getDefaultGitnexusDir(): string {
+export function getDefaultCimigraphDir(): string {
   return getGlobalDir();
 }
 
 export function getGroupsBaseDir(cimigraphDir?: string): string {
-  return path.join(cimigraphDir || getDefaultGitnexusDir(), 'groups');
+  return path.join(cimigraphDir || getDefaultCimigraphDir(), 'groups');
 }
 
 const GROUP_NAME_RE = /^[a-zA-Z0-9][a-zA-Z0-9_-]*$/;

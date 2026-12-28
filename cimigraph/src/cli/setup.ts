@@ -265,7 +265,7 @@ function* wslPathExecutables(command: string): Generator<string> {
  * Resolve the absolute path to the `cimigraph` binary if it's installed
  * globally (or via npm -g / yarn global). Returns null when not found.
  */
-function resolveGitnexusBin(): string | null {
+function resolveCimigraphBin(): string | null {
   if (runningUnderWsl()) {
     let foundWindows = false;
     for (const candidate of wslPathExecutables('cimigraph')) {
@@ -314,7 +314,7 @@ function resolveGitnexusBin(): string | null {
  * users who ran `npx cimigraph analyze` but haven't done `npm i -g`.
  */
 function getMcpEntry() {
-  const bin = resolveGitnexusBin();
+  const bin = resolveCimigraphBin();
 
   if (bin) {
     return { command: bin, args: ['mcp'] };
@@ -338,7 +338,7 @@ function getMcpEntry() {
  * where command is a flat array (command + args combined).
  */
 function getOpenCodeMcpEntry() {
-  const bin = resolveGitnexusBin();
+  const bin = resolveCimigraphBin();
 
   if (bin) {
     return { type: 'local', command: [bin, 'mcp'] };
@@ -524,7 +524,7 @@ async function installClaudeCodeSkills(result: SetupResult): Promise<void> {
 /**
  * Check whether an event array already contains a cimigraph-hook entry.
  */
-function hasGitnexusHook(
+function hasCimigraphHook(
   hooksObj: any,
   eventName: string,
   commandFragment = 'cimigraph-hook',
@@ -789,7 +789,7 @@ async function installClaudeSchemaHooks(
     // and Codex reads AGENTS.md natively. Session context is delivered via
     // CLAUDE.md / AGENTS.md / skills instead.
 
-    if (!hasGitnexusHook(parsed?.hooks, 'PreToolUse', hookCfg.needle)) {
+    if (!hasCimigraphHook(parsed?.hooks, 'PreToolUse', hookCfg.needle)) {
       hookEntries.push({
         eventName: 'PreToolUse',
         value: {
@@ -805,7 +805,7 @@ async function installClaudeSchemaHooks(
         },
       });
     }
-    if (!hasGitnexusHook(parsed?.hooks, 'PostToolUse', hookCfg.needle)) {
+    if (!hasCimigraphHook(parsed?.hooks, 'PostToolUse', hookCfg.needle)) {
       hookEntries.push({
         eventName: 'PostToolUse',
         value: {
@@ -994,7 +994,7 @@ async function installAntigravityHooks(result: SetupResult): Promise<void> {
 
     const hookEntries: Array<{ eventName: string; value: unknown }> = [];
 
-    if (!hasGitnexusHook(parsed?.hooks, 'AfterTool', antigravityHook.needle)) {
+    if (!hasCimigraphHook(parsed?.hooks, 'AfterTool', antigravityHook.needle)) {
       // Matcher follows the Gemini CLI built-in tool naming (snake_case).
       // search_file_content / glob cover content + filename search; run_shell_command
       // catches rg/grep invocations and the git commit family for stale-index hints.

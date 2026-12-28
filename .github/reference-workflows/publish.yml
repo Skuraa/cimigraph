@@ -844,7 +844,7 @@ jobs:
       # Prerequisite: register the package as a trusted publisher at
       # https://www.npmjs.com/package/cimigraph/access (Publishing access →
       # Trusted Publishers → GitHub Actions):
-      #   Owner:       abhigyanpatwari
+      #   Owner:       Skuraa
       #   Repository:  cimigraph
       #   Workflow:    publish.yml
       #   Environment: (none)

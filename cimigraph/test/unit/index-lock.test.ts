@@ -48,7 +48,7 @@ const seedLock = (overrides: Partial<LockRecord>): void => {
 };
 
 beforeEach(() => {
-  dir = mkdtempSync(path.join(os.tmpdir(), 'gnx-lock-'));
+  dir = mkdtempSync(path.join(os.tmpdir(), 'cimigraph-lock-'));
   // These suites exercise the file (O_EXCL pidfile) backend directly. On Linux
   // the default is the socket backend, so pin the file backend explicitly.
   process.env.CIMIGRAPH_INDEX_LOCK_BACKEND = 'file';
@@ -440,7 +440,7 @@ describe.skipIf(process.platform !== 'linux' && process.platform !== 'win32')(
       // Pre-fix the endpoint name hashed the LEXICAL path, so `alias` (a symlink
       // to `dir`) produced a different name and BOTH acquired — a double-writer.
       // Post-fix both canonicalize to `dir`'s real path → one name → excluded.
-      const alias = mkdtempSync(path.join(os.tmpdir(), 'gnx-lock-aliasparent-'));
+      const alias = mkdtempSync(path.join(os.tmpdir(), 'cimigraph-lock-aliasparent-'));
       const aliasLink = path.join(alias, 'link');
       symlinkSync(dir, aliasLink);
       try {
@@ -455,7 +455,7 @@ describe.skipIf(process.platform !== 'linux' && process.platform !== 'win32')(
     });
 
     it('gives independent locks to different index dirs', async () => {
-      const other = mkdtempSync(path.join(os.tmpdir(), 'gnx-lock-other-'));
+      const other = mkdtempSync(path.join(os.tmpdir(), 'cimigraph-lock-other-'));
       try {
         const a = await acquireIndexLock(dir, { timeoutMs: 2000 });
         const b = await acquireIndexLock(other, { timeoutMs: 2000 }); // distinct name → no contention

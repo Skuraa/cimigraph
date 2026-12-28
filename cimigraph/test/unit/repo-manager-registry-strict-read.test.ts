@@ -257,7 +257,7 @@ describe('readRegistryStrict', () => {
    */
   const corruptRegistryOnACredential = (): string =>
     `[{"name":"backend-repo","path":"/repos/backend","storagePath":"/repos/backend/.cimigraph",` +
-    `"remoteUrl":"https://gnx-bot:${REGISTRY_SECRET}@github.com/acme/backend.git"},` +
+    `"remoteUrl":"https://cimigraph-bot:${REGISTRY_SECRET}@github.com/acme/backend.git"},` +
     `${REGISTRY_SECRET}@github.com/acme/backend.git"}]`;
 
   it('names a corrupt registry without quoting its bytes, on the throw or the log', async () => {

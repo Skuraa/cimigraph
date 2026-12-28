@@ -821,7 +821,10 @@ describe('isWorkingTreeDirty', () => {
       fs.mkdirSync(path.join(repo, '.agents', 'skills', 'cimigraph-area-auth'), {
         recursive: true,
       });
-      fs.writeFileSync(path.join(repo, '.agents', 'skills', 'cimigraph-area-auth', 'SKILL.md'), 'x');
+      fs.writeFileSync(
+        path.join(repo, '.agents', 'skills', 'cimigraph-area-auth', 'SKILL.md'),
+        'x',
+      );
       fs.writeFileSync(path.join(repo, 'AGENTS.md'), 'x');
       fs.writeFileSync(path.join(repo, 'CLAUDE.md'), 'x');
 
@@ -864,7 +867,10 @@ describe('isWorkingTreeDirty', () => {
       fs.mkdirSync(path.join(repo, '.agents', 'skills', 'cimigraph-area-auth'), {
         recursive: true,
       });
-      fs.writeFileSync(path.join(repo, '.agents', 'skills', 'cimigraph-area-auth', 'SKILL.md'), 'x');
+      fs.writeFileSync(
+        path.join(repo, '.agents', 'skills', 'cimigraph-area-auth', 'SKILL.md'),
+        'x',
+      );
 
       expect(isWorkingTreeDirty(repo)).toBe(false);
     } finally {
@@ -992,7 +998,7 @@ describe('listUntrackedPaths', () => {
 
   it('returns null outside a git repository', async () => {
     const { listUntrackedPaths } = await import('../../src/storage/git.js');
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gnx-no-git-'));
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cimigraph-no-git-'));
     try {
       expect(listUntrackedPaths(dir)).toBeNull();
     } finally {

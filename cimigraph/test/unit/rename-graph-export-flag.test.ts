@@ -59,7 +59,7 @@ describe('rename graph rows: the isExported flag', () => {
 
   beforeEach(async () => {
     vi.clearAllMocks();
-    root = await fs.mkdtemp(path.join(os.tmpdir(), 'gnx-rename-flag-'));
+    root = await fs.mkdtemp(path.join(os.tmpdir(), 'cimigraph-rename-flag-'));
     const storage = path.join(root, 'index');
     await fs.mkdir(path.join(storage, 'lbug'), { recursive: true });
     await fs.writeFile(

@@ -9,7 +9,7 @@ import {
   normalizeGoTypeName,
 } from '../../../../dist/core/ingestion/languages/go/interpret.js';
 import { runGoOracle } from '../go-report.mjs';
-import { compareGoSnapshot, extractGitNexusGoSnapshot } from '../check.mjs';
+import { compareGoSnapshot, extractCimigraphGoSnapshot } from '../check.mjs';
 
 const root = fileURLToPath(
   new URL('../../../../test/fixtures/compiler-conformance/go-range-bindings/', import.meta.url),
@@ -75,7 +75,7 @@ test('range declarations have the Go type of each iteration value in the loop bl
     },
   });
   assert.deepEqual(types, expected);
-  compareGoSnapshot(oracle, extractGitNexusGoSnapshot(result, observation));
+  compareGoSnapshot(oracle, extractCimigraphGoSnapshot(result, observation));
 });
 
 test('indexing peels one bracketed type and preserves its element spelling', () => {

@@ -51,7 +51,7 @@ const source = (file) => import(pathToFileURL(join(ROOT, file)).href);
       );
     }
     assert.equal(hash.digest('hex'), size.fingerprint);
-    const directory = await mkdtemp(join(tmpdir(), 'gnx-reconciliation-bench-'));
+    const directory = await mkdtemp(join(tmpdir(), 'cimigraph-reconciliation-bench-'));
     try {
       await adapter.initLbug(join(directory, 'lbug'), { skipFts: true });
       await adapter.loadGraphToLbug(

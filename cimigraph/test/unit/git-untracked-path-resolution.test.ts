@@ -23,7 +23,7 @@ vi.mock('node:fs', async (importOriginal) => {
   };
 });
 
-const tempDirs = createTempDirPool('gnx-git-resolve-');
+const tempDirs = createTempDirPool('cimigraph-git-resolve-');
 const originalPath = process.env.PATH;
 
 const realGit = (): string => {

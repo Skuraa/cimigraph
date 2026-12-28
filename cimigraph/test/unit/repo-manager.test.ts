@@ -22,7 +22,7 @@ import {
   reconcileMetadataFiles,
   AnalysisNotFinalizedError,
   INDEX_METADATA_FILE,
-  ensureGitNexusIgnored,
+  ensureCimigraphIgnored,
   readRegistry,
   readRegistryStrict,
   getGlobalRegistryPath,
@@ -595,7 +595,7 @@ describe('ensurecimigraphIgnored (#1233)', () => {
   });
 
   it('creates .cimigraph/.gitignore containing a catch-all ignore rule', async () => {
-    await ensureGitNexusIgnored(tmpRepo.dbPath);
+    await ensureCimigraphIgnored(tmpRepo.dbPath);
 
     await expect(
       fs.readFile(path.join(tmpRepo.dbPath, '.cimigraph', '.gitignore'), 'utf-8'),
@@ -605,17 +605,19 @@ describe('ensurecimigraphIgnored (#1233)', () => {
   it('writes the ignore file to an explicitly selected external storage slot', async () => {
     const storagePath = path.join(tmpRepo.dbPath, 'central-indexes', 'repo-slot');
 
-    await ensureGitNexusIgnored(tmpRepo.dbPath, storagePath);
+    await ensureCimigraphIgnored(tmpRepo.dbPath, storagePath);
 
     await expect(fs.readFile(path.join(storagePath, '.gitignore'), 'utf-8')).resolves.toBe('*\n');
-    await expect(fs.access(path.join(tmpRepo.dbPath, '.cimigraph', '.gitignore'))).rejects.toThrow();
+    await expect(
+      fs.access(path.join(tmpRepo.dbPath, '.cimigraph', '.gitignore')),
+    ).rejects.toThrow();
   });
 
   it('does not create or modify the repository root .gitignore', async () => {
     const rootGitignorePath = path.join(tmpRepo.dbPath, '.gitignore');
     await fs.writeFile(rootGitignorePath, 'node_modules/\n');
 
-    await ensureGitNexusIgnored(tmpRepo.dbPath);
+    await ensureCimigraphIgnored(tmpRepo.dbPath);
 
     await expect(fs.readFile(rootGitignorePath, 'utf-8')).resolves.toBe('node_modules/\n');
   });
@@ -624,7 +626,7 @@ describe('ensurecimigraphIgnored (#1233)', () => {
     const excludePath = path.join(tmpRepo.dbPath, '.git', 'info', 'exclude');
     await fs.mkdir(path.dirname(excludePath), { recursive: true });
 
-    await ensureGitNexusIgnored(tmpRepo.dbPath);
+    await ensureCimigraphIgnored(tmpRepo.dbPath);
 
     await expect(fs.readFile(excludePath, 'utf-8')).resolves.toBe('.cimigraph/\n');
   });
@@ -634,8 +636,8 @@ describe('ensurecimigraphIgnored (#1233)', () => {
     await fs.mkdir(path.dirname(excludePath), { recursive: true });
     await fs.writeFile(excludePath, '# local excludes\nnode_modules/\n');
 
-    await ensureGitNexusIgnored(tmpRepo.dbPath);
-    await ensureGitNexusIgnored(tmpRepo.dbPath);
+    await ensureCimigraphIgnored(tmpRepo.dbPath);
+    await ensureCimigraphIgnored(tmpRepo.dbPath);
 
     await expect(fs.readFile(excludePath, 'utf-8')).resolves.toBe(
       '# local excludes\nnode_modules/\n.cimigraph/\n',
@@ -645,7 +647,7 @@ describe('ensurecimigraphIgnored (#1233)', () => {
   it('does not create .git/info/exclude when .git is not a directory', async () => {
     await fs.writeFile(path.join(tmpRepo.dbPath, '.git'), 'gitdir: ../real-git-dir\n');
 
-    await ensureGitNexusIgnored(tmpRepo.dbPath);
+    await ensureCimigraphIgnored(tmpRepo.dbPath);
 
     await expect(fs.access(path.join(tmpRepo.dbPath, '.git', 'info', 'exclude'))).rejects.toThrow();
   });
@@ -657,7 +659,7 @@ describe('ensurecimigraphIgnored (#1233)', () => {
       stdio: 'pipe',
     });
 
-    await ensureGitNexusIgnored(tmpRepo.dbPath);
+    await ensureCimigraphIgnored(tmpRepo.dbPath);
     await fs.writeFile(path.join(tmpRepo.dbPath, '.cimigraph', 'meta.json'), '{}\n');
 
     const status = execSync('git status --short', {
@@ -680,13 +682,13 @@ describe('ensurecimigraphIgnored (#1233)', () => {
   //       throwing — so the caller's `registerRepo` work stays committed.
 
   it('does not re-write .cimigraph/.gitignore when it already has the desired content', async () => {
-    await ensureGitNexusIgnored(tmpRepo.dbPath);
+    await ensureCimigraphIgnored(tmpRepo.dbPath);
     const gitignorePath = path.join(tmpRepo.dbPath, '.cimigraph', '.gitignore');
     const before = await fs.stat(gitignorePath);
 
     await new Promise((resolve) => setTimeout(resolve, 25));
 
-    await ensureGitNexusIgnored(tmpRepo.dbPath);
+    await ensureCimigraphIgnored(tmpRepo.dbPath);
 
     const after = await fs.stat(gitignorePath);
     expect(after.mtimeMs).toBe(before.mtimeMs);
@@ -695,12 +697,12 @@ describe('ensurecimigraphIgnored (#1233)', () => {
   it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)(
     'does not throw when .cimigraph/.gitignore is already correct and the storage dir is read-only',
     async () => {
-      await ensureGitNexusIgnored(tmpRepo.dbPath);
+      await ensureCimigraphIgnored(tmpRepo.dbPath);
       const storagePath = path.join(tmpRepo.dbPath, '.cimigraph');
 
       await fs.chmod(storagePath, 0o555);
       try {
-        await expect(ensureGitNexusIgnored(tmpRepo.dbPath)).resolves.not.toThrow();
+        await expect(ensureCimigraphIgnored(tmpRepo.dbPath)).resolves.not.toThrow();
       } finally {
         await fs.chmod(storagePath, 0o755);
       }
@@ -716,7 +718,7 @@ describe('ensurecimigraphIgnored (#1233)', () => {
 
       const cap = _captureLogger();
       try {
-        await expect(ensureGitNexusIgnored(tmpRepo.dbPath)).resolves.not.toThrow();
+        await expect(ensureCimigraphIgnored(tmpRepo.dbPath)).resolves.not.toThrow();
         expect(
           cap
             .records()
@@ -2043,8 +2045,8 @@ describe('resolveRegistryEntry (#664)', () => {
   // one unique-name entry. Path prefixes differ across platforms so the
   // tests stay meaningful regardless of `process.platform`.
   const prefix = process.platform === 'win32' ? 'D:\\' : '/tmp/';
-  const pathA = `${prefix}projects${path.sep}gnx-a${path.sep}app`;
-  const pathB = `${prefix}projects${path.sep}gnx-b${path.sep}app`;
+  const pathA = `${prefix}projects${path.sep}cimigraph-a${path.sep}app`;
+  const pathB = `${prefix}projects${path.sep}cimigraph-b${path.sep}app`;
   const pathW = `${prefix}work${path.sep}website`;
 
   const entries: RegistryEntry[] = [
@@ -2274,7 +2276,7 @@ describe('canonicalizePath (#1003)', () => {
   it('falls back to path.resolve when the target does not exist', () => {
     // Construct a definitely-nonexistent path under tmpdir. Using
     // random-ish segments so we don't collide with anything real.
-    const ghost = path.join(os.tmpdir(), 'gnx-never-exists-____', 'still-not-there');
+    const ghost = path.join(os.tmpdir(), 'cimigraph-never-exists-____', 'still-not-there');
     const got = canonicalizePath(ghost);
     // Must not throw, must not resolve to something weird — should be
     // identical to `path.resolve(ghost)` since realpathSync.native will
@@ -2313,7 +2315,7 @@ describe('cloneDirBelongsToEntry', () => {
   it('compares nonexistent paths without throwing (realpath falls back to path.resolve)', () => {
     // Neither side exists on disk — canonicalizePath must fall back to
     // path.resolve on both, so equal strings still compare equal.
-    const ghost = path.join(os.tmpdir(), 'gnx-never-exists-____', 'clone-dir');
+    const ghost = path.join(os.tmpdir(), 'cimigraph-never-exists-____', 'clone-dir');
     expect(cloneDirBelongsToEntry(ghost, ghost)).toBe(true);
   });
 });

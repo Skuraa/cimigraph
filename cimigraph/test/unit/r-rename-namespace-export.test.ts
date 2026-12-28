@@ -39,7 +39,7 @@ const NAMESPACE = [
 let root: string;
 
 beforeAll(async () => {
-  root = await fs.mkdtemp(path.join(os.tmpdir(), 'gnx-r-rename-ns-'));
+  root = await fs.mkdtemp(path.join(os.tmpdir(), 'cimigraph-r-rename-ns-'));
   await fs.mkdir(path.join(root, 'pk', 'R'), { recursive: true });
   await fs.writeFile(path.join(root, 'pk', 'DESCRIPTION'), 'Package: pk\nVersion: 0.1.0\n');
   await fs.writeFile(path.join(root, 'pk', 'NAMESPACE'), NAMESPACE);
@@ -173,7 +173,7 @@ describe('R rename: the NAMESPACE on disk decides, not the persisted flag', () =
   const roots: string[] = [];
   /** A package `pk` whose NAMESPACE says `namespace` (`null`: no NAMESPACE file at all). */
   async function packageWith(namespace: string | null): Promise<string> {
-    const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'gnx-r-rename-ns-stale-'));
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'cimigraph-r-rename-ns-stale-'));
     roots.push(dir);
     await fs.mkdir(path.join(dir, 'pk', 'R'), { recursive: true });
     await fs.writeFile(path.join(dir, 'pk', 'DESCRIPTION'), 'Package: pk\nVersion: 0.1.0\n');

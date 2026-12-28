@@ -484,17 +484,17 @@ export const loadIgnoreRules = async (
 };
 
 /** Return the cimigraph-specific override, or defer to the Git rules. */
-const matchWatchNexusRule = (
-  nexusIgnore: Ignore | null,
+const matchWatchCimigraphRule = (
+  cimigraphIgnore: Ignore | null,
   rootRules: Ignore | null,
   relativePath: string,
   matchPath: string,
 ): boolean | undefined => {
-  if (!nexusIgnore) return undefined;
-  if (hasExplicitUnignore(nexusIgnore, relativePath) && !rootRules?.ignores(matchPath)) {
+  if (!cimigraphIgnore) return undefined;
+  if (hasExplicitUnignore(cimigraphIgnore, relativePath) && !rootRules?.ignores(matchPath)) {
     return false;
   }
-  if (nexusIgnore.ignores(matchPath)) return true;
+  if (cimigraphIgnore.ignores(matchPath)) return true;
   return undefined;
 };
 
@@ -526,12 +526,12 @@ async function createPathPolicy(repoPath: string, options?: IgnoreOptions) {
   const ig = await loadIgnoreRules(repoPath, options);
   const skipGitignore = options?.noGitignore ?? !!process.env.CIMIGRAPH_NO_GITIGNORE;
   const nestedIgnores = skipGitignore ? null : createNestedGitignoreMatcher(repoPath, ig);
-  const nexusIgnore = nestedIgnores
+  const cimigraphIgnore = nestedIgnores
     ? await loadIgnoreRules(repoPath, { ...options, noGitignore: true, noGlobalIgnore: true })
     : null;
   const userRule = (rel: string, isDirectory: boolean): boolean | undefined => {
     const matchPath = isDirectory ? rel + '/' : rel;
-    const override = matchWatchNexusRule(nexusIgnore, ig, rel, matchPath);
+    const override = matchWatchCimigraphRule(cimigraphIgnore, ig, rel, matchPath);
     if (override !== undefined) return override;
     const nested = nestedIgnores?.(rel, isDirectory);
     if (nested === true) return true;

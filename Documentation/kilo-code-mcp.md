@@ -1,20 +1,6 @@
 # Connect cimigraph to Kilo Code via MCP
 
-This guide shows how to connect cimigraph to the Kilo Code VS Code extension using Kilo’s MCP support, based on a setup that has been tested successfully.
-
-## Prerequisites
-
-cimigraph should already be installed globally and working on the target repository, and the repository should be indexed successfully with `cimigraph analyze` before testing inside Kilo.
-
-## Tested Versions
-
-| Component | Version |
-| --- | --- |
-| VS Code | 1.125.1 (user setup) |
-| Node.js | 24.15.0 |
-| Kilo Code | 7.3.50 |
-| OS | Windows 11 25H2 / Windows_NT x64 10.0.26200 |
-| cimigraph | 1.6.7 |
+Install the [local CLI](../README.md) and confirm that `cimigraph` is on the extension host's PATH. Run `cimigraph analyze` in the target repository before testing the connection.
 
 ## Where Kilo Stores MCP Config
 
@@ -25,18 +11,18 @@ Kilo Code stores MCP server configuration in its main config file. For the VS Co
 | Global | `~/.config/kilo/kilo.jsonc` |
 | Project | `kilo.jsonc` or `.kilo/kilo.jsonc` in the project root |
 
-Check latest path : https://kilo.ai/docs/automate/mcp/using-in-kilo-code
+See the [Kilo configuration guide](https://kilo.ai/docs/automate/mcp/using-in-kilo-code) for details.
 
 ## Add cimigraph as an MCP Server
 
-Kilo supports local MCP servers through STDIO, and cimigraph should be added as a local server under the `mcp` key in `kilo.jsonc`. Use this configuration:
+Kilo supports local MCP servers through STDIO, and cimigraph should be added as a local server under the `mcp` key in `kilo.jsonc`. Use the following configuration.
 
 ```jsonc
 {
   "mcp": {
     "cimigraph": {
       "type": "local",
-      "command": ["npx", "-y", "cimigraph@latest", "mcp"],
+      "command": ["cimigraph", "mcp"],
       "enabled": true,
       "timeout": 10000
     }
@@ -46,28 +32,13 @@ Kilo supports local MCP servers through STDIO, and cimigraph should be added as 
 
 ## Check It Through the Kilo UI
 
-1. restart kilo code extension or vs code
-2. open kilo code settings
-3. select mcp server section
-
-#### From there, Kilo allows adding, editing, enabling, disabling, and deleting MCP servers, and it writes changes directly to the appropriate config file.
-
-![alt text](docs-asset/kilo-code-mcp.png)
-
-
+1. Restart the Kilo Code extension or reload the VS Code window.
+2. In Kilo Code settings, open **Agent Behaviour → MCP Servers**.
+3. Check that `cimigraph` is enabled and shows **connected**. You can edit or remove the server from this panel.
 
 ## Test the Connection
 
-After configuration, Kilo automatically detects the tools exposed by the MCP server and can use them from chat once the server is available.
-
-A practical test flow is:
-
-1. Open the indexed repository in VS Code.
-2. Confirm `cimigraph analyze`completed successfully.
-3. Open Kilo chat and ask: `Use cimigraph and explain What does index.php do?`.
-4. Approve the MCP tool call if prompted.
-
-#### Full Support will be added Soon 😎
+Open the indexed repository in VS Code. Ask Kilo chat to explain a file from the repository using cimigraph. Approve the tool call if prompted and check that the answer refers to that file.
 
 ## Troubleshooting
 

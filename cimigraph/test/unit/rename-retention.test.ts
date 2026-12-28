@@ -71,7 +71,7 @@ describe('rename checkout source policy', () => {
 
   beforeEach(async () => {
     vi.clearAllMocks();
-    root = await fs.mkdtemp(path.join(os.tmpdir(), 'gnx-rename-retention-'));
+    root = await fs.mkdtemp(path.join(os.tmpdir(), 'cimigraph-rename-retention-'));
     checkout = path.join(root, 'checkout');
     storage = path.join(root, 'index');
     await fs.mkdir(checkout);

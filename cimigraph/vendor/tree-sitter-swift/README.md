@@ -1,9 +1,9 @@
-## GitNexus vendor notice
+## cimigraph vendor notice
 
 This runtime package uses upstream sources at [`7b7909f2f6b9414be0958275f4c8e5d69c3bca43`](https://github.com/alex-pinkus/tree-sitter-swift/commit/7b7909f2f6b9414be0958275f4c8e5d69c3bca43)
 with Tree-sitter **0.25.1**. The copied C sources, scanner (where present),
 headers, node metadata and native binding source are upstream-identical.
-GitNexus preserves its synchronous CommonJS loader and hardened `binding.gyp`.
+cimigraph preserves its synchronous CommonJS loader and hardened `binding.gyp`.
 The exact version and source commit are recorded in `package.json`.
 
 All six platform/architecture prebuilds are built from this vendored source by

@@ -1,6 +1,5 @@
 /**
- * Regression coverage for the warm-cache ParsedFile gap (#2038, abhigyanpatwari
- * review on parse-cache.ts).
+ * Regression coverage for the warm-cache ParsedFile gap (#2038).
  *
  * #1983 made the parse worker the sole parser: it serializes ParsedFiles to a
  * disk store that scope-resolution streams back, so the main thread NEVER

@@ -61,7 +61,11 @@ import {
   withStoreLock,
   writeSharedStorePointer,
 } from '../storage/shared-store-lifecycle.js';
-import { GITNEXUS_DIR, INDEX_METADATA_FILE, LBUG_DIRECTORY } from '../storage/storage-constants.js';
+import {
+  CIMIGRAPH_DIR,
+  INDEX_METADATA_FILE,
+  LBUG_DIRECTORY,
+} from '../storage/storage-constants.js';
 import { wipeLbugDbFiles } from './lbug/lbug-adapter.js';
 import { inspectLbugSidecars } from './lbug/sidecar-recovery.js';
 import { getExactScanLimit } from './platform/capabilities.js';
@@ -444,7 +448,7 @@ export const seedSharedSlot = async (
   }
   const locals = [repoPath, layout.canonicalCheckout]
     .filter((p): p is string => p !== null)
-    .map((p) => path.join(p, GITNEXUS_DIR));
+    .map((p) => path.join(p, CIMIGRAPH_DIR));
   for (const source of new Set(locals)) {
     if (await seedFromLocalIndex(layout.checkoutSlot, repoPath, source, log)) return;
   }

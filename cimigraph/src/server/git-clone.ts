@@ -429,7 +429,7 @@ const CIMIGRAPH_GENERATED_OVERLAYS = ['./AGENTS.md', './CLAUDE.md', './.claude']
  * A slash-free `AGENTS.md` would also hit `docs/AGENTS.md`. Never a
  * whole-clone `git clean --force -d`.
  */
-async function restoreGitNexusGeneratedOverlays(
+async function restoreCimigraphGeneratedOverlays(
   runGitImpl: typeof runGit,
   cwd: string,
   gitOpts: RunGitOptions,
@@ -702,12 +702,12 @@ export async function cloneOrPull(
         await runGitImpl(['clean', '--force', '-d', '-e', '/.cimigraph'], safeTarget, gitOpts);
       }
     } else if (options?.branch && requestedRefMatch === 'branch') {
-      await restoreGitNexusGeneratedOverlays(runGitImpl, safeTarget, gitOpts);
+      await restoreCimigraphGeneratedOverlays(runGitImpl, safeTarget, gitOpts);
       await fetchAndCheckoutRequestedBranch(runGitImpl, safeTarget, options.branch, gitOpts);
     } else if (options?.branch && requestedRefMatch === 'sha') {
       // Tag / SHA pin: already at the requested commit. Fetching
       // `refs/heads/<name>` would follow a same-named branch past the pin.
-      await restoreGitNexusGeneratedOverlays(runGitImpl, safeTarget, gitOpts);
+      await restoreCimigraphGeneratedOverlays(runGitImpl, safeTarget, gitOpts);
     } else {
       await runGitImpl(['pull', '--ff-only'], safeTarget, gitOpts);
     }

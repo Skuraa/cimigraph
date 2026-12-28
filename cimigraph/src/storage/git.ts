@@ -11,7 +11,10 @@ import path from 'path';
 import os from 'os';
 import { logger } from '../core/logger.js';
 import { toZeroBasedLine } from '../core/ingestion/utils/line-base.js';
-import { CIMIGRAPH_MANAGED_PATH_EXCLUDES, isGitNexusManagedPath } from './cimigraph-managed-paths.js';
+import {
+  CIMIGRAPH_MANAGED_PATH_EXCLUDES,
+  isCimigraphManagedPath,
+} from './cimigraph-managed-paths.js';
 
 // Git utilities for repository detection, commit tracking, and diff analysis
 
@@ -188,7 +191,7 @@ export const listUntrackedPaths = (repoPath: string): string[] | null => {
     for (const record of out.split('\0')) {
       if (record.length < 4 || record.slice(0, 2) !== '??') continue;
       const rel = record.slice(3);
-      if (!isGitNexusManagedPath(rel)) paths.add(rel);
+      if (!isCimigraphManagedPath(rel)) paths.add(rel);
     }
     return [...paths];
   } catch {
@@ -221,7 +224,7 @@ export const listWorkingTreeDirtyPaths = (repoPath: string): string[] | null => 
     return [
       ...new Set(
         [...parsePorcelainPaths(out), ...listHiddenIndexPaths(repoPath)].filter(
-          (rel) => !isGitNexusManagedPath(rel),
+          (rel) => !isCimigraphManagedPath(rel),
         ),
       ),
     ];

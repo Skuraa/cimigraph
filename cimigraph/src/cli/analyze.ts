@@ -50,7 +50,7 @@ import {
   mergeAnalyzeOptions,
   resolveDefaultBranch,
   validateBranchName,
-  GitNexusRcError,
+  CimigraphRcError,
 } from './analyze-config.js';
 import { selectedInstructionFiles, type AnalyzeOptions } from './analyze-options.js';
 import {
@@ -1272,7 +1272,7 @@ const analyzeCommandImpl = async (
     resolvedDefaultBranch = resolveDefaultBranch({ cliBranch, configBranch, detectedBranch });
   } catch (err) {
     const msg =
-      err instanceof GitNexusRcError
+      err instanceof CimigraphRcError
         ? err.message
         : `Invalid .cimigraphrc: ${err instanceof Error ? err.message : String(err)}`;
     cliError(`  ${msg}\n`, { recoveryHint: 'cimigraphrc-invalid' });

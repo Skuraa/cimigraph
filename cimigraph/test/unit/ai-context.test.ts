@@ -4,7 +4,7 @@ import path from 'path';
 import os from 'os';
 import {
   generateAIContextFiles,
-  generateGitNexusContent,
+  generateCimigraphContent,
   refreshBaseRefLine,
   refreshStatsLine,
   markdownSafeBranch,
@@ -682,7 +682,7 @@ describe('generateAIContextFiles', () => {
   it('emits Cross-Repo Groups commands through the project-local runner (#1945)', () => {
     // Exercise the groupNames>0 branch directly — the no-group path cannot
     // catch a group-command regression because the block is not emitted.
-    const content = generateGitNexusContent(
+    const content = generateCimigraphContent(
       'TestProject',
       { nodes: 50, edges: 100, processes: 5 },
       { groupNames: ['TeamGroup'] },
@@ -791,7 +791,7 @@ describe('generateAIContextFiles', () => {
   it.each([false, true])(
     'uses the checkout path for a group-like registry name (PDG: %s)',
     (hasPdg) => {
-      const content = generateGitNexusContent('@team', {}, { hasPdg, skipSkills: true });
+      const content = generateCimigraphContent('@team', {}, { hasPdg, skipSkills: true });
       expect(content).toContain('indexed by cimigraph as **@team**');
       expect(content).not.toContain('repo: "@team"');
       expect(content.replace(checkoutGuidance, '').split('repo: "<repo>"')).toHaveLength(
@@ -801,7 +801,7 @@ describe('generateAIContextFiles', () => {
   );
 
   it('migrates reserved selectors in kept blocks and refreshes them on a later rename', async () => {
-    const source = generateGitNexusContent('OldAlias', {});
+    const source = generateCimigraphContent('OldAlias', {});
     const localNote = 'Our group configuration uses `repo: "@team"`.';
     const legacyBlock = source
       .replace('**OldAlias**', '**@team**')
@@ -831,7 +831,7 @@ describe('generateAIContextFiles', () => {
   });
 
   it.each([true, false])('exempts docs-only edits when hasPdg=%s (#3976)', (hasPdg) => {
-    const content = generateGitNexusContent('ScopeProject', { nodes: 50 }, { hasPdg });
+    const content = generateCimigraphContent('ScopeProject', { nodes: 50 }, { hasPdg });
     const alwaysDo = content.slice(content.indexOf('## Always Do'), content.indexOf('## Never Do'));
 
     expect(alwaysDo).toContain('**MUST run impact before code/config/test edits.**');
@@ -841,7 +841,7 @@ describe('generateAIContextFiles', () => {
   });
 
   it('uses the configured runner for transport fallbacks, including PDG impact (#2671)', () => {
-    const content = generateGitNexusContent(
+    const content = generateCimigraphContent(
       'TransportFallback',
       { nodes: 50, edges: 100, processes: 5 },
       {
@@ -867,7 +867,7 @@ describe('generateAIContextFiles', () => {
   it('gates the pdg_query line on hasPdg (#2086 M6 — no existing taint gate to mirror)', () => {
     const stats = { nodes: 50, edges: 100, processes: 5 };
     // hasPdg=true → the pdg_query line is present.
-    const withPdg = generateGitNexusContent('PdgProject', stats, { hasPdg: true });
+    const withPdg = generateCimigraphContent('PdgProject', stats, { hasPdg: true });
     expect(withPdg).toContain('pdg_query');
     expect(withPdg).toContain('under what condition does X run');
     expect(withPdg).toContain('line: <N>');
@@ -875,7 +875,7 @@ describe('generateAIContextFiles', () => {
     expect(withPdg).toContain('byDepth');
     // hasPdg omitted (default false) → no pdg_query line; a non-pdg index must
     // not advertise a tool that only returns a "no PDG layer" note.
-    const withoutPdg = generateGitNexusContent('PlainProject', stats);
+    const withoutPdg = generateCimigraphContent('PlainProject', stats);
     expect(withoutPdg).not.toContain('pdg_query');
     // the unconditional explain line stays regardless of the pdg flag.
     expect(withoutPdg).toContain('explain(');
@@ -883,10 +883,10 @@ describe('generateAIContextFiles', () => {
 
   it('gates Spring Actuator runtime evidence guidance on index metadata', () => {
     const stats = { nodes: 50, edges: 100, processes: 5 };
-    const enabled = generateGitNexusContent('SpringProject', stats, {
+    const enabled = generateCimigraphContent('SpringProject', stats, {
       hasSpringActuator: true,
     });
-    const disabled = generateGitNexusContent('PlainProject', stats);
+    const disabled = generateCimigraphContent('PlainProject', stats);
 
     expect(enabled).toContain('Spring Actuator runtime evidence is enabled');
     expect(enabled).toContain('runtimeConfirmed === true');
@@ -895,7 +895,7 @@ describe('generateAIContextFiles', () => {
   });
 
   it('documents the MCP and Graph-RAG File-risk scale difference', () => {
-    const content = generateGitNexusContent('RiskScaleProject', {
+    const content = generateCimigraphContent('RiskScaleProject', {
       nodes: 50,
       edges: 100,
       processes: 5,
@@ -905,7 +905,7 @@ describe('generateAIContextFiles', () => {
   });
 
   it('emits MD060-compatible compact tables in generated docs (#2709)', () => {
-    const content = generateGitNexusContent('MarkdownProject', {
+    const content = generateCimigraphContent('MarkdownProject', {
       nodes: 50,
       edges: 100,
       processes: 5,
@@ -1309,7 +1309,7 @@ Resources: cimigraph://repo/TestProject/context
     const currentRepo = '"<repo>"';
     const options = { hasPdg: true, skipSkills: true };
     const stats = { nodes: 7, edges: 3, processes: 1 };
-    const oldBlock = generateGitNexusContent(previousName, stats, options)
+    const oldBlock = generateCimigraphContent(previousName, stats, options)
       .replace(checkoutGuidance + '\n', '')
       .replaceAll('repo: "<repo>"', () => `repo: ${previousRepo}`);
     const oldImpact = `impact({target: "symbolName", direction: "upstream", repo: ${previousRepo}})`;
@@ -1479,7 +1479,7 @@ Old content here.
       ).rejects.toThrow();
     }
 
-    const claudeContent = generateGitNexusContent('TestProject', stats);
+    const claudeContent = generateCimigraphContent('TestProject', stats);
     expect(claudeContent).toContain('.claude/skills/cimigraph-exploring/SKILL.md');
     expect(claudeContent).not.toContain('.claude/skills/cimigraph/cimigraph-exploring/SKILL.md');
   });
@@ -1984,7 +1984,7 @@ Old content here.
   });
 
   it('keeps direct community skill paths when standard skills are skipped (#2433)', () => {
-    const content = generateGitNexusContent(
+    const content = generateCimigraphContent(
       'TestProject',
       { nodes: 50, edges: 100, processes: 5 },
       {
@@ -2007,8 +2007,8 @@ Old content here.
 
   it('names the guide skill for the remaining resources only when skills are installed', () => {
     const stats = { nodes: 50, edges: 100, processes: 5 };
-    const installed = generateGitNexusContent('TestProject', stats, {});
-    const skipped = generateGitNexusContent('TestProject', stats, { skipSkills: true });
+    const installed = generateCimigraphContent('TestProject', stats, {});
+    const skipped = generateCimigraphContent('TestProject', stats, { skipSkills: true });
     expect(installed).toContain('`contracts`/`status` URIs: see `cimigraph-guide`.');
     // With --skip-skills the guide is not installed, so nothing may point to it.
     expect(skipped).toContain('`contracts`/`status` URIs are also available.');
@@ -2500,7 +2500,7 @@ Indexed as **placeholder** (1 symbols, 1 relationships, 1 execution flows). Cust
 
   it('uses the configured branch only as a review target, never as base_ref (#243, #3509)', () => {
     const stats = { nodes: 50, edges: 100, processes: 5 };
-    const develop = generateGitNexusContent('P', stats, { defaultBranch: 'develop' });
+    const develop = generateCimigraphContent('P', stats, { defaultBranch: 'develop' });
     expect(develop).toContain('target branch "develop" from its remote');
     expect(develop).toContain('compute its merge base with the reviewed HEAD');
     expect(develop).not.toContain('GitHub');
@@ -2511,7 +2511,7 @@ Indexed as **placeholder** (1 symbols, 1 relationships, 1 execution flows). Cust
   });
 
   it('defaults the review target to main without comparing to the main tip (#243, #3509)', () => {
-    const content = generateGitNexusContent('P', { nodes: 50, edges: 100, processes: 5 });
+    const content = generateCimigraphContent('P', { nodes: 50, edges: 100, processes: 5 });
     expect(content).toContain('target branch "main" from its remote');
     expect(content).toContain('compute its merge base with the reviewed HEAD');
     expect(content).not.toContain('GitHub');
@@ -2522,7 +2522,7 @@ Indexed as **placeholder** (1 symbols, 1 relationships, 1 execution flows). Cust
   });
 
   it('references MCP tools by their registered (unprefixed) names (#2059)', () => {
-    const content = generateGitNexusContent('P', { nodes: 50, edges: 100, processes: 5 });
+    const content = generateCimigraphContent('P', { nodes: 50, edges: 100, processes: 5 });
     // The server registers tools without a `cimigraph_` prefix (see mcp/tools.ts);
     // generated instructions must use the exact callable names or agents call a
     // tool that does not exist.
@@ -2541,7 +2541,7 @@ Indexed as **placeholder** (1 symbols, 1 relationships, 1 execution flows). Cust
   it('JSON-escapes a markdown/quote-bearing branch so it cannot break the code span (#243)', () => {
     // A branch name with a double-quote must be JSON-escaped, not concatenated
     // raw, so it stays inside the inline code span.
-    const content = generateGitNexusContent('P', { nodes: 1 }, { defaultBranch: 'we"ird' });
+    const content = generateCimigraphContent('P', { nodes: 1 }, { defaultBranch: 'we"ird' });
     expect(content).toContain('target branch "we\\"ird"');
     expect(content).toContain('--base-ref "<merge-base SHA>" --repo .');
   });
@@ -2549,7 +2549,7 @@ Indexed as **placeholder** (1 symbols, 1 relationships, 1 execution flows). Cust
   it('a backtick branch cannot break the generated Markdown code span (#1996 P1)', () => {
     // The branch is embedded inside a backtick inline-code span; a stray
     // backtick would close it early. markdownSafeBranch strips it at the sink.
-    const content = generateGitNexusContent('P', { nodes: 1 }, { defaultBranch: 'main`evil' });
+    const content = generateCimigraphContent('P', { nodes: 1 }, { defaultBranch: 'main`evil' });
     const line = content.split('\n').find((l) => l.includes('target branch'))!;
     // Even backtick count ⇒ every span is balanced (the regression line opens
     // and closes exactly one).
@@ -2654,7 +2654,7 @@ Before release, run \`detect_changes({scope: "compare", base_ref: "main"})\` and
     'refreshes the stock guidance and preserves local examples after %s',
     async (legacy, selector) => {
       const options = { defaultBranch: 'main', runnerPath: '.external-index/run.cjs' };
-      const stock = generateGitNexusContent('IntendedCheckout', {}, options);
+      const stock = generateCimigraphContent('IntendedCheckout', {}, options);
       const stockLine =
         stock.split('\n').find((line) => line.includes('fetch target branch "main"')) ?? '';
       expect(stockLine).not.toBe('');
@@ -2718,7 +2718,7 @@ Before release, run \`detect_changes({scope: "compare", base_ref: "main"})\` and
   it('refreshBaseRefLine updates current merge-base guidance idempotently (#3509)', async () => {
     const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'gn-review-target-'));
     try {
-      const seed = generateGitNexusContent('P', { nodes: 1 }, { defaultBranch: 'main' });
+      const seed = generateCimigraphContent('P', { nodes: 1 }, { defaultBranch: 'main' });
       await fs.writeFile(path.join(dir, 'CLAUDE.md'), seed, 'utf-8');
 
       expect((await refreshBaseRefLine(dir, 'develop')).files).toEqual(['CLAUDE.md']);
@@ -2796,7 +2796,7 @@ For regression review: \`detect_changes({scope: "compare", base_ref: "main"})\`.
   it('preserves same-line custom text when refreshing current guidance (#3509)', async () => {
     const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'gn-review-current-suffix-'));
     try {
-      const current = generateGitNexusContent('P', { nodes: 1, edges: 1, processes: 0 });
+      const current = generateCimigraphContent('P', { nodes: 1, edges: 1, processes: 0 });
       const seed = current.replace(
         /(For regression review,[^\n]*\.)/,
         '$1 Always inspect src/security.ts before release.',
@@ -3174,8 +3174,8 @@ describe('--no-stats drops the per-cluster symbol counts too (#2907)', () => {
   const skills = [{ label: 'ingestion', name: 'p-ingestion', symbolCount: 120, fileCount: 10 }];
 
   it('omits the count under --no-stats and keeps it otherwise', () => {
-    const lean = generateGitNexusContent('P', stats, { generatedSkills: skills, noStats: true });
-    const full = generateGitNexusContent('P', stats, { generatedSkills: skills });
+    const lean = generateCimigraphContent('P', stats, { generatedSkills: skills, noStats: true });
+    const full = generateCimigraphContent('P', stats, { generatedSkills: skills });
 
     expect(lean).toContain(
       '| Work in the ingestion area | `.claude/skills/p-ingestion/SKILL.md` |',
@@ -3306,9 +3306,9 @@ describe('block heading levels follow the file (#2774)', () => {
       await generateAIContextFiles(dir, storage, 'P', stats);
 
       const content = await fs.readFile(path.join(dir, 'CLAUDE.md'), 'utf-8');
-      expect(content.startsWith('<!-- cimigraph:start -->\n# cimigraph — Code Intelligence\n')).toBe(
-        true,
-      );
+      expect(
+        content.startsWith('<!-- cimigraph:start -->\n# cimigraph — Code Intelligence\n'),
+      ).toBe(true);
       expect(headings(content)).toContain('2 Always Do');
     });
   });
@@ -3523,7 +3523,9 @@ describe('block heading levels follow the file (#2774)', () => {
   it('retains each file’s community skills until a fresh inventory replaces them', async () => {
     await withRepo(async (dir, storage) => {
       const options = { skipSkills: true, refreshCounts: true };
-      const skills = [{ name: 'cimigraph-area-auth', label: 'Auth', symbolCount: 40, fileCount: 2 }];
+      const skills = [
+        { name: 'cimigraph-area-auth', label: 'Auth', symbolCount: 40, fileCount: 2 },
+      ];
       await generateAIContextFiles(dir, storage, 'P', stats, skills, {
         ...options,
         instructionFile: 'AGENTS.md',
@@ -3613,7 +3615,9 @@ indexed by cimigraph as **P** (10 symbols, 20 relationships, 3 execution flows).
       const second = await generateAIContextFiles(dir, storage, 'P', stats);
 
       expect(first.files).toContain('CLAUDE.md (appended)');
-      expect(written).toContain(`<!-- cimigraph:start -->\n${level} cimigraph — Code Intelligence\n`);
+      expect(written).toContain(
+        `<!-- cimigraph:start -->\n${level} cimigraph — Code Intelligence\n`,
+      );
       expect(second.files).toContain('CLAUDE.md (preserved)');
       expect(await fs.readFile(file, 'utf-8')).toBe(written);
     });
@@ -3637,7 +3641,7 @@ indexed by cimigraph as **P** (10 symbols, 20 relationships, 3 execution flows).
   // Nesting shifts every block line that starts with `#`, so the template must
   // not gain one that is not a heading (a `# comment` in a fenced example).
   it('starts no block line with # other than its headings', () => {
-    const block = generateGitNexusContent('P', stats, {
+    const block = generateCimigraphContent('P', stats, {
       generatedSkills: [{ name: 'auth', label: 'Auth', symbolCount: 5, fileCount: 2 }],
       groupNames: ['platform'],
       hasPdg: true,

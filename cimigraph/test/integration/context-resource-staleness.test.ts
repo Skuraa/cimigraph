@@ -58,7 +58,7 @@ describe('context resource freshness — out-of-process analyze (#2438)', () => 
   let savedHome: string | undefined;
 
   beforeEach(async () => {
-    tmpDir = await createTempDir('gnx-ctx-staleness-');
+    tmpDir = await createTempDir('cimigraph-ctx-staleness-');
     repoPath = tmpDir.dbPath;
 
     // Isolate the global registry from the developer's real ~/.cimigraph

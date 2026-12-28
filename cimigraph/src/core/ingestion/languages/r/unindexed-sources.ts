@@ -98,7 +98,7 @@ function tokens(text: string): string[] {
 }
 
 /** The repository's `.cimigraphignore` rules (the user's explicit "not mine"), if any. */
-async function gitnexusIgnore(repoRoot: string): Promise<Ignore | undefined> {
+async function cimigraphIgnore(repoRoot: string): Promise<Ignore | undefined> {
   try {
     // If the rules exceed the read budget, keep checking every unindexed R source.
     const text = await readRegularFile(
@@ -165,7 +165,7 @@ export async function collectRUnindexedSources(
   indexedPaths: readonly string[],
 ): Promise<RUnindexedSource[]> {
   const indexed = new Set(indexedPaths.map(rPosixRelativePath));
-  const ignored = await gitnexusIgnore(repoRoot);
+  const ignored = await cimigraphIgnore(repoRoot);
   const result: RUnindexedSource[] = [];
   const pending: string[] = [''];
   for (let directory = pending.pop(); directory !== undefined; directory = pending.pop()) {

@@ -37,7 +37,9 @@ RUN npm run build --prefix cimigraph-shared
 COPY cimigraph ./cimigraph
 # setup packages the same small launcher the standalone Claude plugin uses.
 COPY cimigraph-claude-plugin/hooks/cimigraph-hook.js ./cimigraph-claude-plugin/hooks/cimigraph-hook.js
-RUN npm ci --prefix cimigraph
+# Native grammars share node-addon-api build targets. Run their install
+# scripts serially to avoid concurrent node-gyp writes to the same directory.
+RUN npm ci --prefix cimigraph --foreground-scripts
 
 # Drop dev dependencies for a smaller runtime layer.
 RUN npm prune --omit=dev --prefix cimigraph
@@ -114,7 +116,6 @@ RUN su node -s /bin/sh -c "HOME=/home/node node /app/cimigraph/scripts/install-d
 COPY --from=builder --chown=node:node /app/cimigraph/hooks ./cimigraph/hooks
 COPY --from=builder --chown=node:node /app/cimigraph/skills ./cimigraph/skills
 
-COPY LICENSE NOTICE ./
 COPY --from=builder /app/enterprise ./enterprise
 COPY enterprise/src ./enterprise/src
 

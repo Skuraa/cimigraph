@@ -137,7 +137,7 @@ export type GroupContractsResourceFilter = {
 };
 
 /** Normalized parse result for cimigraph MCP resource URIs */
-export type ParsedGitnexusResource =
+export type ParsedCimigraphResource =
   | { kind: 'repos' }
   | { kind: 'setup' }
   | {
@@ -166,7 +166,7 @@ function parseUnmatchedOnlyParam(raw: string | null): boolean | undefined {
  * Parse a cimigraph resource URI (repos, setup, per-repo, or per-group templates).
  * Used by `readResource` and tests (round-trip / dispatch coverage).
  */
-export function parseResourceUri(uri: string): ParsedGitnexusResource {
+export function parseResourceUri(uri: string): ParsedCimigraphResource {
   if (uri === 'cimigraph://repos') return { kind: 'repos' };
   if (uri === 'cimigraph://setup') return { kind: 'setup' };
 

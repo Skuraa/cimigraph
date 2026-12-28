@@ -74,7 +74,7 @@ describe('--memory-budget validation at the CLI entry', () => {
 
 describe('--memory-budget is CLI-only', () => {
   it('a .cimigraphrc memoryBudget key is rejected as an unknown key', async () => {
-    const { GitNexusRcError, loadAnalyzeConfig } = await import('../../src/cli/analyze-config.js');
+    const { CimigraphRcError, loadAnalyzeConfig } = await import('../../src/cli/analyze-config.js');
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cimigraph-budget-rc-'));
     try {
       fs.writeFileSync(path.join(dir, '.cimigraphrc'), JSON.stringify({ memoryBudget: 2000 }));
@@ -85,7 +85,7 @@ describe('--memory-budget is CLI-only', () => {
         thrown = error;
       }
       expect({
-        isRcError: thrown instanceof GitNexusRcError,
+        isRcError: thrown instanceof CimigraphRcError,
         namesKey: String(thrown).includes('memoryBudget'),
       }).toEqual({ isRcError: true, namesKey: true });
     } finally {

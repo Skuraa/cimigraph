@@ -168,8 +168,8 @@ jobs:
         run: |
           set -euo pipefail
           args=("-Dproject.settings=$RUNNER_TEMP/sonar-project.properties"
-                -Dsonar.organization=abhigyanpatwari
-                -Dsonar.projectKey=abhigyanpatwari_cimigraph
+                -Dsonar.organization=skuraa
+                -Dsonar.projectKey=skuraa_cimigraph
                 -Dsonar.qualitygate.wait=true
                 -Dsonar.java.source=21
                 "-Dsonar.java.binaries=$RUNNER_TEMP/sonar-empty"

@@ -3878,19 +3878,19 @@ export class LocalBackend {
       return { error: 'Parameter "dry_run" must be a boolean.' };
     }
     const { maxFiles, timeoutMs } = resolveMcpRefreshLimits();
-    const [{ runAutoSyncAnalysis }, { embeddingsFromGitnexusRc }, { countScanCandidates }] =
+    const [{ runAutoSyncAnalysis }, { embeddingsFromCimigraphRc }, { countScanCandidates }] =
       await Promise.all([
         import('../../core/auto-sync/analysis-worker-launch.js'),
         import('../../core/cimigraph-rc-embeddings.js'),
         import('../../core/ingestion/filesystem-walker.js'),
       ]);
-    let rcEmbeddings: Awaited<ReturnType<typeof embeddingsFromGitnexusRc>>;
+    let rcEmbeddings: Awaited<ReturnType<typeof embeddingsFromCimigraphRc>>;
     // The working tree, not the last index, decides the rebuild's size: a stale
     // index is exactly the one that may have fallen far behind it. Counting
     // stops one past the limit, so a huge tree costs no more than a small one.
     let treeFiles: number | undefined;
     try {
-      rcEmbeddings = await embeddingsFromGitnexusRc(repo.repoPath);
+      rcEmbeddings = await embeddingsFromCimigraphRc(repo.repoPath);
       if (maxFiles > 0) treeFiles = await countScanCandidates(repo.repoPath, maxFiles);
     } catch (err) {
       return { error: `Cannot refresh ${repo.name}: ${asSentence(err)}` };

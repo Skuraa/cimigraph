@@ -107,7 +107,7 @@ describe('pathInsideRepo', () => {
   let real = '';
   let link = '';
   beforeAll(() => {
-    temp = fs.mkdtempSync(path.join(os.tmpdir(), 'gnx-file-hint-'));
+    temp = fs.mkdtempSync(path.join(os.tmpdir(), 'cimigraph-file-hint-'));
     real = path.join(temp, 'real');
     link = path.join(temp, 'link');
     fs.mkdirSync(path.join(real, 'src'), { recursive: true });

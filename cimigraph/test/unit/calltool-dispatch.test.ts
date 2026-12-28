@@ -8,7 +8,7 @@
  * the dispatch and error handling logic in isolation.
  */
 import { describe, it, expect, vi, beforeEach, afterEach, afterAll } from 'vitest';
-import { generateGitNexusContent } from '../../src/cli/ai-context.js';
+import { generateCimigraphContent } from '../../src/cli/ai-context.js';
 import type { StalenessInfo } from '../../src/core/git-staleness.js';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'fs';
 import fsPromises from 'fs/promises';
@@ -184,8 +184,8 @@ function spyOnRename(target: LocalBackend) {
 }
 
 function makeDuplicateNameFixture() {
-  const mainDir = mkdtempSync(path.join(os.tmpdir(), 'gnx-shared-main-'));
-  const wtDir = mkdtempSync(path.join(os.tmpdir(), 'gnx-shared-wt-'));
+  const mainDir = mkdtempSync(path.join(os.tmpdir(), 'cimigraph-shared-main-'));
+  const wtDir = mkdtempSync(path.join(os.tmpdir(), 'cimigraph-shared-wt-'));
   duplicateFixtureDirs.push(mainDir, wtDir);
   for (const dir of [mainDir, wtDir]) {
     const storagePath = path.join(dir, '.cimigraph');
@@ -213,8 +213,8 @@ function makeDuplicateNameFixture() {
 }
 
 function makeSharedPrefixFixture(nameA: string, nameB: string) {
-  const dirA = mkdtempSync(path.join(os.tmpdir(), `gnx-${nameA}-`));
-  const dirB = mkdtempSync(path.join(os.tmpdir(), `gnx-${nameB}-`));
+  const dirA = mkdtempSync(path.join(os.tmpdir(), `cimigraph-${nameA}-`));
+  const dirB = mkdtempSync(path.join(os.tmpdir(), `cimigraph-${nameB}-`));
   duplicateFixtureDirs.push(dirA, dirB);
   for (const dir of [dirA, dirB]) {
     const storagePath = path.join(dir, '.cimigraph');
@@ -249,7 +249,7 @@ function legacyPathSuffix(p: string): string {
  * suffixes diverge in the first few bytes.)
  */
 function makeSiblingClonesFixture(count: number, remoteUrl = 'git@github.com:MYCOMPANY/REPO.git') {
-  const parent = mkdtempSync(path.join(os.tmpdir(), 'gnx-2054-'));
+  const parent = mkdtempSync(path.join(os.tmpdir(), 'cimigraph-2054-'));
   duplicateFixtureDirs.push(parent);
   const folders = Array.from({ length: count }, (_, i) => (i === 0 ? 'REPO' : `REPO_${i + 1}`));
   const dirs: string[] = [];
@@ -2603,7 +2603,7 @@ describe('LocalBackend.callTool', () => {
         endLine: 1,
       },
     ]);
-    const repoDir = mkdtempSync(path.join(os.tmpdir(), 'gnx-rename-'));
+    const repoDir = mkdtempSync(path.join(os.tmpdir(), 'cimigraph-rename-'));
     try {
       (listRegisteredRepos as any).mockResolvedValue([
         { ...MOCK_REPO_ENTRY, path: repoDir, storagePath: path.join(repoDir, '.cimigraph') },
@@ -3958,7 +3958,7 @@ describe('LocalBackend.resolveRepo', () => {
   });
 
   it('defaults to the deepest indexed repo containing cwd (#3073)', async () => {
-    const outerDir = mkdtempSync(path.join(os.tmpdir(), 'gnx-cwd-outer-'));
+    const outerDir = mkdtempSync(path.join(os.tmpdir(), 'cimigraph-cwd-outer-'));
     const nestedDir = path.join(outerDir, 'packages', 'nested');
     const cwdDir = path.join(nestedDir, 'src');
     mkdirSync(cwdDir, { recursive: true });
@@ -3993,8 +3993,8 @@ describe('LocalBackend.resolveRepo', () => {
   });
 
   it('refreshes before accepting a cached cwd ancestor (#3073)', async () => {
-    const outerDir = mkdtempSync(path.join(os.tmpdir(), 'gnx-cwd-stale-outer-'));
-    const otherDir = mkdtempSync(path.join(os.tmpdir(), 'gnx-cwd-stale-other-'));
+    const outerDir = mkdtempSync(path.join(os.tmpdir(), 'cimigraph-cwd-stale-outer-'));
+    const otherDir = mkdtempSync(path.join(os.tmpdir(), 'cimigraph-cwd-stale-other-'));
     const nestedDir = path.join(outerDir, 'vendor', 'nested');
     const cwdDir = path.join(nestedDir, 'src');
     mkdirSync(cwdDir, { recursive: true });
@@ -4049,7 +4049,7 @@ describe('LocalBackend.resolveRepo', () => {
   });
 
   it('refreshes a cached singleton before repo-less read dispatch (#3073)', async () => {
-    const outerDir = mkdtempSync(path.join(os.tmpdir(), 'gnx-cwd-singleton-outer-'));
+    const outerDir = mkdtempSync(path.join(os.tmpdir(), 'cimigraph-cwd-singleton-outer-'));
     const nestedDir = path.join(outerDir, 'packages', 'nested');
     const cwdDir = path.join(nestedDir, 'src');
     mkdirSync(cwdDir, { recursive: true });
@@ -4089,8 +4089,8 @@ describe('LocalBackend.resolveRepo', () => {
   });
 
   it('refreshes a cached singleton before enforcing repo-less rename safety (#3073)', async () => {
-    const outerDir = mkdtempSync(path.join(os.tmpdir(), 'gnx-cwd-rename-outer-'));
-    const otherDir = mkdtempSync(path.join(os.tmpdir(), 'gnx-cwd-rename-other-'));
+    const outerDir = mkdtempSync(path.join(os.tmpdir(), 'cimigraph-cwd-rename-outer-'));
+    const otherDir = mkdtempSync(path.join(os.tmpdir(), 'cimigraph-cwd-rename-other-'));
     const cwdDir = path.join(outerDir, 'src');
     mkdirSync(cwdDir, { recursive: true });
     duplicateFixtureDirs.push(outerDir, otherDir);
@@ -4135,8 +4135,8 @@ describe('LocalBackend.resolveRepo', () => {
     let cwdSpy: ReturnType<typeof vi.spyOn>;
 
     beforeEach(async () => {
-      outerDir = mkdtempSync(path.join(os.tmpdir(), 'gnx-rename-omit-outer-'));
-      otherDir = mkdtempSync(path.join(os.tmpdir(), 'gnx-rename-omit-other-'));
+      outerDir = mkdtempSync(path.join(os.tmpdir(), 'cimigraph-rename-omit-outer-'));
+      otherDir = mkdtempSync(path.join(os.tmpdir(), 'cimigraph-rename-omit-other-'));
       const cwdDir = path.join(outerDir, 'src');
       mkdirSync(cwdDir, { recursive: true });
       duplicateFixtureDirs.push(outerDir, otherDir);
@@ -4205,7 +4205,7 @@ describe('LocalBackend.resolveRepo', () => {
   });
 
   it('keeps explicit duplicate aliases on exact git-root disambiguation (#3073)', async () => {
-    const outerDir = mkdtempSync(path.join(os.tmpdir(), 'gnx-cwd-alias-outer-'));
+    const outerDir = mkdtempSync(path.join(os.tmpdir(), 'cimigraph-cwd-alias-outer-'));
     const nestedDir = path.join(outerDir, 'packages', 'nested');
     const cwdDir = path.join(nestedDir, 'src');
     mkdirSync(cwdDir, { recursive: true });
@@ -4237,8 +4237,8 @@ describe('LocalBackend.resolveRepo', () => {
   });
 
   it('does not cross a nested git boundary when git root shelling fails (#3073)', async () => {
-    const outerDir = mkdtempSync(path.join(os.tmpdir(), 'gnx-cwd-rootless-outer-'));
-    const otherDir = mkdtempSync(path.join(os.tmpdir(), 'gnx-cwd-rootless-other-'));
+    const outerDir = mkdtempSync(path.join(os.tmpdir(), 'cimigraph-cwd-rootless-outer-'));
+    const otherDir = mkdtempSync(path.join(os.tmpdir(), 'cimigraph-cwd-rootless-other-'));
     const nestedDir = path.join(outerDir, 'vendor', 'nested');
     const cwdDir = path.join(nestedDir, 'src');
     mkdirSync(path.join(nestedDir, '.git'), { recursive: true });
@@ -4272,8 +4272,8 @@ describe('LocalBackend.resolveRepo', () => {
   });
 
   it('keeps cwd routing opt-in for direct backend helpers (#3073)', async () => {
-    const outerDir = mkdtempSync(path.join(os.tmpdir(), 'gnx-cwd-direct-outer-'));
-    const otherDir = mkdtempSync(path.join(os.tmpdir(), 'gnx-cwd-direct-other-'));
+    const outerDir = mkdtempSync(path.join(os.tmpdir(), 'cimigraph-cwd-direct-outer-'));
+    const otherDir = mkdtempSync(path.join(os.tmpdir(), 'cimigraph-cwd-direct-other-'));
     const cwdDir = path.join(outerDir, 'src');
     mkdirSync(cwdDir, { recursive: true });
     duplicateFixtureDirs.push(outerDir, otherDir);
@@ -4303,8 +4303,8 @@ describe('LocalBackend.resolveRepo', () => {
   });
 
   it('does not default across an unindexed nested git boundary (#3073)', async () => {
-    const outerDir = mkdtempSync(path.join(os.tmpdir(), 'gnx-cwd-git-outer-'));
-    const otherDir = mkdtempSync(path.join(os.tmpdir(), 'gnx-cwd-git-other-'));
+    const outerDir = mkdtempSync(path.join(os.tmpdir(), 'cimigraph-cwd-git-outer-'));
+    const otherDir = mkdtempSync(path.join(os.tmpdir(), 'cimigraph-cwd-git-other-'));
     const nestedDir = path.join(outerDir, 'vendor', 'nested');
     const cwdDir = path.join(nestedDir, 'src');
     mkdirSync(cwdDir, { recursive: true });
@@ -4390,7 +4390,7 @@ describe('LocalBackend.resolveRepo', () => {
       const backend = new LocalBackend();
       await backend.init();
 
-      const generated = generateGitNexusContent('app', {});
+      const generated = generateCimigraphContent('app', {});
       expect(generated).toContain(
         '> MCP `<repo>`: match the intended repo via active server `list_repos` (local absolute path;',
       );
@@ -4748,7 +4748,7 @@ describe('LocalBackend repo-id collisions (#2054)', () => {
     // lbugPath, so two clones that transiently share a name-derived id get
     // SEPARATE pool entries — neither can be served the other's database — and a
     // pure id reassignment (path still registered) needs no pool eviction.
-    const parent = mkdtempSync(path.join(os.tmpdir(), 'gnx-remap-'));
+    const parent = mkdtempSync(path.join(os.tmpdir(), 'cimigraph-remap-'));
     duplicateFixtureDirs.push(parent);
     const a = path.join(parent, 'A'); // 'A' sorts before 'B'
     const b = path.join(parent, 'B');
@@ -4795,7 +4795,7 @@ describe('LocalBackend repo-id collisions (#2054)', () => {
   it('releases the pooled connection when a repo path leaves the registry (#2054)', async () => {
     // When a clone's path is unregistered its pooled LadybugDB connection must
     // be released. The pool is keyed by lbugPath, so eviction targets the path.
-    const parent = mkdtempSync(path.join(os.tmpdir(), 'gnx-vanish-'));
+    const parent = mkdtempSync(path.join(os.tmpdir(), 'cimigraph-vanish-'));
     duplicateFixtureDirs.push(parent);
     const dir = path.join(parent, 'solo');
     const lbugPath = path.join(dir, '.cimigraph', 'lbug');
@@ -4826,7 +4826,7 @@ describe('LocalBackend repo-id collisions (#2054)', () => {
     // and init, it opens the clone the caller actually resolved — not whatever
     // the id now points at. Pre-fix (by-id re-derivation) it opened the remapped
     // clone's database.
-    const parent = mkdtempSync(path.join(os.tmpdir(), 'gnx-race-'));
+    const parent = mkdtempSync(path.join(os.tmpdir(), 'cimigraph-race-'));
     duplicateFixtureDirs.push(parent);
     const a = path.join(parent, 'A'); // 'A' sorts before 'B'
     const b = path.join(parent, 'B');
@@ -5102,7 +5102,7 @@ describe('LocalBackend.listRepos', () => {
   it.each([false, true])(
     'handles a transient shared graph failure (storage slot moved: %s)',
     async (moved) => {
-      const home = mkdtempSync(path.join(os.tmpdir(), 'gnx-discovery-graph-'));
+      const home = mkdtempSync(path.join(os.tmpdir(), 'cimigraph-discovery-graph-'));
       vi.stubEnv('CIMIGRAPH_HOME', home);
       const checkout = path.join(home, 'checkout');
       const store = path.join(home, 'stores', 'test-store');
@@ -5670,7 +5670,7 @@ describe('LocalBackend.resolveRepo branch scope (#2106)', () => {
   // Per-run unique dir: a fixed shared os.tmpdir() path lets concurrent
   // vitest runs on one host rm each other's materialized sub-index stub
   // mid-test (the documented parallel-agents workflow).
-  const MULTI_DIR = mkdtempSync(path.join(os.tmpdir(), 'gnx-2106-multi-'));
+  const MULTI_DIR = mkdtempSync(path.join(os.tmpdir(), 'cimigraph-2106-multi-'));
   const BRANCH_ENTRY = {
     name: 'multi',
     path: MULTI_DIR,
@@ -5772,7 +5772,7 @@ describe('LocalBackend.resolveRepo branch scope (#2106)', () => {
     // flat meta.json records the workspace branch. `--branch <that branch>`
     // must resolve to the flat handle (read from meta), while an unindexed
     // branch still errors.
-    const dir = mkdtempSync(path.join(os.tmpdir(), 'gnx-2106-legacy-'));
+    const dir = mkdtempSync(path.join(os.tmpdir(), 'cimigraph-2106-legacy-'));
     const storagePath = path.join(dir, '.cimigraph');
     mkdirSync(storagePath, { recursive: true });
     writeFileSync(
@@ -5798,7 +5798,7 @@ describe('LocalBackend.resolveRepo branch scope (#2106)', () => {
     // repo-resolution miss that would refresh a long-lived server's handle.
     // The cached handle still says branch 'main'; the on-disk flat meta is the
     // truth ('feature/z') and must win over a stale "not indexed" error.
-    const dir = mkdtempSync(path.join(os.tmpdir(), 'gnx-2354-restamp-'));
+    const dir = mkdtempSync(path.join(os.tmpdir(), 'cimigraph-2354-restamp-'));
     const storagePath = path.join(dir, '.cimigraph');
     mkdirSync(storagePath, { recursive: true });
     writeFileSync(
@@ -5853,7 +5853,7 @@ describe('LocalBackend.resolveRepo branch scope (#2106)', () => {
     // Long-lived server cached branch 'main'; a plain analyze on feature/z
     // restamped the flat meta (and the pool reinit will hot-swap content).
     // Requesting the OLD label must error — the flat DB no longer holds main.
-    const dir = mkdtempSync(path.join(os.tmpdir(), 'gnx-2364-stale-label-'));
+    const dir = mkdtempSync(path.join(os.tmpdir(), 'cimigraph-2364-stale-label-'));
     const storagePath = path.join(dir, '.cimigraph');
     mkdirSync(storagePath, { recursive: true });
     writeFileSync(
@@ -5884,7 +5884,7 @@ describe('LocalBackend.resolveRepo branch scope (#2106)', () => {
   it('a stale summary whose sub-index was adopted falls through to the flat handle (#2364 F1 arm ii)', async () => {
     // The cached branches[] summary still lists feature/z, but adopt deleted
     // branches/<slug>/ and the flat slot now owns the label: serve flat.
-    const dir = mkdtempSync(path.join(os.tmpdir(), 'gnx-2364-adopted-'));
+    const dir = mkdtempSync(path.join(os.tmpdir(), 'cimigraph-2364-adopted-'));
     const storagePath = path.join(dir, '.cimigraph');
     mkdirSync(storagePath, { recursive: true });
     writeFileSync(
@@ -5914,7 +5914,7 @@ describe('LocalBackend.resolveRepo branch scope (#2106)', () => {
     // Partial fast-path failure: adopt deleted the sub-index but the flat
     // meta was never restamped (saveMeta runs last). The degraded state must
     // yield the not-indexed error — no ghost route, no wrong data.
-    const dir = mkdtempSync(path.join(os.tmpdir(), 'gnx-2364-dangling-'));
+    const dir = mkdtempSync(path.join(os.tmpdir(), 'cimigraph-2364-dangling-'));
     const storagePath = path.join(dir, '.cimigraph');
     mkdirSync(storagePath, { recursive: true });
     writeFileSync(

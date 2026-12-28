@@ -25,7 +25,7 @@ parser.setLanguage(R as Parameters<Parser['setLanguage']>[0]);
 let root: string;
 
 beforeAll(async () => {
-  root = await fs.mkdtemp(path.join(os.tmpdir(), 'gnx-r-rename-roxygen-'));
+  root = await fs.mkdtemp(path.join(os.tmpdir(), 'cimigraph-r-rename-roxygen-'));
   await fs.mkdir(path.join(root, 'pk', 'R'), { recursive: true });
   await fs.writeFile(path.join(root, 'pk', 'DESCRIPTION'), 'Package: pk\nVersion: 0.1.0\n');
   await fs.writeFile(path.join(root, 'pk', 'NAMESPACE'), 'export(pub)\n');

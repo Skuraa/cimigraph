@@ -4,7 +4,7 @@ import { parseQueryRepositories } from './local/multi-repo-query.js';
 import { scrubGroupDescription, singleRepositoryProperties } from './read-only-policy.js';
 import type { CIMIGRAPH_TOOLS } from './tools.js';
 
-type GitNexusTool = (typeof CIMIGRAPH_TOOLS)[number];
+type CimigraphTool = (typeof CIMIGRAPH_TOOLS)[number];
 
 const CANONICAL_ALLOWED = 'CIMIGRAPH_MCP_ALLOWED_REPOS';
 const CANONICAL_DEFAULT = 'CIMIGRAPH_MCP_DEFAULT_REPO';
@@ -299,7 +299,7 @@ export class McpRepositoryPolicy {
     return !this.restricted || !toolName.startsWith('group_');
   }
 
-  toolForMcp(tool: GitNexusTool): GitNexusTool {
+  toolForMcp(tool: CimigraphTool): CimigraphTool {
     const defaultRepo =
       this.defaultRepo ??
       (this.restricted && this.allowed.length === 1 ? this.allowed[0] : undefined);

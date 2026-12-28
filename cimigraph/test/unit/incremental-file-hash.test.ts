@@ -56,7 +56,7 @@ describe('diffFileHashes', () => {
 
 describe('computeFileHash', () => {
   it('produces a stable SHA-256 hex digest', async () => {
-    const dir = await mkdtemp(path.join(tmpdir(), 'gnx-fh-'));
+    const dir = await mkdtemp(path.join(tmpdir(), 'cimigraph-fh-'));
     try {
       const f = path.join(dir, 'a.txt');
       await writeFile(f, 'hello world\n', 'utf-8');
@@ -75,7 +75,7 @@ describe('computeFileHash', () => {
   });
 
   it('different content → different hash', async () => {
-    const dir = await mkdtemp(path.join(tmpdir(), 'gnx-fh-'));
+    const dir = await mkdtemp(path.join(tmpdir(), 'cimigraph-fh-'));
     try {
       const a = path.join(dir, 'a.txt');
       const b = path.join(dir, 'b.txt');
@@ -94,7 +94,7 @@ describe('computeFileHash', () => {
 
 describe('computeFileHashes', () => {
   it('hashes a small batch of files in parallel', async () => {
-    const dir = await mkdtemp(path.join(tmpdir(), 'gnx-fh-'));
+    const dir = await mkdtemp(path.join(tmpdir(), 'cimigraph-fh-'));
     try {
       await writeFile(path.join(dir, 'one.txt'), 'A', 'utf-8');
       await writeFile(path.join(dir, 'two.txt'), 'B', 'utf-8');
@@ -111,7 +111,7 @@ describe('computeFileHashes', () => {
   });
 
   it('omits files that fail to read (no entry in result)', async () => {
-    const dir = await mkdtemp(path.join(tmpdir(), 'gnx-fh-'));
+    const dir = await mkdtemp(path.join(tmpdir(), 'cimigraph-fh-'));
     try {
       await writeFile(path.join(dir, 'real.txt'), 'X', 'utf-8');
       const map = await computeFileHashes(dir, ['real.txt', 'phantom.txt']);

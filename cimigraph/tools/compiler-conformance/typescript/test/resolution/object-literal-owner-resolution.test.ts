@@ -54,7 +54,7 @@ const parseIdentity = await runtimeParseIdentity();
 
 /** Materialise a tiny fixture repo on disk. Returns the absolute repo root. */
 function writeFixture(files: Record<string, string>): string {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'gnx-objlit-'));
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'cimigraph-objlit-'));
   for (const [rel, content] of Object.entries(files)) {
     const full = path.join(root, rel);
     fs.mkdirSync(path.dirname(full), { recursive: true });
@@ -499,7 +499,7 @@ export const first = query({ handler: (ctx: unknown) => helperA(ctx) });
 export const second = query({ handler: (ctx: unknown) => helperB(ctx) });
 `,
     });
-    const storage = fs.mkdtempSync(path.join(os.tmpdir(), 'gnx-objlit-cache-'));
+    const storage = fs.mkdtempSync(path.join(os.tmpdir(), 'cimigraph-objlit-cache-'));
     try {
       const coldCache: ParseCache = {
         identity: parseIdentity,

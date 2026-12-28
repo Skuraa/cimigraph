@@ -30,20 +30,18 @@ Indexing is memory-bound. If `cimigraph-server` runs out of memory on a large re
 
 ## Docker
 
-Run Compose commands from the repository root.
+For the knowledge base API and Kubernetes deployment, see the [enterprise deployment guide](enterprise/deployment.md).
+
+Build the server and web UI locally from the repository root. These commands use the local images without contacting a registry for the application images.
 
 ```bash
-docker compose up -d
+export SERVER_IMAGE=cimigraph-cli:local WEB_IMAGE=cimigraph-web:local
+docker build -f Dockerfile.cli -t "$SERVER_IMAGE" .
+docker build -f Dockerfile.web -t "$WEB_IMAGE" .
+docker compose up -d --pull never
 ```
 
-This starts the server on `http://localhost:4747` and the web UI on `http://localhost:4173`. The UI auto-detects the server because the browser runs on the host and reaches the container via the mapped port.
-
-The official setup ships **two signed images**, published identically to **GitHub Container Registry** (GHCR) and **Docker Hub** — same build, same digest, same Cosign signature:
-
-| Purpose                                                                | GHCR (default in `docker-compose.yaml`)       | Docker Hub mirror              |
-| ---------------------------------------------------------------------- | --------------------------------------------- | ------------------------------ |
-| CLI / `cimigraph serve` backend (HTTP API on port `4747`, MCP, indexer) | `ghcr.io/Skuraa/cimigraph:latest`     | `akonlabs/cimigraph:latest`     |
-| Static web UI (port `4173`)                                            | `ghcr.io/Skuraa/cimigraph-web:latest` | `akonlabs/cimigraph-web:latest` |
+The API listens on `http://localhost:4747` and the web UI on `http://localhost:4173`.
 
 A named volume (`cimigraph-data`) persists the global registry, indexes, and cloned repos at `/data/cimigraph` inside the server container. To make repos on your host machine indexable, set `WORKSPACE_DIR` before bringing the stack up:
 
@@ -53,8 +51,6 @@ WORKSPACE_DIR=$HOME/code docker compose up -d
 docker compose exec cimigraph-server cimigraph index /workspace/my-repo
 ```
 
-> **Heads-up — image rename.** Earlier releases published the web UI under `ghcr.io/Skuraa/cimigraph`. That slug now hosts the CLI/server image and the UI moved to `ghcr.io/Skuraa/cimigraph-web`. Previous tags remain pullable, but new versions are only published under the new slugs — update your `docker run` / compose files (or just adopt the bundled compose).
-
 ## Direct docker run & env file
 
 ```bash
@@ -63,13 +59,13 @@ docker run --rm -d \
   --name cimigraph-server \
   -p 4747:4747 \
   -v cimigraph-data:/data/cimigraph \
-  ghcr.io/Skuraa/cimigraph:latest
+  cimigraph-cli:local
 
 # Web UI
 docker run --rm -d \
   --name cimigraph-web \
   -p 4173:4173 \
-  ghcr.io/Skuraa/cimigraph-web:latest
+  cimigraph-web:local
 ```
 
 Optional env file (override image tags, container names, ports, workspace dir):
@@ -106,65 +102,23 @@ Files:
 
 - [Dockerfile.web](../Dockerfile.web) — builds `cimigraph-shared` and `cimigraph-web`, then serves the production frontend.
 - [Dockerfile.cli](../Dockerfile.cli) — builds the CLI/server (with its native deps) and runs `cimigraph serve --host 0.0.0.0`. Local embeddings are **not** in the image (`onnxruntime-node` is opt-in; runtime npm is stripped). Bind-mount a prefix or set `CIMIGRAPH_EMBEDDING_URL`.
-- [docker-compose.yaml](../docker-compose.yaml) — starts both signed images side by side.
+- [docker-compose.yaml](../docker-compose.yaml) — starts both images side by side.
 - [.env.example](../.env.example) — overrides for image names, container names, ports, and the workspace mount.
 
-## Versioning & supply-chain protection (Cosign signatures, provenance, Kubernetes admission policy)
+## Signing and verifying images
 
-The Docker images are version-locked to the npm package:
+The [reference workflow](../.github/reference-workflows/docker.yml) illustrates how to sign images with [Cosign][cosign-keyless] and publish build provenance. To use it, configure the registries and enable the workflow in your own release pipeline. Set `DOCKERHUB_NAMESPACE` to the Docker Hub account or organization that owns the mirror.
 
-- Stable images are **only published from `vX.Y.Z` git tags** (via `docker.yml` triggered directly by the tag push), and the workflow refuses to build unless the tag exactly matches `cimigraph/package.json`'s version. So `ghcr.io/Skuraa/cimigraph:1.6.2` (and its Docker Hub mirror `akonlabs/cimigraph:1.6.2`) is byte-for-byte the same release as `npm install cimigraph@1.6.2` — no drift, no floating builds from `main`. Both registries receive the same digest from a single build step, so you can pull from either and the signature verifies identically.
-- Release-candidate images (e.g. `:1.7.0-rc.1`) are published alongside each RC npm release. They are built by `publish.yml` calling `docker.yml` as a reusable workflow after the RC tag is created and pushed.
-- `:latest` is auto-promoted only from non-prerelease tags by the Docker metadata action, so it always points at a real, npm-published version.
-
-Both images are signed with [Cosign keyless signing][cosign-keyless] using the workflow's GitHub OIDC identity, and shipped with build provenance and SBOM attestations. **This is your protection against supply-chain attacks**: even if an attacker republishes a same-named image elsewhere (or somehow pushes to a typo-squatted registry), they cannot forge a Cosign signature tied to `Skuraa/cimigraph`'s `docker.yml`. Always verify before pulling into sensitive environments.
-
-**Stable releases** — signed from the `v*` tag ref:
+Verify a released image against the expected workflow identity and tag before deploying it. Set `IMAGE` to the fully qualified image reference with its digest, and `TAG` to the corresponding release tag.
 
 ```bash
-cosign verify ghcr.io/Skuraa/cimigraph:1.6.2 \
-  --certificate-identity-regexp '^https://github\.com/Skuraa/cimigraph/\.github/workflows/docker\.yml@refs/tags/v[0-9]+\.[0-9]+\.[0-9]+(-[a-zA-Z0-9.]+)?$' \
+cosign verify "$IMAGE" \
+  --certificate-identity "https://github.com/Skuraa/cimigraph/.github/workflows/docker.yml@refs/tags/$TAG" \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
-
-# Same signature verifies the Docker Hub mirror (identical digest):
-cosign verify docker.io/akonlabs/cimigraph:1.6.2 \
-  --certificate-identity-regexp '^https://github\.com/Skuraa/cimigraph/\.github/workflows/docker\.yml@refs/tags/v[0-9]+\.[0-9]+\.[0-9]+(-[a-zA-Z0-9.]+)?$' \
-  --certificate-oidc-issuer https://token.actions.githubusercontent.com
+cosign download attestation "$IMAGE"
 ```
 
-The regex pins the certificate identity to this repo's `docker.yml` workflow **run from a `v*` tag** — rejecting unsigned images, images signed by other workflows, and images signed from unprotected refs. It is identical for both registries because both sets of tags were signed at the same digest in one workflow run.
-
-**Release candidates** — signed from `refs/heads/main` (the caller's ref when `publish.yml` invokes `docker.yml` as a reusable workflow):
-
-```bash
-cosign verify ghcr.io/Skuraa/cimigraph:1.7.0-rc.1 \
-  --certificate-identity 'https://github.com/Skuraa/cimigraph/.github/workflows/docker.yml@refs/heads/main' \
-  --certificate-oidc-issuer https://token.actions.githubusercontent.com
-```
-
-You can also inspect the build provenance and SBOM:
-
-```bash
-cosign download attestation ghcr.io/Skuraa/cimigraph:1.6.2 \
-  --predicate-type https://slsa.dev/provenance/v1
-```
-
-**Kubernetes: enforce signatures at admission.** Ship the bundled [`ClusterImagePolicy`](../deploy/kubernetes/cluster-image-policy.yaml) so the [Sigstore policy-controller][policy-controller] rejects any cimigraph pod whose image is not signed by this repo's `docker.yml` running from a `vX.Y.Z` tag — the same identity the `cosign verify` snippet above pins.
-
-```bash
-# 1. Install the controller (one-time, cluster-wide)
-helm repo add sigstore https://sigstore.github.io/helm-charts && helm repo update
-helm install policy-controller -n cosign-system --create-namespace \
-  sigstore/policy-controller
-
-# 2. Opt your namespace in
-kubectl label namespace <your-ns> policy.sigstore.dev/include=true
-
-# 3. Apply the policy
-kubectl apply -f deploy/kubernetes/cluster-image-policy.yaml
-```
-
-After this, attempting to deploy an unsigned image — or one signed by anything other than `Skuraa/cimigraph`'s `docker.yml` at a `v*` tag — fails the admission webhook before a pod is ever created. This turns the verifiable signature into an enforced policy, which is the supply-chain control most clusters actually need.
+For Kubernetes, configure your admission policy to match your registry and workflow identity. See the [Sigstore policy controller][policy-controller] for details.
 
 [cosign-keyless]: https://docs.sigstore.dev/cosign/signing/overview/
 [policy-controller]: https://docs.sigstore.dev/policy-controller/overview/

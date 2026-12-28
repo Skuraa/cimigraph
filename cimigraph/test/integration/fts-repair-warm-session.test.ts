@@ -75,7 +75,7 @@ describe('warm MCP session observes an in-place --repair-fts rebuild (#2767)', (
   let savedHome: string | undefined;
 
   beforeEach(async () => {
-    tmpHandle = await createTempDir('gnx-fts-repair-warm-');
+    tmpHandle = await createTempDir('cimigraph-fts-repair-warm-');
     repoPath = tmpHandle.dbPath;
     savedHome = process.env.CIMIGRAPH_HOME;
     process.env.CIMIGRAPH_HOME = path.join(repoPath, '.cimigraph-home');

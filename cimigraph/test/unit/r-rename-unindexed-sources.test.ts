@@ -44,7 +44,7 @@ async function write(files: Record<string, string>): Promise<void> {
 const paths = (sources: readonly RUnindexedSource[]): string[] => sources.map((s) => s.path);
 
 beforeEach(async () => {
-  root = await fs.mkdtemp(path.join(os.tmpdir(), 'gnx-r-unindexed-'));
+  root = await fs.mkdtemp(path.join(os.tmpdir(), 'cimigraph-r-unindexed-'));
 });
 
 afterEach(async () => {
@@ -189,7 +189,7 @@ describe('collectRUnindexedSources', () => {
   });
 
   it('does not follow a symbolic link', async () => {
-    const outside = await fs.mkdtemp(path.join(os.tmpdir(), 'gnx-r-unindexed-outside-'));
+    const outside = await fs.mkdtemp(path.join(os.tmpdir(), 'cimigraph-r-unindexed-outside-'));
     try {
       await fs.writeFile(path.join(outside, 'x.R'), 'helper(1)\n');
       await fs.symlink(outside, path.join(root, 'linked'));

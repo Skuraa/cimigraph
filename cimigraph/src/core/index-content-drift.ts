@@ -25,7 +25,7 @@ import path from 'node:path';
 import { walkRepositoryPaths } from './ingestion/filesystem-walker.js';
 import { computeFileHashesDetailed } from '../storage/file-hash.js';
 import { listWorkingTreeDirtyPaths } from '../storage/git.js';
-import { isGitNexusManagedPath } from '../storage/cimigraph-managed-paths.js';
+import { isCimigraphManagedPath } from '../storage/cimigraph-managed-paths.js';
 import { chunk } from '../lib/utils.js';
 import { logger } from './logger.js';
 import type { RepoMeta } from '../storage/repo-meta.js';
@@ -93,7 +93,7 @@ export const detectIndexContentDrift = async (
   // as `added` on a first run and `changed` on every run after that — a fresh
   // index would report itself stale forever.
   const recorded = Object.fromEntries(
-    Object.entries(fileHashes).filter(([rel]) => !isGitNexusManagedPath(rel)),
+    Object.entries(fileHashes).filter(([rel]) => !isCimigraphManagedPath(rel)),
   );
   if (Object.keys(recorded).length === 0) {
     return { kind: 'unmeasurable', reason: 'no-file-hashes' };
@@ -111,7 +111,7 @@ export const detectIndexContentDrift = async (
       // directories, whatever the current environment says.
       includeDotDirs: coverage?.includeDotDirs ?? [],
     });
-    const scannedPaths = scanned.map((file) => file.path).filter((p) => !isGitNexusManagedPath(p));
+    const scannedPaths = scanned.map((file) => file.path).filter((p) => !isCimigraphManagedPath(p));
     const scannedSet = new Set(scannedPaths);
     const recordedSet = new Set(Object.keys(recorded));
 

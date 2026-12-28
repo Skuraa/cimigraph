@@ -194,7 +194,7 @@ import {
   resolveBranchPlacement,
   saveMeta,
   loadMeta,
-  ensureGitNexusIgnored,
+  ensureCimigraphIgnored,
   registerRepo,
   readRegistry,
   findRegistryEntryByRepoPath,
@@ -311,7 +311,7 @@ import {
   listWorkingTreeDirtyPaths,
   resolveRepoIdentityRoot,
 } from '../storage/git.js';
-import { isGitNexusManagedPath } from '../storage/cimigraph-managed-paths.js';
+import { isCimigraphManagedPath } from '../storage/cimigraph-managed-paths.js';
 import { walkRepositoryPaths } from './ingestion/filesystem-walker.js';
 import { getMaxFileSizeBytes } from './ingestion/utils/max-file-size.js';
 import { includeDotDirsCoverage } from './ingestion/utils/include-dot-dirs.js';
@@ -1964,7 +1964,7 @@ export async function runFullAnalysis(
 function scannedPathDigest(paths: string[]): string {
   // Preserve code-unit order so persisted digests do not depend on the host locale.
   const inputs = paths
-    .filter((rel) => !isGitNexusManagedPath(rel))
+    .filter((rel) => !isCimigraphManagedPath(rel))
     .sort((left, right) => {
       if (left < right) return -1;
       if (left > right) return 1;
@@ -2038,8 +2038,8 @@ async function matchesIndexedDirtyWorktree(repoPath: string, meta: RepoMeta): Pr
     });
     const currentPaths = files
       .map((file) => file.path)
-      .filter((rel) => !isGitNexusManagedPath(rel));
-    const recordedPaths = Object.keys(fileHashes).filter((rel) => !isGitNexusManagedPath(rel));
+      .filter((rel) => !isCimigraphManagedPath(rel));
+    const recordedPaths = Object.keys(fileHashes).filter((rel) => !isCimigraphManagedPath(rel));
     if (
       currentPaths.length !== recordedPaths.length ||
       currentPaths.some((rel) => fileHashes[rel] === undefined)
@@ -2485,7 +2485,7 @@ async function runFullAnalysisInner(
             'if that also fails, verify FTS extension availability via `cimigraph doctor`.',
         );
       }
-      await ensureGitNexusIgnored(repoPath, storagePath);
+      await ensureCimigraphIgnored(repoPath, storagePath);
       // #2767: stamp ONLY capabilities.fts so a long-lived MCP session's
       // ensureInitialized() has an explicit, correctly-scoped signal that FTS
       // changed — indexedAt/lastCommit/runnerIdentity/stats are copied through
@@ -3429,7 +3429,7 @@ async function runFullAnalysisInner(
             );
           }
         }
-        await ensureGitNexusIgnored(repoPath, storagePath);
+        await ensureCimigraphIgnored(repoPath, storagePath);
         return {
           // `resolveRepoIdentityRoot` collapses worktree roots to the
           // canonical repo basename (#1259) but leaves arbitrary subdirs
@@ -6443,7 +6443,7 @@ async function runFullAnalysisInner(
             dirtyPaths: (
               listWorkingTreeDirtyPaths(sourcePath) ?? Object.keys(newFileHashesRecord)
             ).filter(
-              (rel) => newFileHashesRecord[rel] !== undefined && !isGitNexusManagedPath(rel),
+              (rel) => newFileHashesRecord[rel] !== undefined && !isCimigraphManagedPath(rel),
             ),
           }
         : undefined,
@@ -6508,7 +6508,7 @@ async function runFullAnalysisInner(
       );
     }
     // Keep generated .cimigraph contents ignored without editing the user's root .gitignore.
-    await ensureGitNexusIgnored(repoPath, storagePath);
+    await ensureCimigraphIgnored(repoPath, storagePath);
 
     // ── Close LadybugDB ──────────────────────────────────────────────
     // Stop the manual checkpoint driver before closeLbug so its

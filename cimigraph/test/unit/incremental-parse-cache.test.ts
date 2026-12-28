@@ -224,7 +224,7 @@ describe('cache identity boundaries', () => {
   };
 
   it('reuses both stores only under the matching base identity', async () => {
-    const dir = await mkdtemp(path.join(tmpdir(), 'gnx-paired-identity-'));
+    const dir = await mkdtemp(path.join(tmpdir(), 'cimigraph-paired-identity-'));
     try {
       const cache = emptyParseCache(TEST_PARSE_IDENTITY);
       cache.entries.set(key, [minimalResult({ fileCount: 1 })]);
@@ -256,7 +256,7 @@ describe('cache identity boundaries', () => {
   ])(
     'misses both stores with %s identity metadata even when shards are valid',
     async (_label, version) => {
-      const dir = await mkdtemp(path.join(tmpdir(), 'gnx-foreign-identity-'));
+      const dir = await mkdtemp(path.join(tmpdir(), 'cimigraph-foreign-identity-'));
       try {
         const cache = emptyParseCache(TEST_PARSE_IDENTITY);
         cache.entries.set(key, [minimalResult({ fileCount: 1 })]);
@@ -294,7 +294,7 @@ describe('cache identity boundaries', () => {
   );
 
   it('puts identical source under different physical keys for different base identities', async () => {
-    const dir = await mkdtemp(path.join(tmpdir(), 'gnx-identity-address-'));
+    const dir = await mkdtemp(path.join(tmpdir(), 'cimigraph-identity-address-'));
     try {
       const otherIdentity = { ...TEST_PARSE_IDENTITY, base: 'c'.repeat(64) };
       const otherKey = computeChunkHash(entries, otherIdentity);
@@ -323,7 +323,7 @@ describe('cache identity boundaries', () => {
 
 describe('loadParseCache / saveParseCache (round-trip)', () => {
   it('round-trips an empty cache', async () => {
-    const dir = await mkdtemp(path.join(tmpdir(), 'gnx-pc-'));
+    const dir = await mkdtemp(path.join(tmpdir(), 'cimigraph-pc-'));
     try {
       const fs = await import('fs/promises');
       const cache: ParseCache = {
@@ -343,7 +343,7 @@ describe('loadParseCache / saveParseCache (round-trip)', () => {
   });
 
   it('returns an empty cache when the file is missing', async () => {
-    const dir = await mkdtemp(path.join(tmpdir(), 'gnx-pc-'));
+    const dir = await mkdtemp(path.join(tmpdir(), 'cimigraph-pc-'));
     try {
       const loaded = await loadParseCache(dir, TEST_PARSE_IDENTITY, getColdParseRebuildDir(dir));
       expect(loaded.entries.size).toBe(0);
@@ -354,7 +354,7 @@ describe('loadParseCache / saveParseCache (round-trip)', () => {
   });
 
   it('returns an empty cache on version mismatch (next-run regen)', async () => {
-    const dir = await mkdtemp(path.join(tmpdir(), 'gnx-pc-'));
+    const dir = await mkdtemp(path.join(tmpdir(), 'cimigraph-pc-'));
     try {
       // Write a cache file with a different version directly
       const fs = await import('fs/promises');
@@ -371,7 +371,7 @@ describe('loadParseCache / saveParseCache (round-trip)', () => {
   });
 
   it('returns an empty cache on corrupt JSON', async () => {
-    const dir = await mkdtemp(path.join(tmpdir(), 'gnx-pc-'));
+    const dir = await mkdtemp(path.join(tmpdir(), 'cimigraph-pc-'));
     try {
       const fs = await import('fs/promises');
       await fs.writeFile(path.join(dir, 'parse-cache.json'), '{not-json', 'utf-8');
@@ -383,7 +383,7 @@ describe('loadParseCache / saveParseCache (round-trip)', () => {
   });
 
   it('loads a single-file representation bearing the current identity', async () => {
-    const dir = await mkdtemp(path.join(tmpdir(), 'gnx-pc-'));
+    const dir = await mkdtemp(path.join(tmpdir(), 'cimigraph-pc-'));
     try {
       const fs = await import('fs/promises');
       await fs.writeFile(
@@ -405,7 +405,7 @@ describe('loadParseCache / saveParseCache (round-trip)', () => {
   });
 
   it('skips corrupt or missing shards while loading the sharded cache index', async () => {
-    const dir = await mkdtemp(path.join(tmpdir(), 'gnx-pc-'));
+    const dir = await mkdtemp(path.join(tmpdir(), 'cimigraph-pc-'));
     try {
       const fs = await import('fs/promises');
       const cacheDir = path.join(dir, 'parse-cache');
@@ -445,7 +445,7 @@ describe('loadParseCache / saveParseCache (round-trip)', () => {
     // Without the replacer/reviver pair, JSON.stringify collapses Maps to
     // {} and downstream code that does .get() / iterates entries crashes
     // with "is not iterable". This test pins the round-trip behaviour.
-    const dir = await mkdtemp(path.join(tmpdir(), 'gnx-pc-'));
+    const dir = await mkdtemp(path.join(tmpdir(), 'cimigraph-pc-'));
     try {
       const fs = await import('fs/promises');
       const innerMap = new Map<string, string>([
@@ -498,7 +498,7 @@ describe('loadParseCache / saveParseCache (round-trip)', () => {
   });
 
   it('ignores traversal-like and non-hex keys in sharded index.json', async () => {
-    const dir = await mkdtemp(path.join(tmpdir(), 'gnx-pc-'));
+    const dir = await mkdtemp(path.join(tmpdir(), 'cimigraph-pc-'));
     try {
       const fs = await import('fs/promises');
       const cacheDir = path.join(dir, 'parse-cache');
@@ -525,7 +525,7 @@ describe('loadParseCache / saveParseCache (round-trip)', () => {
   });
 
   it('writes one shard file per cache entry (three distinct keys)', async () => {
-    const dir = await mkdtemp(path.join(tmpdir(), 'gnx-pc-'));
+    const dir = await mkdtemp(path.join(tmpdir(), 'cimigraph-pc-'));
     try {
       const fs = await import('fs/promises');
       const k1 = '1'.repeat(64);
@@ -553,7 +553,7 @@ describe('loadParseCache / saveParseCache (round-trip)', () => {
   });
 
   it('returns empty when sharded index version mismatches even if legacy parse-cache.json is valid', async () => {
-    const dir = await mkdtemp(path.join(tmpdir(), 'gnx-pc-'));
+    const dir = await mkdtemp(path.join(tmpdir(), 'cimigraph-pc-'));
     try {
       const fs = await import('fs/promises');
       const cacheDir = path.join(dir, 'parse-cache');
@@ -579,7 +579,7 @@ describe('loadParseCache / saveParseCache (round-trip)', () => {
   });
 
   it('second saveParseCache replaces the first sharded cache', async () => {
-    const dir = await mkdtemp(path.join(tmpdir(), 'gnx-pc-'));
+    const dir = await mkdtemp(path.join(tmpdir(), 'cimigraph-pc-'));
     try {
       const fs = await import('fs/promises');
       const k1 = '4'.repeat(64);
@@ -607,7 +607,7 @@ describe('loadParseCache / saveParseCache (round-trip)', () => {
   });
 
   it('removes legacy parse-cache.json after a successful sharded save', async () => {
-    const dir = await mkdtemp(path.join(tmpdir(), 'gnx-pc-'));
+    const dir = await mkdtemp(path.join(tmpdir(), 'cimigraph-pc-'));
     try {
       const fs = await import('fs/promises');
       await fs.writeFile(
@@ -680,7 +680,7 @@ describe('loadParseCache / saveParseCache (round-trip)', () => {
   });
 
   it('round-trips scope extraction failures through a persisted cache shard', async () => {
-    const dir = await mkdtemp(path.join(tmpdir(), 'gnx-pc-'));
+    const dir = await mkdtemp(path.join(tmpdir(), 'cimigraph-pc-'));
     try {
       const key = 'e'.repeat(64);
       await saveParseCache(dir, {
@@ -698,7 +698,7 @@ describe('loadParseCache / saveParseCache (round-trip)', () => {
   });
 
   it('persistParseCacheChunk writes to disk without retaining in-memory entries', async () => {
-    const dir = await mkdtemp(path.join(tmpdir(), 'gnx-pc-'));
+    const dir = await mkdtemp(path.join(tmpdir(), 'cimigraph-pc-'));
     try {
       const key = '7'.repeat(64);
       const cache: ParseCache = {
@@ -719,7 +719,7 @@ describe('loadParseCache / saveParseCache (round-trip)', () => {
   });
 
   it('saveParseCache excludes a usedKeys hash whose shard was never persisted (no phantom index key)', async () => {
-    const dir = await mkdtemp(path.join(tmpdir(), 'gnx-pc-'));
+    const dir = await mkdtemp(path.join(tmpdir(), 'cimigraph-pc-'));
     try {
       const realKey = 'a'.repeat(64);
       const phantomKey = 'b'.repeat(64); // in usedKeys but has no entry and no on-disk shard
@@ -741,7 +741,7 @@ describe('loadParseCache / saveParseCache (round-trip)', () => {
   });
 
   it('saveParseCache copies a persisted-but-evicted shard (copyFile branch) and round-trips', async () => {
-    const dir = await mkdtemp(path.join(tmpdir(), 'gnx-pc-'));
+    const dir = await mkdtemp(path.join(tmpdir(), 'cimigraph-pc-'));
     try {
       const key = 'c'.repeat(64);
       const cache: ParseCache = {
@@ -765,7 +765,7 @@ describe('loadParseCache / saveParseCache (round-trip)', () => {
   });
 
   it('recreates a memoized shard directory after a long-lived process replaces it', async () => {
-    const dir = await mkdtemp(path.join(tmpdir(), 'gnx-pc-'));
+    const dir = await mkdtemp(path.join(tmpdir(), 'cimigraph-pc-'));
     try {
       const firstKey = 'd'.repeat(64);
       const secondKey = 'e'.repeat(64);
@@ -792,7 +792,7 @@ describe('loadParseCache / saveParseCache (round-trip)', () => {
   });
 
   it('writes a V8 shard and loads it with Map-preserving semantics', async () => {
-    const dir = await mkdtemp(path.join(tmpdir(), 'gnx-pc-v8-'));
+    const dir = await mkdtemp(path.join(tmpdir(), 'cimigraph-pc-v8-'));
     try {
       const innerMap = new Map<string, string>([
         ['k1', 'v1'],
@@ -848,7 +848,7 @@ describe('loadParseCache / saveParseCache (round-trip)', () => {
   });
 
   it('treats a corrupt parse-cache V8 shard as a miss', async () => {
-    const dir = await mkdtemp(path.join(tmpdir(), 'gnx-pc-v8-fb-'));
+    const dir = await mkdtemp(path.join(tmpdir(), 'cimigraph-pc-v8-fb-'));
     try {
       const key = 'a'.repeat(64);
       const cache: ParseCache = {
@@ -868,7 +868,7 @@ describe('loadParseCache / saveParseCache (round-trip)', () => {
   });
 
   it('saveParseCache copies an existing V8 shard', async () => {
-    const dir = await mkdtemp(path.join(tmpdir(), 'gnx-pc-v8-copy-'));
+    const dir = await mkdtemp(path.join(tmpdir(), 'cimigraph-pc-v8-copy-'));
     try {
       const key = 'c'.repeat(64);
       const cache: ParseCache = {
@@ -893,7 +893,7 @@ describe('loadParseCache / saveParseCache (round-trip)', () => {
   });
 
   it('misses when the V8 shard is absent', async () => {
-    const dir = await mkdtemp(path.join(tmpdir(), 'gnx-pc-v8-legacy-'));
+    const dir = await mkdtemp(path.join(tmpdir(), 'cimigraph-pc-v8-legacy-'));
     try {
       const key = 'b'.repeat(64);
       const cache: ParseCache = {
@@ -913,7 +913,7 @@ describe('loadParseCache / saveParseCache (round-trip)', () => {
   });
 
   it('persists cold-rebuild shards under staging without touching the live parse-cache dir', async () => {
-    const dir = await mkdtemp(path.join(tmpdir(), 'gnx-pc-stage-'));
+    const dir = await mkdtemp(path.join(tmpdir(), 'cimigraph-pc-stage-'));
     try {
       const liveKey = 'a'.repeat(64);
       const stagedKey = 'b'.repeat(64);
@@ -943,7 +943,7 @@ describe('loadParseCache / saveParseCache (round-trip)', () => {
   });
 
   it('prefers a staged shard over a same-hash live shard when publishing', async () => {
-    const dir = await mkdtemp(path.join(tmpdir(), 'gnx-pc-pref-'));
+    const dir = await mkdtemp(path.join(tmpdir(), 'cimigraph-pc-pref-'));
     try {
       const key = 'c'.repeat(64);
       await saveParseCache(dir, {
@@ -965,7 +965,7 @@ describe('loadParseCache / saveParseCache (round-trip)', () => {
   });
 
   it('does not fall back to a live shard when its staged repair disappears', async () => {
-    const dir = await mkdtemp(path.join(tmpdir(), 'gnx-pc-missing-repair-'));
+    const dir = await mkdtemp(path.join(tmpdir(), 'cimigraph-pc-missing-repair-'));
     try {
       const key = 'd'.repeat(64);
       const original = emptyParseCache(TEST_PARSE_IDENTITY);
@@ -990,7 +990,7 @@ describe('loadParseCache / saveParseCache (round-trip)', () => {
   });
 
   it('createColdParseRebuildDir isolates run children beneath each locked slot staging root', async () => {
-    const dir = await mkdtemp(path.join(tmpdir(), 'gnx-pc-uniq-'));
+    const dir = await mkdtemp(path.join(tmpdir(), 'cimigraph-pc-uniq-'));
     try {
       const a = await createColdParseRebuildDir(path.join(dir, 'slot-a'));
       const nextA = await createColdParseRebuildDir(path.join(dir, 'slot-a'));

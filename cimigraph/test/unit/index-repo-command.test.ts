@@ -45,7 +45,7 @@ vi.mock('../../src/storage/repo-manager.js', () => ({
   loadMeta: mockLoadMeta,
   saveMeta: mockSaveMeta,
   registerRepo: mockRegisterRepo,
-  ensureGitNexusIgnored: mockEnsureCimigraphIgnored,
+  ensureCimigraphIgnored: mockEnsureCimigraphIgnored,
 }));
 
 vi.mock('../../src/storage/git.js', () => ({

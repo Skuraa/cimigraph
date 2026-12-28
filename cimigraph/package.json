@@ -2,7 +2,6 @@
   "name": "cimigraph",
   "version": "1.6.12",
   "description": "Graph-powered code intelligence for AI agents. Index any codebase, query via MCP or CLI.",
-  "author": "Abhigyan Patwari",
   "homepage": "https://github.com/Skuraa/cimigraph#readme",
   "repository": {
     "type": "git",

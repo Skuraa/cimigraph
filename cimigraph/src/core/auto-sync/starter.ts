@@ -61,11 +61,11 @@ export interface AutoSyncWatchControlDeps {
   sleep(ms: number): Promise<void>;
 }
 
-export function getAutoSyncWatchPaths(gitnexusDir = getGlobalDir()): AutoSyncWatchPaths {
-  const watchDir = getAutoSyncWatchDir(gitnexusDir);
+export function getAutoSyncWatchPaths(cimigraphDir = getGlobalDir()): AutoSyncWatchPaths {
+  const watchDir = getAutoSyncWatchDir(cimigraphDir);
   return {
     pidPath: path.join(watchDir, 'watch.pid'),
-    mutexPath: getAutoSyncMutexPath(gitnexusDir),
+    mutexPath: getAutoSyncMutexPath(cimigraphDir),
     ownerPath: path.join(watchDir, 'watch.owner.json'),
     statusPath: path.join(watchDir, 'watch.status.json'),
   };

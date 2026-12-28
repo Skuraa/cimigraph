@@ -28,7 +28,7 @@ vi.mock('fs/promises', async (importOriginal) => {
 });
 
 import fs from 'fs/promises';
-import { ensureGitNexusIgnored } from '../../src/storage/repo-manager.js';
+import { ensureCimigraphIgnored } from '../../src/storage/repo-manager.js';
 import { _captureLogger } from '../../src/core/logger.js';
 import { createTempDir } from '../helpers/test-db.js';
 
@@ -62,7 +62,7 @@ describe('ensurecimigraphIgnored — mocked writeFile (EROFS / EACCES / EPERM)',
       fswCtx.writeFileMock.mockRejectedValueOnce(Object.assign(new Error('mock ro'), { code }));
 
       try {
-        await expect(ensureGitNexusIgnored(tmpRepo.dbPath)).resolves.not.toThrow();
+        await expect(ensureCimigraphIgnored(tmpRepo.dbPath)).resolves.not.toThrow();
         expect(fswCtx.writeFileMock).toHaveBeenCalled();
         expect(
           cap
@@ -91,7 +91,7 @@ describe('ensurecimigraphIgnored — mocked writeFile (EROFS / EACCES / EPERM)',
       fswCtx.writeFileMock.mockRejectedValueOnce(Object.assign(new Error('mock ro'), { code }));
 
       try {
-        await expect(ensureGitNexusIgnored(tmpRepo.dbPath)).resolves.not.toThrow();
+        await expect(ensureCimigraphIgnored(tmpRepo.dbPath)).resolves.not.toThrow();
         expect(fswCtx.writeFileMock).toHaveBeenCalled();
         expect(
           cap

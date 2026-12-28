@@ -3,8 +3,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {
-  embeddingsFromGitnexusRc,
-  AutoSyncGitnexusRcError,
+  embeddingsFromCimigraphRc,
+  AutoSyncCimigraphRcError,
 } from '../../src/core/cimigraph-rc-embeddings.js';
 
 describe('embeddingsFromcimigraphRc', () => {
@@ -19,13 +19,13 @@ describe('embeddingsFromcimigraphRc', () => {
   });
 
   it('returns empty when no rc file exists', async () => {
-    await expect(embeddingsFromGitnexusRc(tempDir())).resolves.toEqual({});
+    await expect(embeddingsFromCimigraphRc(tempDir())).resolves.toEqual({});
   });
 
   it('reads embeddings true from a committed rc', async () => {
     const dir = tempDir();
     fs.writeFileSync(path.join(dir, '.cimigraphrc'), '{"embeddings": true}');
-    await expect(embeddingsFromGitnexusRc(dir)).resolves.toEqual({ embeddings: true });
+    await expect(embeddingsFromCimigraphRc(dir)).resolves.toEqual({ embeddings: true });
   });
 
   it('prefers nested analyze.embeddings over a conflicting top-level value', async () => {
@@ -34,7 +34,7 @@ describe('embeddingsFromcimigraphRc', () => {
       path.join(dir, '.cimigraphrc'),
       '{"embeddings": false, "analyze": {"embeddings": 100}}',
     );
-    await expect(embeddingsFromGitnexusRc(dir)).resolves.toEqual({
+    await expect(embeddingsFromCimigraphRc(dir)).resolves.toEqual({
       embeddings: true,
       embeddingsNodeLimit: 100,
     });
@@ -43,7 +43,7 @@ describe('embeddingsFromcimigraphRc', () => {
   it('fails closed on invalid JSON', async () => {
     const dir = tempDir();
     fs.writeFileSync(path.join(dir, '.cimigraphrc'), '{');
-    await expect(embeddingsFromGitnexusRc(dir)).rejects.toThrow(AutoSyncGitnexusRcError);
+    await expect(embeddingsFromCimigraphRc(dir)).rejects.toThrow(AutoSyncCimigraphRcError);
   });
 
   it('refuses a symlink .cimigraphrc', async () => {
@@ -52,6 +52,6 @@ describe('embeddingsFromcimigraphRc', () => {
     fs.writeFileSync(outside, '{"embeddings": true}');
     // 'file' is required for a file symlink on Windows and ignored on other platforms.
     fs.symlinkSync(outside, path.join(dir, '.cimigraphrc'), 'file');
-    await expect(embeddingsFromGitnexusRc(dir)).rejects.toThrow(/symbolic link/);
+    await expect(embeddingsFromCimigraphRc(dir)).rejects.toThrow(/symbolic link/);
   });
 });

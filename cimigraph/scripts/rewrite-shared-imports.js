@@ -24,7 +24,7 @@ function rewriteMap(file, original, updated, starts, length) {
     }
   }
   map.mappings = encode(mappings);
-  map.x_gitnexus_generated_sha256 = createHash('sha256').update(updated).digest('hex');
+  map.x_cimigraph_generated_sha256 = createHash('sha256').update(updated).digest('hex');
   writeFileSync(mapPath, JSON.stringify(map));
 }
 

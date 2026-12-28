@@ -463,10 +463,10 @@ describe('watch filesystem integration', () => {
     await fs.mkdir(path.join(repo, 'pkg'));
     const rootIgnore = path.join(repo, '.gitignore');
     const nestedIgnore = path.join(repo, 'pkg', '.gitignore');
-    const nexusIgnore = path.join(repo, '.cimigraphignore');
+    const cimigraphIgnore = path.join(repo, '.cimigraphignore');
     await fs.writeFile(rootIgnore, 'ignored-by-git.ts\n');
     await fs.writeFile(nestedIgnore, 'ignored-by-git.ts\n');
-    await fs.writeFile(nexusIgnore, '!**/.gitignore\nblocked.ts\n');
+    await fs.writeFile(cimigraphIgnore, '!**/.gitignore\nblocked.ts\n');
 
     const batches: string[][] = [];
     const loop = await startWatchFileLoop(
@@ -488,7 +488,7 @@ describe('watch filesystem integration', () => {
     expect(batches.flat()).not.toContain('.gitignore');
     expect(batches.flat()).not.toContain('pkg/.gitignore');
 
-    await fs.writeFile(nexusIgnore, '');
+    await fs.writeFile(cimigraphIgnore, '');
     await waitFor(() => batches.flat().includes('.cimigraphignore'));
     await fs.writeFile(path.join(repo, 'blocked.ts'), 'export {};');
     await waitFor(() => batches.flat().includes('blocked.ts'));

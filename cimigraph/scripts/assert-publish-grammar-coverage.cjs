@@ -209,9 +209,9 @@ function collectGrammars(vendorDir, shipsVendorSource) {
 }
 
 function main() {
-  const gitnexusRoot = path.join(__dirname, '..');
-  const vendorDir = path.join(gitnexusRoot, 'vendor');
-  const pkg = JSON.parse(fs.readFileSync(path.join(gitnexusRoot, 'package.json'), 'utf8'));
+  const cimigraphRoot = path.join(__dirname, '..');
+  const vendorDir = path.join(cimigraphRoot, 'vendor');
+  const pkg = JSON.parse(fs.readFileSync(path.join(cimigraphRoot, 'package.json'), 'utf8'));
   const shipsVendorSource = filesShipsVendorSource(pkg.files);
 
   const grammars = collectGrammars(vendorDir, shipsVendorSource);

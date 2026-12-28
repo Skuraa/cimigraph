@@ -9,7 +9,7 @@ import { createTempDirPool } from '../helpers/temp-dir-pool.js';
 import { CLI_SPAWN_PREFIX, cliAnalysisEnv } from '../helpers/cli-entry.js';
 import { commitAll, initGitRepo } from '../helpers/temp-git-repo.js';
 
-const tempDirs = createTempDirPool('gnx-dart-ranges-');
+const tempDirs = createTempDirPool('cimigraph-dart-ranges-');
 
 it.skipIf(!isLanguageAvailable(SupportedLanguages.Dart))(
   'indexes Dart function and method bodies without extending bodyless declarations',

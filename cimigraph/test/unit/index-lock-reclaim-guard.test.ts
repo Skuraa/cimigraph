@@ -30,7 +30,7 @@ let guardPath: string;
 beforeEach(() => {
   vi.useFakeTimers();
   vi.stubEnv('CIMIGRAPH_INDEX_LOCK_BACKEND', 'file');
-  dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gnx-reclaim-guard-'));
+  dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cimigraph-reclaim-guard-'));
   lockPath = path.join(dir, 'analyze.lock');
   guardPath = `${lockPath}.guard`;
 });

@@ -44,7 +44,7 @@ import {
   type BranchSummary,
 } from './branch-index.js';
 import {
-  GITNEXUS_DIR,
+  CIMIGRAPH_DIR,
   INDEX_METADATA_FILE,
   LEGACY_METADATA_FILE,
   getStoragePath,
@@ -216,7 +216,7 @@ export const findRegistryEntryByRepoPath = (
   return entries.find((entry) => registryPathEquals(canonicalizePath(entry.path), repoKey));
 };
 
-const CIMIGRAPH_EXCLUDE_ENTRY = `${GITNEXUS_DIR}/`;
+const CIMIGRAPH_EXCLUDE_ENTRY = `${CIMIGRAPH_DIR}/`;
 
 // ─── Local Storage Helpers ─────────────────────────────────────────────
 
@@ -493,7 +493,7 @@ export function isReadOnlyFilesystemError(err: unknown): boolean {
 /**
  * Keep .cimigraph/ ignored. It contains local index state and caches.
  */
-export const ensureGitNexusIgnored = async (
+export const ensureCimigraphIgnored = async (
   repoPath: string,
   resolvedStoragePath?: string,
 ): Promise<void> => {
@@ -553,7 +553,7 @@ const ensureGitInfoExclude = async (repoPath: string): Promise<void> => {
     .split(/\r?\n/)
     .map((line) => line.trim())
     .filter((line) => line && !line.startsWith('#'));
-  if (excludes.includes(GITNEXUS_DIR) || excludes.includes(CIMIGRAPH_EXCLUDE_ENTRY)) return;
+  if (excludes.includes(CIMIGRAPH_DIR) || excludes.includes(CIMIGRAPH_EXCLUDE_ENTRY)) return;
 
   const separator = content.length === 0 || content.endsWith('\n') ? '' : '\n';
   try {

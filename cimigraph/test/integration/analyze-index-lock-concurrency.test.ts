@@ -50,7 +50,7 @@ const waitForExit = (proc: ChildProcess, timeoutMs: number): Promise<void> =>
   });
 
 beforeEach(() => {
-  dir = mkdtempSync(path.join(os.tmpdir(), 'gnx-lock-xp-'));
+  dir = mkdtempSync(path.join(os.tmpdir(), 'cimigraph-lock-xp-'));
   marker = path.join(dir, 'held.marker');
 });
 afterEach(() => {

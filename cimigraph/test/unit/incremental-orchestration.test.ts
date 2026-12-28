@@ -1846,7 +1846,7 @@ describe('runFullAnalysis — AsyncAPI document reading', () => {
     // A SIBLING of the repository, not a child: the document must be outside
     // the working tree, or editing it would dirty the tree and force a rebuild
     // on its own, and the test would pass with the freshness fix reverted.
-    const specDir = path.join(repo.dbPath, '..', 'gnx-asyncapi-spec');
+    const specDir = path.join(repo.dbPath, '..', 'cimigraph-asyncapi-spec');
     await mkdir(specDir, { recursive: true });
     const specFile = path.join(specDir, 'orders.yaml');
     const documentFor = (address: string): string =>

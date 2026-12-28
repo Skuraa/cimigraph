@@ -7,7 +7,7 @@
  */
 
 import { fromMarkdown } from 'mdast-util-from-markdown';
-import { GITNEXUS_DIR } from '../storage/storage-constants.js';
+import { CIMIGRAPH_DIR } from '../storage/storage-constants.js';
 import { storeRootOfCheckoutSlot } from '../storage/shared-store.js';
 import fs from 'fs/promises';
 import path from 'path';
@@ -116,14 +116,14 @@ export async function hasInstructionBlock(filePath: string): Promise<boolean> {
  * - Self-review checklist — forces model to verify its own work
  */
 async function findGroupsContainingRegistryName(registryName: string): Promise<string[]> {
-  const { listGroups, getDefaultGitnexusDir, getGroupDir } =
+  const { listGroups, getDefaultCimigraphDir, getGroupDir } =
     await import('../core/group/storage.js');
   const { loadGroupConfig } = await import('../core/group/config-parser.js');
   const names = await listGroups();
   const hits: string[] = [];
   for (const g of names) {
     try {
-      const config = await loadGroupConfig(getGroupDir(getDefaultGitnexusDir(), g));
+      const config = await loadGroupConfig(getGroupDir(getDefaultCimigraphDir(), g));
       if (Object.values(config.repos).some((r) => r === registryName)) hits.push(config.name);
     } catch {
       // skip invalid or unreadable groups
@@ -134,7 +134,7 @@ async function findGroupsContainingRegistryName(registryName: string): Promise<s
 
 /** Options for {@link generatecimigraphContent} (collapsed from positional
  *  params, #2188 review — six `undefined`s to reach `hasPdg` was the smell). */
-export interface GitNexusContentOptions {
+export interface CimigraphContentOptions {
   generatedSkills?: GeneratedSkillInfo[];
   /** Managed block from this file, used when community skills were not regenerated. */
   previousSection?: string;
@@ -176,10 +176,10 @@ const LEGACY_MCP_REPO_GUIDANCE =
 const MCP_CHECKOUT_GUIDANCE =
   '> MCP `<repo>`: match the intended repo via active server `list_repos` (local absolute path; Hub `owner/repo@branch` or ID). Local MCP/CLI only: scope and merge-base examples. Hub `detect_changes({changed_files: ["src/file.ts"], repo: "<repo>"})` uses listed files, not a Git diff.';
 
-export function generateGitNexusContent(
+export function generateCimigraphContent(
   projectName: string,
   stats: RepoStats,
-  opts: GitNexusContentOptions = {},
+  opts: CimigraphContentOptions = {},
 ): string {
   const {
     generatedSkills,
@@ -829,7 +829,7 @@ function replaceFirstInstructionLine(
  * - Replace an existing section on material changes. Explicit analysis also
  *   refreshes displayed counts. Background updates skip count-only writes (#2907).
  */
-async function upsertGitNexusSection(
+async function upsertCimigraphSection(
   filePath: string,
   render: (previousSection?: string) => string,
   projectName: string,
@@ -1181,7 +1181,7 @@ export async function generateAIContextFiles(
   // would be machine- and worktree-specific in committed docs; the runner goes
   // next to the checkout's store pointer instead.
   const runnerDir = storeRootOfCheckoutSlot(storagePath)
-    ? path.join(repoPath, GITNEXUS_DIR)
+    ? path.join(repoPath, CIMIGRAPH_DIR)
     : storagePath;
   const runnerPath = path.relative(repoPath, path.join(runnerDir, 'run.cjs')).replace(/\\/g, '/');
   try {
@@ -1200,7 +1200,7 @@ export async function generateAIContextFiles(
   }
 
   const render = (previousSection?: string) =>
-    generateGitNexusContent(projectName, stats, {
+    generateCimigraphContent(projectName, stats, {
       generatedSkills,
       previousSection,
       groupNames,
@@ -1220,7 +1220,7 @@ export async function generateAIContextFiles(
     }
   } else {
     for (const name of instructionFiles) {
-      const result = await upsertGitNexusSection(
+      const result = await upsertCimigraphSection(
         path.join(repoPath, name),
         render,
         projectName,

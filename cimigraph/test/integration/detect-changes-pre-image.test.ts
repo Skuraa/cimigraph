@@ -28,7 +28,7 @@ vi.mock('../../src/storage/repo-manager.js', async () => ({
   findSiblingClones: vi.fn().mockResolvedValue([]),
 }));
 
-const tempDirs = createTempDirPool('gnx-preimage-');
+const tempDirs = createTempDirPool('cimigraph-preimage-');
 
 /** The minimal case from #4136, one function per line. */
 const UTIL = [

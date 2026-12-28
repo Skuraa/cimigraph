@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { generateGitNexusContent } from '../../src/cli/ai-context.js';
+import { generateCimigraphContent } from '../../src/cli/ai-context.js';
 
 // Regression guard for #3076. The Explore/Use Always-Do lines were advisory, so
 // read-only sessions had no MUST to call query/context/impact. The replacement
@@ -23,7 +23,7 @@ describe('generatecimigraphContent emits a read-path MUST (#3076)', () => {
     'renders the MUST and drops Explore/Use bullets when hasPdg=%s',
     (hasPdg) => {
       const projectName = 'ReadPath "Project"';
-      const content = generateGitNexusContent(projectName, stats, { hasPdg });
+      const content = generateCimigraphContent(projectName, stats, { hasPdg });
       expect(alwaysDoSection(content)).toContain(`\n${mustBullet}\n`);
       assertNoAdvisoryExploreUse(content);
       if (hasPdg) {
@@ -33,7 +33,7 @@ describe('generatecimigraphContent emits a read-path MUST (#3076)', () => {
   );
 
   it('keeps the MUST beside the Spring Actuator Always-Do line', () => {
-    const content = generateGitNexusContent('SpringProject', stats, { hasSpringActuator: true });
+    const content = generateCimigraphContent('SpringProject', stats, { hasSpringActuator: true });
     expect(alwaysDoSection(content)).toContain(
       `${mustBullet}\n- Spring Actuator runtime evidence is enabled`,
     );
@@ -41,7 +41,7 @@ describe('generatecimigraphContent emits a read-path MUST (#3076)', () => {
   });
 
   it('keeps pdg_query gated on hasPdg while the read-path MUST stays always-emitted', () => {
-    const withoutPdg = generateGitNexusContent('PlainProject', stats);
+    const withoutPdg = generateCimigraphContent('PlainProject', stats);
     expect(alwaysDoSection(withoutPdg)).toContain(`\n${mustBullet}\n`);
     expect(withoutPdg).not.toContain('pdg_query');
   });

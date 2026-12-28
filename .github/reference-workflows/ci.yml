@@ -223,7 +223,7 @@ jobs:
             const { base, head, number } = context.payload.pull_request;
             const appId = 12526; // SonarQube Cloud's GitHub App
             const checkName = 'SonarCloud Code Analysis';
-            const project = 'abhigyanpatwari_cimigraph';
+            const project = 'skuraa_cimigraph';
             const deadline = Date.now() + 45 * 60_000;
             const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
             async function listPages(route, params) {
@@ -260,7 +260,7 @@ jobs:
 
             async function verifyNativeRule() {
               const { owner, repo } = context.repo;
-              if (`${owner}/${repo}`.toLowerCase() !== 'abhigyanpatwari/cimigraph') return;
+              if (`${owner}/${repo}`.toLowerCase() !== 'skuraa/cimigraph') return;
               const defaultBranch = context.payload.repository?.default_branch;
               if (!base?.ref || !defaultBranch) throw new Error('Unable to identify the PR target or default branch.');
               if (base.ref !== defaultBranch) return;

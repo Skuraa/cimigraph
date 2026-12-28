@@ -45,7 +45,7 @@ export const CIMIGRAPH_MANAGED_PATH_EXCLUDES: readonly string[] = CIMIGRAPH_MANA
  * pathspec semantics above: root-relative, whole path segments only, so
  * neither `.agentsrc` nor a nested `subdir/.agents/` is treated as managed.
  */
-export const isGitNexusManagedPath = (relPath: string): boolean => {
+export const isCimigraphManagedPath = (relPath: string): boolean => {
   const normalized = relPath.replace(/\\/g, '/');
   return CIMIGRAPH_MANAGED_PATHS.some(
     (managed) => normalized === managed || normalized.startsWith(`${managed}/`),

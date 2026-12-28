@@ -172,9 +172,9 @@ function readDiskArtifacts(prebuildsDir, tuples, filename) {
 }
 
 function main() {
-  const gitnexusRoot = path.join(__dirname, '..');
-  const pkg = JSON.parse(fs.readFileSync(path.join(gitnexusRoot, 'package.json'), 'utf8'));
-  const vendorDir = path.join(gitnexusRoot, 'vendor', 'lbug-fts');
+  const cimigraphRoot = path.join(__dirname, '..');
+  const pkg = JSON.parse(fs.readFileSync(path.join(cimigraphRoot, 'package.json'), 'utf8'));
+  const vendorDir = path.join(cimigraphRoot, 'vendor', 'lbug-fts');
   const manifestPath = path.join(vendorDir, 'manifest.json');
   let manifest;
   try {

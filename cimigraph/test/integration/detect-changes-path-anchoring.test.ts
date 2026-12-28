@@ -32,7 +32,7 @@ vi.mock('../../src/storage/repo-manager.js', () => ({
   findSiblingClones: vi.fn().mockResolvedValue([]),
 }));
 
-const tempDirs = createTempDirPool('gnx-anchor-');
+const tempDirs = createTempDirPool('cimigraph-anchor-');
 
 /**
  * Two files whose paths share a trailing segment, plus one symbol each.

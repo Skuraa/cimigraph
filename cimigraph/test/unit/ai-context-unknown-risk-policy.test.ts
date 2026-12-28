@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { generateGitNexusContent } from '../../src/cli/ai-context.js';
+import { generateCimigraphContent } from '../../src/cli/ai-context.js';
 
 // Regression guard for #2899. The `risk: UNKNOWN` Always-Do bullet and its
 // Never-Do clause describe `impact`'s risk semantics, which are not
@@ -27,7 +27,7 @@ describe('generatecimigraphContent keeps the risk: UNKNOWN policy unconditional 
   it.each([true, false])(
     'renders both the Always-Do bullet and Never-Do clause when hasPdg=%s',
     (hasPdg) => {
-      const content = generateGitNexusContent('UnknownRiskProject', stats, { hasPdg });
+      const content = generateCimigraphContent('UnknownRiskProject', stats, { hasPdg });
 
       expect(content).toContain('MUST treat `risk: UNKNOWN` as unresolved, not as low.');
       expect(content).toContain(
@@ -48,7 +48,7 @@ describe('generatecimigraphContent keeps the risk: UNKNOWN policy unconditional 
   it('keeps the pdg_query bullet correctly gated on hasPdg while the UNKNOWN policy stays unconditional', () => {
     // Guards against a fix that accidentally moves the UNKNOWN policy inside
     // the hasPdg branch instead of leaving it unconditional.
-    const withoutPdg = generateGitNexusContent('PlainProject', stats);
+    const withoutPdg = generateCimigraphContent('PlainProject', stats);
     expect(withoutPdg).toContain('MUST treat `risk: UNKNOWN` as unresolved, not as low.');
     expect(withoutPdg).not.toContain('pdg_query');
   });

@@ -136,3 +136,25 @@ API_IMAGE="$REGISTRY/api:$TAG" CLI_IMAGE="$REGISTRY/cli:$TAG" sh enterprise/test
 node cimigraph-web/scripts/measure-graph-transfer.mjs cimigraph runGroupImpact 4747
 npm test --prefix cimigraph-web -- --maxWorkers=3
 ```
+
+## 2026-12-29 品牌与构建复核
+
+| 检查 | 过程与结果 |
+| --- | --- |
+| 仓库和安装包 | 检查 Git 跟踪的文件名和内容、项目自有包元数据、CLI 和 Web 构建目录。解开本地 `npm pack` 产物再查一轮，旧品牌全名、原作者及原镜像命名空间均为零命中。人工检查两张图片，移除包含旧名称的配置截图，保留图谱实测截图。 |
+| 代码与测试 | 运行 `npm run build:web --prefix cimigraph`、核心及前端类型检查和 `npm run typecheck:tests --prefix cimigraph`。变更文件格式检查通过。ESLint 报错为零，逐文件与修改前对照，两轮均为 708 个相同的已有告警。 |
+| 回归范围 | CLI 首轮 124 个文件，3,692 项通过、8 项跳过。另测版本、语法包和扩展等 5 个文件，26 项通过。前端两轮各 629 项通过。HTTP 代理首轮出现一次启动超时，独立复跑两轮各 63 项通过。 |
+| 扩大回归 | CLI 扩至 166 个测试文件，首跑 4,977 项通过、19 项跳过、1 项失败。唯一失败项对 Docker 安装指令做了精确匹配。同步新增的 `--foreground-scripts` 参数后，复跑含失败项的 5 个相关文件，73 项全部通过。合并结果为 4,978 项通过、19 项跳过。另用两个 Go 样例验证快照生成，本机缺少 Go 编译器，未比对编译器输出。 |
+| 数据与部署 | 临时 PostgreSQL 的 HTTP 合约等 11 项、端到端索引和三副本滚动重启均通过。另测 SQLite 端到端和 Kubernetes 清单，通过。未连接实际集群。 |
+| 镜像 | 初次构建遇到仓库连接超时及原生模块并发构建冲突。改用本机缓存的官方 Node 24 基础镜像，构建时使用主机网络，并在 CLI 构建中顺序执行安装脚本。API、CLI、Web 三个镜像均构建成功。在断网、只读根目录和非 root 条件下，验证同库双图查询、真实代码索引写入和 Web 首页标题。 |
+| 本地图谱 | 使用 2,048 KiB 单文件阈值，跳过全文检索，重新分析工作区。生成 68,591 个节点、217,476 条边，按节点名查询旧品牌及原作者为零命中。新目录函数能定位到源码。旧解析缓存首次读取时按未命中处理。流程候选和追踪深度仍受限，变更映射仅作辅助检查。 |
+
+在仓库根目录执行以下命令可复核镜像。仅本地构建，未发布到镜像仓库。
+
+```sh
+base=public.ecr.aws/docker/library/node:24-bookworm-slim
+docker build -f Dockerfile.enterprise --build-arg NODE_IMAGE="$base" -t cimigraph-api:1.0.0 .
+docker build --network=host -f Dockerfile.cli --build-arg NODE_IMAGE="$base" -t cimigraph-cli:1.0.0 .
+docker build --network=host -f Dockerfile.web --build-arg NODE_IMAGE="$base" -t cimigraph-web:1.0.0 .
+sh enterprise/test/containers.sh
+```

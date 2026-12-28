@@ -151,7 +151,7 @@ async function removeHookEntries(
   let current = raw;
   let total = 0;
 
-  const isGitnexusHook = (hh: any): boolean =>
+  const isCimigraphHook = (hh: any): boolean =>
     typeof hh?.command === 'string' && hh.command.includes(commandNeedle);
 
   for (const eventName of eventNames) {
@@ -166,7 +166,7 @@ async function removeHookEntries(
 
       const hookIdxs: number[] = [];
       entry.hooks.forEach((hh: any, hi: number) => {
-        if (isGitnexusHook(hh)) hookIdxs.push(hi);
+        if (isCimigraphHook(hh)) hookIdxs.push(hi);
       });
       if (hookIdxs.length === 0) continue;
 
@@ -242,7 +242,7 @@ async function removeDir(dirPath: string, dryRun: boolean): Promise<boolean> {
  * than globbing `cimigraph-*` — ensures we never delete a user's own
  * similarly-named skill folder.
  */
-async function listGitnexusSkillNames(): Promise<string[]> {
+async function listCimigraphSkillNames(): Promise<string[]> {
   const skillsRoot =
     process.env.CIMIGRAPH_TEST_SKILLS_ROOT ?? path.join(__dirname, '..', '..', 'skills');
 
@@ -567,7 +567,7 @@ export const uninstallCommand = async (options?: { force?: boolean }) => {
   // ─── Skills ──────────────────────────────────────────────────────
   // Skill directories are identified by the bundled cimigraph skill names; the
   // exact paths are listed below so the user can see what will be removed.
-  const skillNames = await listGitnexusSkillNames();
+  const skillNames = await listCimigraphSkillNames();
   for (const target of targets.skills) {
     try {
       const removedDirs = await removeSkillsFrom(target.dir, skillNames, dryRun);

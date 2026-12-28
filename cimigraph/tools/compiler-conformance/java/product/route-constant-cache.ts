@@ -118,7 +118,7 @@ async function runPipeline(
 
 describe('#2980 provider-hook constant harvest — real pipeline (cold + warm)', () => {
   beforeEach(() => {
-    repoDir = fs.mkdtempSync(path.join(os.tmpdir(), 'gnx-2980-cold-'));
+    repoDir = fs.mkdtempSync(path.join(os.tmpdir(), 'cimigraph-2980-cold-'));
     storageDir = path.join(repoDir, '.cimigraph');
   });
   afterEach(() => {

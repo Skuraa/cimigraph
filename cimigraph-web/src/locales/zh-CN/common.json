@@ -1,7 +1,7 @@
 {
   "app": {
     "name": "cimigraph",
-    "nexusAI": "cimigraph AI"
+    "cimigraphAI": "cimigraph AI"
   },
   "updateBanner": "cimigraph {{latest}} 已发布 — 此服务器运行 {{installed}}。",
   "updateBannerDismiss": "关闭更新通知",

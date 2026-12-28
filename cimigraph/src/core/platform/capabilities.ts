@@ -58,7 +58,7 @@ const packageVersion = (name: string): string | undefined => {
   }
 };
 
-const gitnexusVersion = (): string => {
+const cimigraphVersion = (): string => {
   try {
     return require('../../../package.json').version;
   } catch {
@@ -81,7 +81,7 @@ export const getRuntimeFingerprint = (): RuntimeFingerprint => ({
   platform: process.platform,
   arch: process.arch,
   node: process.version,
-  cimigraph: gitnexusVersion(),
+  cimigraph: cimigraphVersion(),
   ladybugdb: packageVersion('@ladybugdb/core'),
   onnxruntime: packageVersion('onnxruntime-node'),
 });

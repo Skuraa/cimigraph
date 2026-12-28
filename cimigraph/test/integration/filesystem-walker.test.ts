@@ -338,30 +338,33 @@ describe('filesystem-walker', () => {
   });
 
   describe('.cimigraphignore support', () => {
-    let nexusignoreDir: string;
+    let cimigraphIgnoreDir: string;
 
     beforeAll(async () => {
-      nexusignoreDir = await fs.mkdtemp(path.join(os.tmpdir(), 'gn-walker-nexusignore-'));
+      cimigraphIgnoreDir = await fs.mkdtemp(path.join(os.tmpdir(), 'cimigraph-walker-ignore-'));
 
-      await fs.mkdir(path.join(nexusignoreDir, 'src'), { recursive: true });
-      await fs.mkdir(path.join(nexusignoreDir, 'local', 'grafana'), { recursive: true });
+      await fs.mkdir(path.join(cimigraphIgnoreDir, 'src'), { recursive: true });
+      await fs.mkdir(path.join(cimigraphIgnoreDir, 'local', 'grafana'), { recursive: true });
 
       await fs.writeFile(
-        path.join(nexusignoreDir, 'src', 'index.ts'),
+        path.join(cimigraphIgnoreDir, 'src', 'index.ts'),
         'export const main = () => {}',
       );
-      await fs.writeFile(path.join(nexusignoreDir, 'local', 'grafana', 'module.js'), 'var x = 1;');
+      await fs.writeFile(
+        path.join(cimigraphIgnoreDir, 'local', 'grafana', 'module.js'),
+        'var x = 1;',
+      );
 
       // Only .cimigraphignore, no .gitignore
-      await fs.writeFile(path.join(nexusignoreDir, '.cimigraphignore'), 'local/\n');
+      await fs.writeFile(path.join(cimigraphIgnoreDir, '.cimigraphignore'), 'local/\n');
     });
 
     afterAll(async () => {
-      await fs.rm(nexusignoreDir, { recursive: true, force: true });
+      await fs.rm(cimigraphIgnoreDir, { recursive: true, force: true });
     });
 
     it('excludes directories listed in .cimigraphignore', async () => {
-      const files = await walkRepositoryPaths(nexusignoreDir);
+      const files = await walkRepositoryPaths(cimigraphIgnoreDir);
       const paths = files.map((f) => f.path.replace(/\\/g, '/'));
 
       expect(paths.some((p) => p.includes('src/index.ts'))).toBe(true);

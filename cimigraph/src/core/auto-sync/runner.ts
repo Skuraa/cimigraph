@@ -2,7 +2,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { loadGroupConfig } from '../group/config-parser.js';
-import { getDefaultGitnexusDir, getGroupDir } from '../group/storage.js';
+import { getDefaultCimigraphDir, getGroupDir } from '../group/storage.js';
 import { syncGroup } from '../group/sync.js';
 import {
   getStoragePaths,
@@ -11,7 +11,7 @@ import {
   resolveBranchPlacement,
   type RepoMeta,
 } from '../../storage/repo-manager.js';
-import { embeddingsFromGitnexusRc } from '../cimigraph-rc-embeddings.js';
+import { embeddingsFromCimigraphRc } from '../cimigraph-rc-embeddings.js';
 import { getAutoSyncRepoIdentity } from './config.js';
 import { extractRepoNameFromRemoteUrl } from './repo.js';
 import { cloneOrPull, runGit } from '../../server/git-clone.js';
@@ -245,7 +245,7 @@ export async function runAutoSyncOnce(
           })
         ) {
           try {
-            const rcEmbeddings = await embeddingsFromGitnexusRc(targetDir);
+            const rcEmbeddings = await embeddingsFromCimigraphRc(targetDir);
             const analysis = await deps.runAnalysis(
               targetDir,
               {
@@ -547,7 +547,7 @@ export async function addRepoToGroup(
   registryName = groupPath,
 ): Promise<boolean> {
   if (!project.groupName) return false;
-  const groupDir = getGroupDir(getDefaultGitnexusDir(), project.groupName);
+  const groupDir = getGroupDir(getDefaultCimigraphDir(), project.groupName);
   const config = await loadGroupConfig(groupDir);
   if (config.repos[groupPath] === registryName) return false;
   if (config.repos[groupPath] !== undefined) {
@@ -561,7 +561,7 @@ export async function addRepoToGroup(
 export { getAutoSyncRepoIdentity } from './config.js';
 
 export async function syncGroupByName(groupName: string): Promise<void> {
-  const groupDir = getGroupDir(getDefaultGitnexusDir(), groupName);
+  const groupDir = getGroupDir(getDefaultCimigraphDir(), groupName);
   const config = await loadGroupConfig(groupDir);
   await syncGroup(config, { groupDir });
 }

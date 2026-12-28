@@ -24,7 +24,7 @@ import { unregisterRepo } from '../../src/storage/repo-manager.js';
 
 let home: string;
 beforeEach(async () => {
-  home = await fs.mkdtemp(path.join(os.tmpdir(), 'gnx-required-lock-'));
+  home = await fs.mkdtemp(path.join(os.tmpdir(), 'cimigraph-required-lock-'));
   vi.stubEnv('CIMIGRAPH_HOME', home);
   vi.stubEnv('CIMIGRAPH_FTS_STEMMER', 'porter');
   vi.clearAllMocks();

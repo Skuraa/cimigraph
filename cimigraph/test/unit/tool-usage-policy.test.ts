@@ -12,7 +12,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { generateAIContextFiles, generateGitNexusContent } from '../../src/cli/ai-context.js';
+import { generateAIContextFiles, generateCimigraphContent } from '../../src/cli/ai-context.js';
 import {
   mcpServerInstructions,
   regressionReviewGuidance,
@@ -46,7 +46,7 @@ function expectFileBlockMatchesPolicy(opts: {
 }): void {
   const runnerPath = opts.runnerPath ?? DEFAULT_POLICY_RUNNER_PATH;
   const defaultBranch = opts.defaultBranch ?? 'main';
-  const block = generateGitNexusContent('TestProject', STATS, {
+  const block = generateCimigraphContent('TestProject', STATS, {
     runnerPath,
     defaultBranch,
     hasPdg: opts.hasPdg,
@@ -65,23 +65,25 @@ function expectFileBlockMatchesPolicy(opts: {
 describe('tool-usage policy source', () => {
   it('keeps generatecimigraphContent byte-identical to the pre-extraction block', () => {
     const cases: Record<string, string> = {
-      default: generateGitNexusContent('TestProject', STATS),
-      pdg: generateGitNexusContent('TestProject', STATS, { hasPdg: true }),
-      spring: generateGitNexusContent('TestProject', STATS, { hasSpringActuator: true }),
-      pdgAndSpring: generateGitNexusContent('TestProject', STATS, {
+      default: generateCimigraphContent('TestProject', STATS),
+      pdg: generateCimigraphContent('TestProject', STATS, { hasPdg: true }),
+      spring: generateCimigraphContent('TestProject', STATS, { hasSpringActuator: true }),
+      pdgAndSpring: generateCimigraphContent('TestProject', STATS, {
         hasPdg: true,
         hasSpringActuator: true,
       }),
-      branch: generateGitNexusContent('TestProject', STATS, { defaultBranch: 'develop' }),
-      quotedBranch: generateGitNexusContent('TestProject', STATS, { defaultBranch: 'we"ird' }),
-      backtickBranch: generateGitNexusContent('TestProject', STATS, { defaultBranch: 'main`evil' }),
-      runner: generateGitNexusContent('TestProject', STATS, {
+      branch: generateCimigraphContent('TestProject', STATS, { defaultBranch: 'develop' }),
+      quotedBranch: generateCimigraphContent('TestProject', STATS, { defaultBranch: 'we"ird' }),
+      backtickBranch: generateCimigraphContent('TestProject', STATS, {
+        defaultBranch: 'main`evil',
+      }),
+      runner: generateCimigraphContent('TestProject', STATS, {
         runnerPath: '.cimigraph-store/run.cjs',
       }),
-      noStats: generateGitNexusContent('TestProject', STATS, { noStats: true }),
-      skipSkills: generateGitNexusContent('TestProject', STATS, { skipSkills: true }),
-      groups: generateGitNexusContent('TestProject', STATS, { groupNames: ['platform'] }),
-      emptyStats: generateGitNexusContent('Empty', {}),
+      noStats: generateCimigraphContent('TestProject', STATS, { noStats: true }),
+      skipSkills: generateCimigraphContent('TestProject', STATS, { skipSkills: true }),
+      groups: generateCimigraphContent('TestProject', STATS, { groupNames: ['platform'] }),
+      emptyStats: generateCimigraphContent('Empty', {}),
     };
 
     expect(Object.keys(cases).sort()).toEqual(Object.keys(GOLDEN).sort());

@@ -7,7 +7,7 @@ const mocks = vi.hoisted(() => ({
   listRegisteredRepos: vi.fn(),
   runAutoSyncAnalysis: vi.fn(),
   checkStalenessAsync: vi.fn(),
-  embeddingsFromGitnexusRc: vi.fn(),
+  embeddingsFromCimigraphRc: vi.fn(),
   countScanCandidates: vi.fn(),
 }));
 
@@ -30,7 +30,7 @@ vi.mock('../../src/core/ingestion/filesystem-walker.js', async (importOriginal) 
   return { ...actual, countScanCandidates: mocks.countScanCandidates };
 });
 vi.mock('../../src/core/cimigraph-rc-embeddings.js', () => ({
-  embeddingsFromGitnexusRc: mocks.embeddingsFromGitnexusRc,
+  embeddingsFromCimigraphRc: mocks.embeddingsFromCimigraphRc,
 }));
 
 import path from 'node:path';
@@ -63,7 +63,7 @@ describe('LocalBackend refresh_index (#3524)', () => {
     vi.stubEnv('CIMIGRAPH_MCP_REFRESH_MAX_FILES', undefined);
     vi.stubEnv('CIMIGRAPH_MCP_REFRESH_TIMEOUT_MS', undefined);
     mocks.listRegisteredRepos.mockResolvedValue([entry()]);
-    mocks.embeddingsFromGitnexusRc.mockResolvedValue({});
+    mocks.embeddingsFromCimigraphRc.mockResolvedValue({});
     // The working tree has one file more than the last index recorded.
     mocks.countScanCandidates.mockResolvedValue(41);
     mocks.checkStalenessAsync.mockImplementation(async (_path: string, commit: string) =>
@@ -101,7 +101,7 @@ describe('LocalBackend refresh_index (#3524)', () => {
   });
 
   it('reports and forwards embeddings that .cimigraphrc asks for', async () => {
-    mocks.embeddingsFromGitnexusRc.mockResolvedValue({ embeddings: true, embeddingsNodeLimit: 9 });
+    mocks.embeddingsFromCimigraphRc.mockResolvedValue({ embeddings: true, embeddingsNodeLimit: 9 });
     const dryRun = await backend.callTool('refresh_index', { repo: 'shop', dry_run: true });
     expect(dryRun).toMatchObject({ embeddings: true, wouldRefresh: true });
 
@@ -113,7 +113,7 @@ describe('LocalBackend refresh_index (#3524)', () => {
   });
 
   it('refuses to start when .cimigraphrc cannot be read', async () => {
-    mocks.embeddingsFromGitnexusRc.mockRejectedValue(new Error('.cimigraphrc: invalid JSON'));
+    mocks.embeddingsFromCimigraphRc.mockRejectedValue(new Error('.cimigraphrc: invalid JSON'));
     for (const dry_run of [true, false]) {
       await expect(backend.callTool('refresh_index', { repo: 'shop', dry_run })).resolves.toEqual({
         error: 'Cannot refresh shop: .cimigraphrc: invalid JSON.',

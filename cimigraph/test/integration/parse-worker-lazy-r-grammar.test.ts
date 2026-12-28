@@ -23,7 +23,7 @@ let tmp: string;
 let preload: string;
 
 beforeAll(() => {
-  tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'gnx-lazy-r-'));
+  tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'cimigraph-lazy-r-'));
   preload = path.join(tmp, 'preload.cjs');
   // `workerData.failR` makes the require of the R package throw (a missing or unloadable binding).
   // The worker logs through pino on fd 2, so fs writes to fd 2 are reported as `probe-stderr`.

@@ -60,7 +60,7 @@ function check(
 let root: string;
 
 beforeAll(async () => {
-  root = await fs.mkdtemp(path.join(os.tmpdir(), 'gnx-r-rename-114-'));
+  root = await fs.mkdtemp(path.join(os.tmpdir(), 'cimigraph-r-rename-114-'));
   const pkg = async (dir: string, name: string): Promise<void> => {
     await fs.mkdir(path.join(root, dir, 'R'), { recursive: true });
     await fs.writeFile(path.join(root, dir, 'DESCRIPTION'), `Package: ${name}\nVersion: 0.1\n`);

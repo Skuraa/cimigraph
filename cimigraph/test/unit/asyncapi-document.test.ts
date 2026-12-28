@@ -852,7 +852,7 @@ describe('readAsyncApiDocuments', () => {
   });
 
   async function fixture(files: Record<string, string>): Promise<string> {
-    const dir = await mkdtemp(path.join(tmpdir(), 'gnx-asyncapi-'));
+    const dir = await mkdtemp(path.join(tmpdir(), 'cimigraph-asyncapi-'));
     created.push(dir);
     for (const [rel, body] of Object.entries(files)) {
       const full = path.join(dir, rel);
@@ -968,7 +968,7 @@ operations:
     // A FIFO passes a path-based size check with size 0 and then blocks the
     // read until a writer appears — for the whole analyze, holding its
     // repository lock. The shared handle's `isFile` test is what stops it.
-    const dir = await mkdtemp(path.join(tmpdir(), 'gnx-asyncapi-fifo-'));
+    const dir = await mkdtemp(path.join(tmpdir(), 'cimigraph-asyncapi-fifo-'));
     created.push(dir);
     const fifo = path.join(dir, 'spec.yaml');
     try {

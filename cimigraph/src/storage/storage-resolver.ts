@@ -8,7 +8,7 @@ import { getGlobalDir } from './global-dir.js';
 import type { ContentRetention, RepoMeta } from './repo-meta.js';
 import {
   BRANCH_ADMISSION_DIR,
-  GITNEXUS_DIR,
+  CIMIGRAPH_DIR,
   INDEX_METADATA_FILE,
   LEGACY_METADATA_FILE,
   LBUG_DIRECTORY,
@@ -245,7 +245,7 @@ export const storageSlotName = (repoPath: string): string =>
   slotNameForCanonicalPath(canonicalRepoPath(repoPath));
 
 export const defaultStoragePath = (repoPath: string): string =>
-  path.join(resolveRepoPath(repoPath), GITNEXUS_DIR);
+  path.join(resolveRepoPath(repoPath), CIMIGRAPH_DIR);
 
 export const validateConfiguredStoragePath = (value: string): string => {
   const resolved = validateAbsolutePath(value, 'Storage path');

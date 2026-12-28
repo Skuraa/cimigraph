@@ -1,6 +1,14 @@
 import { describe, expect, it, vi } from 'vitest';
 import v8 from 'node:v8';
-import { copyFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync, mkdirSync } from 'node:fs';
+import {
+  copyFileSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+  mkdirSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
@@ -9,6 +17,21 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const checker = new URL('../../bench/v8-sidecar/check.mjs', import.meta.url);
 const { assessPairs, indexingMetrics, interningMetrics } = await import(checker.href);
+
+function copyChecker(directory: string, extra: string[] = []) {
+  const bench = new URL('../', checker);
+  for (const file of [
+    'v8-sidecar/check.mjs',
+    'mcp-query/statistics.mjs',
+    'lib/reference-additions.mjs',
+    ...extra,
+  ]) {
+    const destination = path.join(directory, file);
+    mkdirSync(path.dirname(destination), { recursive: true });
+    copyFileSync(new URL(file, bench), destination);
+  }
+  return bench;
+}
 
 const indexing = (lifecycle = 'fresh') => ({
   lifecycle,
@@ -246,25 +269,20 @@ describe('cache interning performance gate', () => {
   });
 
   it('accepts only the pinned reference removals', async () => {
-    type Digest = { count: number; sha256: string };
-    const manifest = JSON.parse(
-      readFileSync(
-        new URL('../../bench/lib/expected-reference-additions.json', import.meta.url),
-        'utf8',
-      ),
-    ) as Record<string, { removals?: Digest }>;
-    const pinned = Object.entries(manifest).find(([, entry]) => entry.removals);
-    if (!pinned?.[1].removals) throw new Error('No manifest entry pins a removal');
-    const [head, { removals }] = pinned;
-    // The read the awaited generic call `workerPool.dispatchGroups<…>()` no longer emits.
-    // These IDs belong to the historical corpus pinned by the manifest.
+    // Paths are part of each edge digest. Pin this fixture separately from archived checkouts.
+    const head = 'fixture:dispatch-groups';
+    const removals = {
+      count: 1,
+      sha256: 'e3efdaa898d091d4535c31b70c0693094ede133f70784c75921de585731bef23',
+    };
     const removed = JSON.stringify({
       confidence: 1,
-      id: 'rel:ACCESSES:Function:gitnexus/src/core/ingestion/parsing-processor.ts:dispatchChunkParseRound->Method:gitnexus/src/core/ingestion/workers/worker-pool.ts:WorkerPool.dispatchGroups#2:read:398:25:398:50',
+      id: 'rel:ACCESSES:Function:cimigraph/src/core/ingestion/parsing-processor.ts:dispatchChunkParseRound->Method:cimigraph/src/core/ingestion/workers/worker-pool.ts:WorkerPool.dispatchGroups#2:read:398:25:398:50',
       reason: 'read',
-      sourceId: 'Function:gitnexus/src/core/ingestion/parsing-processor.ts:dispatchChunkParseRound',
+      sourceId:
+        'Function:cimigraph/src/core/ingestion/parsing-processor.ts:dispatchChunkParseRound',
       targetId:
-        'Method:gitnexus/src/core/ingestion/workers/worker-pool.ts:WorkerPool.dispatchGroups#2',
+        'Method:cimigraph/src/core/ingestion/workers/worker-pool.ts:WorkerPool.dispatchGroups#2',
       type: 'ACCESSES',
     });
     const kept = JSON.stringify({
@@ -292,8 +310,21 @@ describe('cache interning performance gate', () => {
         writeFileSync(graphRowsPath, JSON.stringify({ nodes: ['node'], edges }));
         return { graph: { nodes: rowsDigest(['node']), edges: rowsDigest(edges) }, graphRowsPath };
       };
-      const source = new URL('../../bench/lexical-lookup/reference-migration.mjs', import.meta.url);
-      const { assertGraphParity } = await import(source.href);
+      const bench = copyChecker(directory, ['lexical-lookup/reference-migration.mjs']);
+      symlinkSync(
+        fileURLToPath(new URL('../node_modules', bench)),
+        path.join(directory, 'node_modules'),
+        'junction',
+      );
+      writeFileSync(
+        path.join(directory, 'lib/expected-reference-additions.json'),
+        JSON.stringify({
+          [head]: { additions: rowsDigest([]), removals, typeOnlyImports: rowsDigest([]) },
+        }),
+      );
+      const load = (file: string) => import(pathToFileURL(path.join(directory, file)).href);
+      const { assertGraphParity } = await load('lexical-lookup/reference-migration.mjs');
+      const { indexingMetrics } = await load('v8-sidecar/check.mjs');
       const receipt = assertGraphParity(sample([kept, removed]), sample([kept]), '.', head);
       expect(receipt.mode).toBe('added-references');
       expect(receipt.removals).toEqual(removals);
@@ -357,16 +388,7 @@ describe('cache interning performance gate', () => {
   it('loads timing assessment without the reference manifest', async () => {
     const directory = mkdtempSync(path.join(tmpdir(), 'timing-check-'));
     try {
-      const bench = new URL('../', checker);
-      for (const file of [
-        'v8-sidecar/check.mjs',
-        'mcp-query/statistics.mjs',
-        'lib/reference-additions.mjs',
-      ]) {
-        const destination = path.join(directory, file);
-        mkdirSync(path.dirname(destination), { recursive: true });
-        copyFileSync(new URL(file, bench), destination);
-      }
+      copyChecker(directory);
       const isolated = await import(
         pathToFileURL(path.join(directory, 'v8-sidecar/check.mjs')).href
       );

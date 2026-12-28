@@ -24,11 +24,11 @@ interface InvocationResolver {
   // preference order is unit-testable without spawning; the CLI calls it with
   // no argument.
   resolveInvocationMode: (
-    probe?: (command: string, gitnexusWrapper?: boolean) => string | null,
+    probe?: (command: string, cimigraphWrapper?: boolean) => string | null,
     deps?: { readonly npmMajor?: number | null },
   ) => InvocationMode;
   formatDocumentationDlxCommand: (
-    gitnexusArgs: string,
+    cimigraphArgs: string,
     options?: { embeddings?: boolean },
   ) => string;
   NPX_REF: string;
