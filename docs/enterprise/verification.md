@@ -24,6 +24,14 @@
 | 三副本 | 临时生成 3,200 个节点和 3,199 条边的图，写入一个进程，从另两个进程查询，中途发 SIGTERM 并重启 | 13 页记录数与元数据一致，重复运行通过。大图也完成独立复测，见下文 |
 | 部署 | Docker Hub 连接超时，换官方 ECR 镜像源。早期 CLI 镜像缺少部分语法包，补齐后重建 | API 和 CLI 镜像在只读根文件系统、非 root、无网络、移除全部 capabilities 的环境中验证。Kustomize 渲染、Deployment、Service、PDB、Job 模型和探针与选择器检查通过 |
 
+### 失败项收敛与远端验收
+
+针对首轮失败的 29 个文件做联合复测。第一轮联合运行通过 28 个文件，剩余 2 项都是 macOS 编辑器钩子测试。对 15 个新建的无副作用脚本逐个测量，首次启动 173 至 773 毫秒，第二次约 4 至 5 毫秒。部分首次启动超过了 ps 探测的 500 毫秒限制。只在 macOS 预热无副作用的即时响应测试脚本，保留生产探测时限、带标记的脚本以及延时和信号测试。
+
+修复后钩子与命令解析复跑通过 314 项，跳过 4 项。单独再跑 6 项关键场景全部通过。随后使用 [复测清单](regression-files.txt) 运行 27 个完整文件以及另外两个文件中首轮失败的 3 个增量用例。合计 **29 个文件均通过，1,271 项通过、80 项跳过或未选中，0 项失败**，耗时 139.28 秒。没有在最终版本重新执行全部 39,305 项。
+
+从 GitHub 重新检出提交 `b6168be78cc88ebb8730163d65088b063e3dd754` 的 enterprise、deploy 和 docs/enterprise，在独立目录按锁文件离线安装依赖，重新运行企业 API 契约 11 项、Kubernetes 清单验证 1 项、三进程重启测试 1 项。13 项均通过，0 项跳过。检出目录无未提交修改。该次回读验证不涉及生产凭据或集群部署。
+
 ### 真实仓库数据
 
 在工作区 HEAD 为 `b3c41e2` 时，使用项目自身代码和 [排除规则](../../.cimigraphignore)，跳过 FTS，最大文件阈值 2,048 KiB。分析器报告用时 62.2 秒，该数字不含 PostgreSQL 发布和 HTTP 下载。共分析 1,857 个文件，生成 68,480 个节点、217,163 条边、2,615 个社区、969 条流程，发布为 572 页。三个 API 进程循环提供数据页，复测在页码 286 处重启一个进程，所有页的节点和边计数与索引一致。
@@ -64,6 +72,7 @@ npm run build --prefix cimigraph-web
 npm test --prefix cimigraph-web -- --maxWorkers=3
 node --test docker-server.test.mjs
 npm test --prefix cimigraph -- --maxWorkers=3 test/unit
+(cd cimigraph && xargs ./node_modules/.bin/vitest run --maxWorkers=3 < ../docs/enterprise/regression-files.txt)
 (cd cimigraph && ./node_modules/.bin/vitest run --maxWorkers=2 test/integration/{api-query,api-impact-e2e,fts-extension-e2e,graph-emit-streaming-roundtrip,embedding-vector-store}.test.ts)
 ```
 
