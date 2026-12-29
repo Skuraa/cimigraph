@@ -22,8 +22,20 @@
 
 ## 客户端现状
 
-- `cimigraph-web/src/services/knowledge-base-client.ts` 是唯一的企业面客户端：图谱分页/组装/导出、符号搜索、impact/context/callers/callees/trace、summary/neighbors、异步报告、索引任务（提交/取消/重试/SSE）。`KnowledgeImpact`、`KnowledgeGraphExplorer`、`KnowledgeBaseConsole` 三个页面全部经由它工作。
+- `cimigraph-web/src/services/knowledge-base-client.ts` 是 Web 的统一企业面客户端：图谱分页/组装/导出、符号搜索、impact/context/callers/callees/trace、summary/neighbors、异步报告、索引任务（提交/取消/重试/SSE）。`KnowledgeImpact`、`KnowledgeGraphExplorer`、`KnowledgeBaseConsole` 三个页面全部经由它工作。
 - `backend-client.ts` 及本地探索视图在兼容期内继续走 `/api/*`；其企业等价能力全部验证前不退役旧入口（见上表退役条件）。
+
+## 企业 CLI（W01）
+
+由运行环境注入平台签发的 `CIMIGRAPH_API_TOKEN`；不要把令牌放进命令行或 URL。使用 API 网关的 HTTPS origin；本地开发可使用回环 HTTP。
+
+```sh
+npm run cli --prefix enterprise -- --url https://graphs.example.test --kb shop graphs
+npm run cli --prefix enterprise -- --url https://graphs.example.test --kb shop \
+  submit orders request-42 https://git.example.test/team/orders.git main
+```
+
+`--help` 列出查询和任务命令。JSON 结果写入 stdout；参数错误退出 2，HTTP 或传输错误退出 1。索引权限与来源由平台和网关校验；提交只传 `requestId`、`gitUrl`、`branch` 及可选的 `full`，不传刷新原因。此 CLI 不连接数据库或本地仓库注册表。旧 `npm run index` 是直接写入的离线导入命令，不是此接口的别名，也不得与受管 Worker 同时写入同一图谱。
 
 ## 归属
 
