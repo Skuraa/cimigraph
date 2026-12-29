@@ -6,72 +6,98 @@ import { parse, parseAllDocuments } from 'yaml';
 import { Deployment } from 'kubernetes-models/apps/v1';
 import { Service } from 'kubernetes-models/v1';
 import { PodDisruptionBudget } from 'kubernetes-models/policy/v1';
-import { Job } from 'kubernetes-models/batch/v1';
 
-test('render Kustomize and validate resource schemas and selectors', () => {
-  const resources = parseAllDocuments(
-    execFileSync('kubectl', ['kustomize', '../deploy/k8s'], { encoding: 'utf8' }),
-  ).map((doc) => doc.toJS());
-  const job = parse(readFileSync('../deploy/index-job.yaml', 'utf8'));
-  const models = { Deployment, Service, PodDisruptionBudget, Job };
-  for (const data of [...resources, job]) new models[data.kind](data).validate();
+const render = (dir) =>
+  parseAllDocuments(execFileSync('kubectl', ['kustomize', dir], { encoding: 'utf8' })).map((doc) =>
+    doc.toJS(),
+  );
+
+test('single-process base: schemas, selectors, probes', () => {
+  const resources = render('../deploy/k8s');
+  const models = { Deployment, Service, PodDisruptionBudget };
+  for (const data of resources) new models[data.kind](data).validate();
   const deploy = resources.find((x) => x.kind === 'Deployment').spec;
   const service = resources.find((x) => x.kind === 'Service').spec;
   const budget = resources.find((x) => x.kind === 'PodDisruptionBudget').spec;
   assert.ok(deploy.replicas > budget.minAvailable && budget.minAvailable >= 1);
   assert.deepEqual(service.selector, deploy.template.metadata.labels);
   assert.deepEqual(budget.selector, deploy.selector);
-  const pod = deploy.template.spec;
-  const api = pod.containers[0];
-  assert.equal(pod.initContainers[0].image, api.image);
-  assert.equal(api.ports[0].name, service.ports[0].targetPort);
+  const api = deploy.template.spec.containers[0];
   assert.equal(api.readinessProbe.httpGet.path, '/readyz');
   assert.equal(api.livenessProbe.httpGet.path, '/livez');
-  assert.ok(!pod.volumes);
-  assert.equal(job.spec.template.spec.volumes[0].persistentVolumeClaim.readOnly, true);
 });
 
-test('native API mounts the same snapshots as the writer Job, read-only', () => {
-  const resources = parseAllDocuments(
-    execFileSync('kubectl', ['kustomize', '../deploy/k8s-native'], { encoding: 'utf8' }),
-  ).map((doc) => doc.toJS());
+test('role split: public API, internal query and parser with disjoint credentials (K02/K04)', () => {
+  const resources = render('../deploy/k8s-roles');
+  const deployments = resources.filter((x) => x.kind === 'Deployment');
+  assert.equal(deployments.length, 3);
+  const byRole = Object.fromEntries(
+    deployments.map((d) => {
+      new Deployment(d).validate();
+      const container = d.spec.template.spec.containers[0];
+      return [
+        container.env.find((e) => e.name === 'CIMIGRAPH_ROLE').value,
+        { deploy: d, container },
+      ];
+    }),
+  );
+  assert.deepEqual(Object.keys(byRole).sort(), ['api', 'parser', 'query']);
+  // Services select their own pods and stay cluster-internal.
+  for (const service of resources.filter((x) => x.kind === 'Service')) {
+    new Service(service).validate();
+    const owner = byRole[service.metadata.name.split('-')[1]];
+    assert.equal(service.spec.type, 'ClusterIP');
+    assert.deepEqual(service.spec.selector, owner.deploy.spec.selector.matchLabels);
+    assert.equal(service.spec.ports[0].targetPort, owner.container.ports[0].name);
+  }
+  for (const { deploy, container } of Object.values(byRole)) {
+    assert.ok(deploy.spec.replicas >= 1);
+    assert.equal(deploy.spec.template.spec.automountServiceAccountToken, false);
+    assert.equal(container.readinessProbe.httpGet.path, '/readyz');
+    assert.equal(container.livenessProbe.httpGet.path, '/livez');
+  }
+  const envNames = (c) => new Set(c.env.map((e) => e.name));
+  // The gateway process has no database, Git or source-policy access at all.
+  for (const forbidden of ['DATABASE_URL', 'CIMIGRAPH_INDEX_SOURCES', 'GIT_ASKPASS'])
+    assert.ok(!envNames(byRole.api.container).has(forbidden), forbidden);
+  assert.equal(
+    byRole.api.container.env.find((e) => e.name === 'CIMIGRAPH_PARSER_URL').value,
+    'http://cimigraph-parser:8080',
+  );
+  // Internal authentication is a shared secret between the gateway and roles.
+  const internal = (c) =>
+    c.env.find((e) => e.name === 'CIMIGRAPH_INTERNAL_TOKEN')?.valueFrom?.secretKeyRef;
+  assert.equal(internal(byRole.api.container)?.name, 'cimigraph-internal');
+  assert.deepEqual(internal(byRole.api.container), internal(byRole.parser.container));
+  assert.deepEqual(internal(byRole.api.container), internal(byRole.query.container));
+  // K04: only the parser side ever sees approved sources; the query service
+  // carries no Git credentials at all.
+  assert.ok(envNames(byRole.query.container).has('CIMIGRAPH_REDIS_URL'));
+  assert.ok(!envNames(byRole.query.container).has('CIMIGRAPH_INDEX_SOURCES'));
+  assert.ok(!envNames(byRole.query.container).has('GIT_ASKPASS'));
+  assert.ok(envNames(byRole.parser.container).has('CIMIGRAPH_INDEX_SOURCES'));
+  // One schema owner per rollout: exactly one migrate initContainer in total.
+  assert.equal(deployments.filter((d) => d.spec.template.spec.initContainers?.length).length, 1);
+});
+
+test('native overlay mounts the shared snapshots volume read-only on the API', () => {
+  const resources = render('../deploy/k8s-native');
   const deploy = resources.find((x) => x.kind === 'Deployment');
   new Deployment(deploy).validate();
-  const job = parse(
-    execFileSync(
-      'kubectl',
-      [
-        'patch',
-        '--local',
-        '-f',
-        '../deploy/index-job.yaml',
-        '--type=strategic',
-        '--patch-file',
-        '../deploy/index-job-native.patch.yaml',
-        '-o',
-        'yaml',
-      ],
-      { encoding: 'utf8' },
-    ),
+  const container = deploy.spec.template.spec.containers[0];
+  const root = container.env.find((x) => x.name === 'CIMIGRAPH_SNAPSHOT_ROOT').value;
+  const mount = container.volumeMounts.find((x) => x.mountPath === root);
+  assert.equal(root, '/snapshots');
+  assert.equal(mount.readOnly, true);
+  assert.match(container.image, /cimigraph\/cli:/);
+  assert.equal(
+    deploy.spec.template.spec.volumes.find((x) => x.name === mount.name).persistentVolumeClaim
+      .claimName,
+    'cimigraph-snapshots',
   );
-  new Job(job).validate();
-  for (const obj of [deploy, job]) {
-    const spec = obj.spec.template.spec;
-    const container = spec.containers[0];
-    const root = container.env.find((x) => x.name === 'CIMIGRAPH_SNAPSHOT_ROOT').value;
-    const mount = container.volumeMounts.find((x) => x.mountPath === root);
-    assert.equal(root, '/snapshots');
-    assert.equal(!!mount.readOnly, obj === deploy);
-    assert.equal(
-      spec.volumes.find((x) => x.name === mount.name).persistentVolumeClaim.claimName,
-      'cimigraph-snapshots',
-    );
-    assert.match(container.image, /cimigraph\/cli:/);
-    assert.ok(container.env.some((x) => x.name === 'DATABASE_URL'));
-  }
 });
 
-test('bounded indexer pool shares source policy with the API and has no Kubernetes credentials', () => {
+test('bounded indexer pool shares source policy with the parser and has no Kubernetes credentials', () => {
   const data = parse(readFileSync('../deploy/index-workers.yaml', 'utf8'));
   new Deployment(data).validate();
   assert.equal(data.spec.replicas, 2);
@@ -82,9 +108,11 @@ test('bounded indexer pool shares source policy with the API and has no Kubernet
   assert.equal(worker.resources.limits.memory, '4Gi');
   assert.equal(worker.resources.limits.cpu, '2');
   assert.equal(worker.command[1], '/app/enterprise/src/index-worker.js');
-  const api = parse(readFileSync('../deploy/k8s/api.yaml', 'utf8')).spec.template.spec.containers[0];
-  const source = (c) => c.env.find((x) => x.name === 'CIMIGRAPH_INDEX_SOURCES').valueFrom.secretKeyRef.name;
-  assert.equal(source(api), source(worker));
+  const parser = parse(readFileSync('../deploy/k8s-roles/parser.yaml', 'utf8')).spec.template.spec
+    .containers[0];
+  const source = (c) =>
+    c.env.find((x) => x.name === 'CIMIGRAPH_INDEX_SOURCES').valueFrom.secretKeyRef.name;
+  assert.equal(source(parser), source(worker));
   assert.equal(
     pod.volumes.find((v) => v.name === 'snapshots').persistentVolumeClaim.claimName,
     'cimigraph-snapshots',

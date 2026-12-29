@@ -8,7 +8,7 @@ import { once } from 'node:events';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { openDatabase, migrate } from '../src/database.js';
-import { createApi } from '../src/http.js';
+import { createApi } from '../src/service-http.js';
 
 test('compare HTTP impact with native analysis across two committed snapshots', async (t) => {
   const tmp = mkdtempSync(join(tmpdir(), 'cimigraph-native-'));

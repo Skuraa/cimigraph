@@ -1,10 +1,10 @@
-// One disposable process per attempt. Only the parent renews the lease during CLI execution.
-import { execFileSync, spawn } from 'node:child_process';
+// One disposable process per attempt. Only the parent renews the lease; this
+// process runs the engine orchestrator directly (no CLI subprocess), so the
+// executor depends on the engine library, not on the CLI entry point.
+import { execFileSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:fs';
-import { once } from 'node:events';
 import { join, isAbsolute } from 'node:path';
 import { tmpdir } from 'node:os';
-import { fileURLToPath } from 'node:url';
 import { openDatabase } from './database.js';
 import { catalog } from './catalog.js';
 import { indexQueue, sourcePolicy } from './index-queue.js';
@@ -30,22 +30,20 @@ async function execute(db, job, home) {
     previous &&
     existsSync(join(previous, '.git', 'objects')) &&
     existsSync(join(previous, '.cimigraph', 'lbug'));
-  const env = {
-    PATH: process.env.PATH,
-    HOME: home,
-    CIMIGRAPH_HOME: home,
-    CIMIGRAPH_NO_UPDATE_NOTIFIER: '1',
-    CIMIGRAPH_SHARED_STORE: 'off',
-    GIT_CONFIG_NOSYSTEM: '1',
-    GIT_TERMINAL_PROMPT: '0',
-  };
-  for (const k of ['CIMIGRAPH_LBUG_MAX_DB_SIZE', 'CIMIGRAPH_MAX_FILE_SIZE', 'CIMIGRAPH_SKIP_FTS'])
-    if (process.env[k]) env[k] = process.env[k];
+  // The analysis runs in THIS process: scrub service credentials first so the
+  // engine and anything it shells out to cannot see them.
+  for (const key of ['DATABASE_URL', 'CIMIGRAPH_TOKENS']) delete process.env[key];
+  process.env.HOME = home;
+  process.env.CIMIGRAPH_HOME = home;
+  process.env.CIMIGRAPH_NO_UPDATE_NOTIFIER = '1';
+  process.env.CIMIGRAPH_SHARED_STORE = 'off';
+  process.env.GIT_CONFIG_NOSYSTEM = '1';
+  process.env.GIT_TERMINAL_PROMPT = '0';
   mkdirSync(repo);
   // Optional administrator-controlled local mirror for disconnected networks.
   const mirror = JSON.parse(process.env.CIMIGRAPH_INDEX_MIRRORS || '{}')[url];
   if (mirror !== undefined && !isAbsolute(mirror)) throw new Error('Invalid mirror');
-  const gitEnv = { ...env, GIT_ALLOW_PROTOCOL: mirror ? 'file' : 'https' };
+  const gitEnv = { ...process.env, GIT_ALLOW_PROTOCOL: mirror ? 'file' : 'https' };
   if (!mirror && process.env.GIT_ASKPASS) gitEnv.GIT_ASKPASS = process.env.GIT_ASKPASS;
   if (!mirror && process.env.GIT_SSL_CAINFO) gitEnv.GIT_SSL_CAINFO = process.env.GIT_SSL_CAINFO;
   const git = (...args) =>
@@ -71,7 +69,9 @@ async function execute(db, job, home) {
     ).trim();
   const { getStoragePaths, loadMeta, saveMeta } =
     await import('../../cimigraph/dist/storage/repo-manager.js');
-  const { getIndexIncompleteReasons } = await import('../../cimigraph/dist/core/index-freshness.js');
+  const { getIndexIncompleteReasons } =
+    await import('../../cimigraph/dist/core/index-freshness.js');
+  const { getDefaultBranch } = await import('../../cimigraph/dist/storage/git.js');
   const { storagePath, lbugPath } = getStoragePaths(repo);
   const priorDir = previous && join(previous, '.cimigraph');
   const base = reuse && (await loadMeta(priorDir));
@@ -82,7 +82,10 @@ async function execute(db, job, home) {
     base.storagePath === priorDir &&
     !getIndexIncompleteReasons(base).length;
   const ref = 'refs/heads/' + branch;
-  if (verified && git('ls-remote', '--refs', '--', mirror || url, ref).split('\t')[0] === old.lastCommit) {
+  if (
+    verified &&
+    git('ls-remote', '--refs', '--', mirror || url, ref).split('\t')[0] === old.lastCommit
+  ) {
     const commit = old.lastCommit;
     await queue.heartbeat(job, 'unchanged', 95, commit, 'unchanged');
     rmSync(repo, { force: true, recursive: true });
@@ -99,7 +102,9 @@ async function execute(db, job, home) {
   const commit = git('rev-parse', '--verify', 'FETCH_HEAD^{commit}');
   const entries = git('ls-tree', '-r', '-z', commit).split('\0');
   if (
-    entries.some((r) => r.startsWith('120000 ') || r.startsWith('160000 ') || /\t\.cimigraph(\/|$)/i.test(r))
+    entries.some(
+      (r) => r.startsWith('120000 ') || r.startsWith('160000 ') || /\t\.cimigraph(\/|$)/i.test(r),
+    )
   )
     throw new Error('Unsupported Git tree');
   git('checkout', '--quiet', '--detach', commit);
@@ -118,42 +123,63 @@ async function execute(db, job, home) {
     await saveMeta(storagePath, { ...base, repoPath: repo, storagePath });
   }
   await queue.heartbeat(job, 'analyze', 30, commit, incremental ? 'incremental' : 'full');
-  const flags = incremental ? [] : ['--force'];
-  if (process.env.CIMIGRAPH_INDEX_PDG === '1') flags.push('--pdg');
-  const cli = spawn(
-    process.execPath,
-    [
-      fileURLToPath(new URL('../../cimigraph/dist/cli/index.js', import.meta.url)),
-      'analyze',
-      repo,
-      '--name',
-      job.owner,
-      '--index-only',
-      ...flags,
-    ],
-    { env, cwd: repo, stdio: ['ignore', 'ignore', 'pipe'] },
-  );
-  // Persist monotonic milestones only. Raw CLI output can contain repository data.
+  // The engine orchestrator, called in-process with the options the CLI would
+  // have assembled for `analyze <repo> --index-only --name <owner> [--force]`.
+  const { runFullAnalysis } = await import('../../cimigraph/dist/core/run-analyze.js');
+  const { resolveHostAnalysisResources, analysisMayEmbed } =
+    await import('../../cimigraph/dist/core/analysis-host-resources.js');
+  // .cimigraphrc route aliases/wrappers must survive the in-process switch —
+  // same resolution the server-side launcher performs for its own worker.
+  const { loadAnalyzeConfig } = await import('../../cimigraph/dist/cli/analyze-config.js');
+  const config = loadAnalyzeConfig(repo);
+  const heapMb = Number(process.env.CIMIGRAPH_INDEX_ANALYZE_HEAP_MB) || 4096;
+  const resources = resolveHostAnalysisResources({
+    mainHeapMb: heapMb,
+    includeEmbeddings: await analysisMayEmbed(repo, { force: !incremental }),
+  });
+  // Persist monotonic milestones only. Raw engine output can contain repository data.
   let progress = 30;
   let writes = Promise.resolve(),
     failed = false;
-  cli.stderr.setEncoding('utf8');
-  cli.stderr.on('data', (chunk) => {
-    for (const match of chunk.matchAll(/(\d{1,3})%\s*\|/g)) {
-      const next = Math.min(84, 30 + Math.floor(Number(match[1]) * 0.54));
-      if (next <= progress) continue;
-      progress = next;
-      writes = writes
-        .then(() => queue.heartbeat(job, 'analyze', next))
-        .catch(() => {
-          failed = true;
-        });
-    }
-  });
-  const [code] = await once(cli, 'close');
+  const analysis = await runFullAnalysis(
+    repo,
+    {
+      force: !incremental,
+      useParseCache: true,
+      skipAgentsMd: true, // --index-only: no file injection
+      skipSkills: true,
+      refreshCounts: true,
+      registryName: job.owner,
+      pdg: process.env.CIMIGRAPH_INDEX_PDG === '1',
+      primaryWorktreeBranch: branch,
+      defaultBranch: getDefaultBranch(repo) ?? 'main',
+      routeHookConfig: {
+        routeFrameworkAliases: config?.routeFrameworkAliases,
+        routeHandlerWrappers: config?.routeHandlerWrappers,
+      },
+      graphPublication: 'auto',
+      resources,
+      // This process exits right after publishing to PostgreSQL; skipping the
+      // native close avoids LadybugDB's post-write destructor double-free.
+      skipNativeCloseOnExit: true,
+    },
+    {
+      onProgress: (_phase, percent) => {
+        if (!Number.isFinite(percent) || percent < 0) return;
+        const next = Math.min(84, 30 + Math.floor(percent * 0.54));
+        if (next <= progress) return;
+        progress = next;
+        writes = writes
+          .then(() => queue.heartbeat(job, 'analyze', next))
+          .catch(() => {
+            failed = true;
+          });
+      },
+    },
+  );
   await writes;
-  if (code !== 0 || failed) throw new Error('Analysis failed or lease lost');
-  const meta = await loadMeta(storagePath);
+  if (failed) throw new Error('Analysis failed or lease lost');
+  const meta = await loadMeta(analysis.storagePath || storagePath);
   if (!meta || meta.lastCommit !== commit || getIndexIncompleteReasons(meta).length)
     throw new Error('Incomplete index');
   await queue.heartbeat(job, 'publish', 85);

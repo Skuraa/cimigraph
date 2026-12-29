@@ -1,0 +1,16 @@
+# Role-split deployment (K02): the public API gateway fronts the internal
+# query and parser services, each scaling independently behind its own
+# ClusterIP Service; the indexer pool and its limits are unchanged
+# (deploy/index-workers.yaml). All role Deployments use the same API image,
+# selected by CIMIGRAPH_ROLE.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - api.yaml
+  - query.yaml
+  - parser.yaml
+  - services.yaml
+images:
+  - name: cimigraph-api
+    newName: registry.example.com/cimigraph/api
+    newTag: 1.0.0

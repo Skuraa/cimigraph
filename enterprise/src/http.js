@@ -1,13 +1,9 @@
-import { impactJobs } from './impact-jobs.js';
-import { key } from './projection.js';
-import { indexQueue } from './index-queue.js';
-import { nativeQuery } from './native.js';
-import { graphOperations, graphQuery, replaceLinks } from './query.js';
 import { createServer } from 'node:http';
-import { timingSafeEqual } from 'node:crypto';
-import { ApiError, catalog, identifier } from './catalog.js';
+import { randomUUID, timingSafeEqual } from 'node:crypto';
+import { pipeline } from 'node:stream/promises';
+import { ApiError, identifier } from './api-error.js';
 
-function authorize(tokens, req, kb, readOnly = false, indexing = false) {
+export function authorize(tokens, req, kb, readOnly = false, indexing = false) {
   const provided = Buffer.from(req.headers.authorization || '');
   for (const { token, knowledgeBases, write, engine, index, indexAdmin } of tokens) {
     const expected = Buffer.from('Bearer ' + token);
@@ -53,7 +49,7 @@ export function parseTokens(raw) {
   return tokens;
 }
 
-function send(res, status, value) {
+export function send(res, status, value) {
   res.writeHead(status, {
     'Content-Type': 'application/json; charset=utf-8',
     'Cache-Control': 'no-store',
@@ -61,7 +57,7 @@ function send(res, status, value) {
   res.end(typeof value === 'string' ? value : JSON.stringify(value));
 }
 
-async function readBody(req, max) {
+export async function readBody(req, max) {
   if (req.headers['content-type']?.split(';')[0].trim() !== 'application/json') {
     throw new ApiError(415, 'Expected application/json');
   }
@@ -83,177 +79,130 @@ async function readBody(req, max) {
   return body;
 }
 
-async function readGraph(req) {
-  const body = await readBody(req, 8 * 1024 * 1024);
-  if (!Array.isArray(body?.nodes) || !Array.isArray(body.relationships)) {
-    throw new ApiError(400, 'Expected nodes and relationships arrays');
-  }
-  function* records() {
-    const ids = new Set();
-    for (const data of body.nodes) {
-      if (ids.has(data?.id)) throw new ApiError(400, 'Duplicate node');
-      ids.add(data?.id);
-      yield { type: 'node', data };
-    }
-    for (const data of body.relationships) {
-      if (!ids.has(data?.sourceId) || !ids.has(data?.targetId))
-        throw new ApiError(400, 'Unknown endpoint');
-      yield { type: 'relationship', data };
-    }
-  }
-  return { info: body, records: records() };
+export function internalToken(value, tokens) {
+  if (
+    typeof value !== 'string' ||
+    !/^[!-~]{32,256}$/.test(value) ||
+    tokens.some((t) => t.token === value)
+  )
+    throw new Error('Set a distinct CIMIGRAPH_INTERNAL_TOKEN (32–256 printable characters)');
+  return value;
 }
 
-export function createApi(db, tokens, policy) {
-  const reports = impactJobs(db);
-  const jobs = indexQueue(db, policy);
-  const store = catalog(db);
+function origin(raw) {
+  const url = new URL(raw);
+  if (
+    !['http:', 'https:'].includes(url.protocol) ||
+    url.username ||
+    url.password ||
+    url.pathname !== '/' ||
+    url.search ||
+    url.hash
+  )
+    throw new Error('Expected internal HTTP service origin');
+  return url.origin;
+}
+
+// Classify the operation, not a substring: a graph may itself be named index-jobs.
+function destination(tokens, req, path) {
+  if (path === '/api/v1/index-limits') {
+    authorize(tokens, req, null);
+    return { role: 'parser', max: 1024 };
+  }
+  const match = /^\/api\/v1\/knowledge-bases\/([^/]+)\/(.+)$/.exec(path);
+  if (!match) throw new ApiError(404, 'Route not found');
+  const kb = identifier(match[1]),
+    op = match[2];
+  const index =
+    /^index-jobs(?:\/[^/]+(?:\/(?:cancel|retry|events))?)?$|^graphs\/[^/]+\/index-(?:source|jobs)$/.test(
+      op,
+    );
+  const graph = /^graphs\/[^/]+$/.test(op);
+  const links = /^(?:graphs\/[^/]+\/)?links$/.test(op);
+  const write = links || (graph && req.method !== 'GET');
+  const engine = authorize(tokens, req, kb, !write, index);
+  if (/^(?:graphs\/[^/]+\/)?tools\//.test(op) && !engine)
+    throw new ApiError(403, 'Engine access required');
+  return {
+    role: index || write ? 'parser' : 'query',
+    max: index ? 8192 : graph ? 8 * 1024 * 1024 : links ? 1024 * 1024 : 64 * 1024,
+    empty: index && /^index-jobs\/[^/]+\/(cancel|retry)$/.test(op),
+  };
+}
+
+// No database, engine, filesystem or background job dependencies in the public process.
+export function createGateway(tokens, { parser, query, internal, maxActive = 128 }) {
+  const origins = { parser: origin(parser), query: origin(query) };
+  internalToken(internal, tokens);
+  if (!Number.isSafeInteger(maxActive) || maxActive < 1) throw new Error('Invalid API concurrency');
+  const active = { parser: 0, query: 0 };
   const server = createServer(async (req, res) => {
+    const id = randomUUID();
+    res.setHeader('x-request-id', id);
+    const controller = new AbortController();
+    res.once('close', () => controller.abort());
+    let acquired, timer;
     try {
       const url = new URL(req.url, 'http://localhost');
-      if (req.method === 'GET' && url.pathname === '/livez') return send(res, 200, { ok: true });
-      if (req.method === 'GET' && url.pathname === '/readyz') {
-        await db.query(
-          'SELECT g.storage_id FROM cimigraph_graphs g, cimigraph_reports, cimigraph_results, cimigraph_versions, cimigraph_nodes, cimigraph_edges, cimigraph_links, cimigraph_index_jobs, cimigraph_sources, cimigraph_index_limits LIMIT 0',
-        );
+      if (req.method === 'GET' && ['/livez', '/readyz'].includes(url.pathname))
         return send(res, 200, { ok: true });
+      const { role, max, empty } = destination(tokens, req, url.pathname);
+      if (active[role] >= maxActive) throw new ApiError(429, 'Service capacity reached');
+      acquired = role;
+      active[role]++;
+      const headers = {
+        'x-request-id': id,
+        'x-cimigraph-internal': internal,
+        authorization: req.headers.authorization,
+      };
+      for (const name of ['if-match', 'last-event-id'])
+        if (req.headers[name]) headers[name] = req.headers[name];
+      let body;
+      if (['POST', 'PUT'].includes(req.method) && !empty) {
+        if (Number(req.headers['content-length']) > max)
+          throw new ApiError(413, 'Request too large');
+        body = JSON.stringify(await readBody(req, max));
+        headers['content-type'] = 'application/json';
+      } else if (req.headers['transfer-encoding'] || Number(req.headers['content-length']) > 0) {
+        throw new ApiError(400, 'Unexpected request body');
       }
-      if (url.pathname === '/api/v1/index-limits') {
-        authorize(tokens, req, null);
-        if (req.method === 'GET') return send(res, 200, await jobs.capacity());
-        if (req.method === 'PUT')
-          return send(res, 200, await jobs.capacity(await readBody(req, 1024)));
-        throw new ApiError(405, 'Method not allowed');
+      timer = setTimeout(() => controller.abort(), 35000);
+      const upstream = await fetch(origins[role] + url.pathname + url.search, {
+        method: req.method,
+        headers,
+        body,
+        signal: controller.signal,
+        redirect: 'error',
+      });
+      for (const name of [
+        'content-type',
+        'cache-control',
+        'location',
+        'etag',
+        'retry-after',
+        'www-authenticate',
+      ]) {
+        const value = upstream.headers.get(name);
+        if (value !== null) res.setHeader(name, value);
       }
-      const report = /^\/api\/v1\/knowledge-bases\/([^/]+)\/impact-jobs(?:\/([^/]+))?$/.exec(
-        url.pathname,
-      );
-      if (report) {
-        const kb = identifier(report[1]);
-        authorize(tokens, req, kb, true);
-        const requester = key(req.headers.authorization);
-        if (!report[2] && req.method === 'POST') {
-          const result = await reports.submit(kb, requester, await readBody(req, 64 * 1024));
-          if (!result.jobId) return send(res, 200, result);
-          res.setHeader('Location', url.pathname + '/' + result.jobId);
-          return send(res, 202, result);
-        }
-        if (report[2] && ['GET', 'DELETE'].includes(req.method)) {
-          const params = url.searchParams;
-          return send(
-            res,
-            200,
-            await reports.read(
-              kb,
-              requester,
-              identifier(report[2]),
-              Number(params.get('cursor') ?? 0),
-              Number(params.get('limit') ?? 50),
-              req.method === 'DELETE',
-            ),
-          );
-        }
-        throw new ApiError(405, 'Method not allowed');
+      if (upstream.headers.get('content-type')?.startsWith('text/event-stream')) {
+        clearTimeout(timer);
+        timer = setTimeout(() => controller.abort(), 3600000);
       }
-      const task =
-        /^\/api\/v1\/knowledge-bases\/([^/]+)\/(?:graphs\/([^/]+)\/(index-jobs|index-source)|index-jobs(?:\/([^/]+))?)$/.exec(
-          url.pathname,
-        );
-      if (task) {
-        const kb = identifier(task[1]),
-          graph = task[2] && identifier(task[2]);
-        authorize(tokens, req, kb, true, true);
-        if (task[3] === 'index-source') {
-          if (req.method === 'GET') return send(res, 200, await jobs.binding(kb, graph));
-          if (req.method === 'DELETE') {
-            await jobs.unbind(kb, graph, identifier(url.searchParams.get('sourceId')));
-            return send(res, 204);
-          }
-        } else if (req.method === 'GET') {
-          if (task[4]) return send(res, 200, await jobs.get(kb, identifier(task[4])));
-          return send(
-            res,
-            200,
-            await jobs.list(kb, graph, Number(url.searchParams.get('limit') ?? 50)),
-          );
-        } else if (graph && req.method === 'POST') {
-          const job = await jobs.submit(kb, graph, await readBody(req, 8192));
-          res.setHeader('Location', '/api/v1/knowledge-bases/' + kb + '/index-jobs/' + job.jobId);
-          return send(res, 202, job);
-        }
-        throw new ApiError(405, 'Method not allowed');
+      res.writeHead(upstream.status);
+      if (upstream.body) await pipeline(upstream.body, res);
+      else res.end();
+    } catch (error) {
+      if (res.destroyed || res.headersSent) return res.destroy();
+      if (error instanceof ApiError) {
+        if (error.status === 429) res.setHeader('Retry-After', '10');
+        if (error.status === 401) res.setHeader('WWW-Authenticate', 'Bearer');
+        return send(res, error.status, { error: error.message });
       }
-      const action =
-        /^\/api\/v1\/knowledge-bases\/([^/]+)\/(?:graphs\/([^/]+)\/)?(symbols\/search|impact|context|trace|callers|callees|links|tools\/[a-z_]+)$/.exec(
-          url.pathname,
-        );
-      if (action) {
-        const kb = identifier(action[1]),
-          graph = action[2] && identifier(action[2]),
-          op = action[3];
-        const mutation = op === 'links';
-        const engine = authorize(tokens, req, kb, !mutation);
-        if (req.method !== (mutation ? 'PUT' : 'POST'))
-          throw new ApiError(405, 'Method not allowed');
-        const body = await readBody(req, mutation ? 1024 * 1024 : 64 * 1024);
-        if (graph && body.graphId !== undefined && graph !== body.graphId)
-          throw new ApiError(400, 'Conflicting graphId');
-        if (graph) body.graphId = graph;
-        if (mutation) return send(res, 200, await replaceLinks(db, kb, identifier(graph), body));
-        if (graphOperations.has(op)) return send(res, 200, await graphQuery(db, kb, op, body));
-        if (!engine) throw new ApiError(403, 'Engine access required');
-        return send(res, 200, await nativeQuery(store, kb, op.slice(6), body));
-      }
-      const route =
-        /^\/api\/v1\/knowledge-bases\/([^/]+)\/graphs(?:\/([^/]+)(?:\/pages\/(\d+))?)?$/.exec(
-          url.pathname,
-        );
-      if (!route) throw new ApiError(404, 'Route not found');
-      const kb = identifier(route[1]);
-      authorize(tokens, req, kb);
-      const id = route[2] && identifier(route[2]);
-      const params = url.searchParams;
-      if (req.method === 'GET') {
-        if (!id) {
-          const limit = Number(params.get('limit') ?? '50');
-          if (!Number.isInteger(limit) || limit < 1 || limit > 200)
-            throw new ApiError(400, 'Invalid limit');
-          const after = params.has('cursor') ? identifier(params.get('cursor')) : '';
-          return send(res, 200, await store.list(kb, after, limit));
-        }
-        if (route[3]) {
-          const page = Number(route[3]);
-          if (page > 2147483647) throw new ApiError(400, 'Invalid page');
-          return send(res, 200, await store.page(kb, id, identifier(params.get('revision')), page));
-        }
-        const graph = await store.get(kb, id);
-        res.setHeader('ETag', '"' + graph.revision + '"');
-        return send(res, 200, graph);
-      }
-      if (!id || route[3]) throw new ApiError(405, 'Method not allowed');
-      const condition = req.headers['if-match'];
-      const revision = condition?.match(/^"([a-f0-9-]{36})"$/)?.[1];
-      if (condition !== undefined && !revision) throw new ApiError(400, 'Invalid If-Match');
-      if (req.method === 'PUT') {
-        const { info, records } = await readGraph(req);
-        const result = await store.publish(kb, id, info, records, revision);
-        res.setHeader('ETag', '"' + result.revision + '"');
-        return send(res, revision ? 200 : 201, result);
-      }
-      if (req.method === 'DELETE') {
-        if (!revision) throw new ApiError(428, 'If-Match required');
-        await store.remove(kb, id, revision);
-        return send(res, 204);
-      }
-      throw new ApiError(405, 'Method not allowed');
-    } catch (err) {
-      if (err instanceof ApiError) {
-        if (err.status === 429) res.setHeader('Retry-After', '10');
-        if (err.status === 401) res.setHeader('WWW-Authenticate', 'Bearer');
-        return send(res, err.status, { error: err.message });
-      }
-      console.error('Request failed', err.code ?? err.name);
-      return send(res, 503, { error: 'Service unavailable' });
+      send(res, controller.signal.aborted ? 504 : 503, { error: 'Service unavailable' });
+    } finally {
+      clearTimeout(timer);
+      if (acquired) active[acquired]--;
     }
   });
   server.requestTimeout = 30000;

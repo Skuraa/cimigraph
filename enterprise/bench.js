@@ -5,7 +5,7 @@ import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import assert from 'node:assert/strict';
 import { openDatabase, migrate } from './src/database.js';
-import { createApi, parseTokens } from './src/http.js';
+import { createApi, parseTokens } from './src/service-http.js';
 
 const size = Number(process.env.GRAPHS || 50000);
 const rounds = Number(process.env.ROUNDS || 40);

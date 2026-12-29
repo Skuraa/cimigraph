@@ -7,7 +7,7 @@ import { once } from 'node:events';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { openDatabase, migrate } from '../src/database.js';
-import { createApi, parseTokens } from '../src/http.js';
+import { createApi, parseTokens } from '../src/service-http.js';
 
 test('analyze a real Git repository, publish, query, change code and refresh', async t => {
   const tmp = mkdtempSync(join(tmpdir(), 'cimigraph-e2e-'));

@@ -1,38 +1,51 @@
-// Import this module from the knowledge-base service. No database or cluster permissions needed.
+// Import this module from the knowledge-base service. No database or cluster
+// permissions needed. The platform owns WHEN to refresh and WHICH repository:
+// every submit carries the authorized Git URL and branch, and cimigraph
+// decides binding vs refresh from its stored source (no trigger parameter).
 import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 
 function id(s) {
-  if (typeof s !== 'string' || !/^[A-Za-z0-9_-][A-Za-z0-9_.-]{0,127}$/.test(s)) throw new Error('Invalid ID');
+  if (typeof s !== 'string' || !/^[A-Za-z0-9_-][A-Za-z0-9_.-]{0,127}$/.test(s))
+    throw new Error('Invalid ID');
   return s;
 }
 
 export function indexingClient({ baseUrl, token, knowledgeBaseId, graphId }) {
   const kb = baseUrl.replace(/\/$/, '') + '/api/v1/knowledge-bases/' + id(knowledgeBaseId);
   const graph = kb + '/graphs/' + id(graphId);
-  async function request(url, body) {
+  async function request(url, body, method) {
     const r = await fetch(url, {
-      method: body ? 'POST' : 'GET',
+      method: method || (body ? 'POST' : 'GET'),
       redirect: 'error',
       signal: AbortSignal.timeout(15000),
       headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
       body: body && JSON.stringify(body),
     });
-    if (!r.ok) throw Object.assign(new Error('Index API returned ' + r.status), { status: r.status });
-    return r.json();
+    if (!r.ok)
+      throw Object.assign(new Error('Index API returned ' + r.status), { status: r.status });
+    return r.status === 204 ? null : r.json();
   }
-  const submit = (b) => request(graph + '/index-jobs', b);
+  // The single build entry point: repository and branch on every request.
+  const submit = (requestId, gitUrl, branch, full = false) =>
+    request(graph + '/index-jobs', { requestId, gitUrl, branch, full });
   const key = (...parts) =>
     createHash('sha256')
       .update(JSON.stringify([graphId, ...parts]))
       .digest('hex');
+  // Convenience wrappers for platform callers: resolve the bound source, then
+  // submit against it. The server still re-verifies the binding.
+  const refresh = (requestId, full = false) =>
+    request(graph + '/index-source').then((s) => submit(requestId, s.gitUrl, s.branch, full));
   return {
-    bind: (gitUrl, branch, requestId) => submit({ trigger: 'bind', gitUrl, branch, requestId }),
-    refresh: (requestId, full = false) => submit({ trigger: 'manual', requestId, full }),
+    submit,
+    refresh,
     status: (jobId) => request(kb + '/index-jobs/' + id(jobId)),
     list: () => request(graph + '/index-jobs'),
     source: () => request(graph + '/index-source'),
-    scheduled: (slot) => submit({ trigger: 'scheduled', requestId: key('scheduled', slot) }),
-    push: (eventId) => submit({ trigger: 'push', requestId: key('push', eventId) }),
+    unbind: (sourceId) =>
+      request(graph + '/index-source?sourceId=' + id(sourceId), undefined, 'DELETE'),
+    scheduled: (slot) => refresh(key('scheduled', slot)),
+    push: (eventId) => refresh(key('push', eventId)),
   };
 }
 
@@ -62,10 +75,14 @@ export function githubWebhook(client, secret) {
       if (req.headers['x-github-event'] !== 'push') return send(204);
       const data = JSON.parse(bytes.toString('utf8'));
       const { gitUrl, branch, sourceId } = await client.source();
-      if (data?.repository?.clone_url !== gitUrl || data.ref !== 'refs/heads/' + branch || data.deleted)
+      if (
+        data?.repository?.clone_url !== gitUrl ||
+        data.ref !== 'refs/heads/' + branch ||
+        data.deleted
+      )
         return send(204);
       // Digest of signed bytes, independent of mutable delivery headers.
-      await client.push(sourceId + '-' + digest.toString('hex'));
+      await client.submit(sourceId + '-' + digest.toString('hex'), gitUrl, branch);
       send(202);
     } catch (e) {
       send(e instanceof SyntaxError ? 400 : e.status === 429 ? 429 : 503);
@@ -75,7 +92,8 @@ export function githubWebhook(client, secret) {
 
 // All KB replicas use the same UTC time bucket. Retry a failed enqueue on the next tick.
 export function startSchedule(client, minutes, onError = (err) => console.error(err.message)) {
-  if (!Number.isInteger(minutes) || minutes < 1 || minutes > 525600) throw new Error('Invalid interval');
+  if (!Number.isInteger(minutes) || minutes < 1 || minutes > 525600)
+    throw new Error('Invalid interval');
   let lastSlot,
     pending = false;
   async function tick() {

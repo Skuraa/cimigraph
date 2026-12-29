@@ -5,7 +5,7 @@ import { randomUUID } from 'node:crypto';
 import { migrate, openDatabase } from '../src/database.js';
 import { catalog } from '../src/catalog.js';
 import { graphQuery, replaceLinks } from '../src/query.js';
-import { createApi } from '../src/http.js';
+import { createApi } from '../src/service-http.js';
 import { impactJobs } from '../src/impact-jobs.js';
 import { collectVersions } from '../src/versions.js';
 

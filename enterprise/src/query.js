@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { ApiError, catalog, identifier } from './catalog.js';
 import { batch, key } from './projection.js';
+import { queryCache, stableKey } from './cache.js';
 
 const bad = (msg) => {
   throw new ApiError(400, msg);
@@ -382,86 +383,111 @@ export async function queryScope(query, kb, b) {
 
 export async function graphQuery(db, kb, op, b, resolveOnly = false) {
   validate(op, b);
-  return db.read(async (query) => {
-    const { verify, snapshot } = await queryScope(query, kb, b);
+  // The snapshot (graph + link revisions across the knowledge base) keys the
+  // optional cache and is re-resolved inside the query transaction below: the
+  // answer and the snapshot it is cached under always come from one consistent
+  // database view, and a concurrent publish retries rather than caching a new
+  // result under an old revision (or vice versa).
+  const changed = Symbol('knowledge base changed');
+  for (let attempt = 0; ; attempt++) {
+    const { snapshot } = await db.read((query) => queryScope(query, kb, b));
     const base = { knowledgeBaseId: kb, engine: 'projection', snapshot };
-    if (op === 'symbols/search') {
-      return {
-        ...base,
-        ...(await find(
+    const cache = queryCache();
+    const cached = cache && !resolveOnly ? stableKey(kb, op, snapshot, b) : null;
+    if (cached) {
+      const hit = await cache.get(cached);
+      if (hit) return hit;
+    }
+    try {
+      const result = await db.read(async (query) => {
+        const { verify, snapshot: bound } = await queryScope(query, kb, b);
+        if (bound !== snapshot) throw changed;
+
+        if (op === 'symbols/search') {
+          return {
+            ...base,
+            ...(await find(
+              query,
+              kb,
+              {
+                graphId: b.graphId,
+                name: text(b.query, 'query'),
+                exact: b.exact,
+                kind: b.kind,
+                filePath: b.filePath,
+                excludeTests: b.includeTests === false,
+              },
+              b.limit ?? 30,
+              b.offset ?? 0,
+            )),
+          };
+        }
+        const trace = op === 'trace';
+        const target = await resolve(
           query,
           kb,
-          {
-            graphId: b.graphId,
-            name: text(b.query, 'query'),
-            exact: b.exact,
-            kind: b.kind,
-            filePath: b.filePath,
-            excludeTests: b.includeTests === false,
-          },
-          b.limit ?? 30,
-          b.offset ?? 0,
-        )),
-      };
-    }
-    const trace = op === 'trace';
-    const target = await resolve(
-      query,
-      kb,
-      trace
-        ? { graphId: b.graphId, uid: b.fromUid, name: b.from, filePath: b.fromFile }
-        : {
-            graphId: b.graphId,
-            uid: b.targetUid ?? b.target_uid,
-            name: b.target,
-            filePath: b.filePath ?? b.file_path,
-            kind: b.kind,
-            className: b.className,
-          },
-    );
-    if (target.status) return { ...base, ...target, field: trace ? 'from' : 'target' };
-    if (resolveOnly) return { ...base, target };
-    const direction = b.direction ?? (trace ? 'downstream' : 'upstream');
-    const types = b.relationTypes ?? (trace ? ['CALLS'] : defaultTypes);
-    if (trace) {
-      const id = b.toGraphId ?? target.graphId;
-      if (id !== target.graphId) {
-        check(b.crossRepository, 'Enable crossRepository');
-        await verify(id);
-      }
-      const end = await resolve(query, kb, {
-        graphId: id,
-        name: b.to,
-        uid: b.toUid,
-        filePath: b.toFile,
+          trace
+            ? { graphId: b.graphId, uid: b.fromUid, name: b.from, filePath: b.fromFile }
+            : {
+                graphId: b.graphId,
+                uid: b.targetUid ?? b.target_uid,
+                name: b.target,
+                filePath: b.filePath ?? b.file_path,
+                kind: b.kind,
+                className: b.className,
+              },
+        );
+        if (target.status) return { ...base, ...target, field: trace ? 'from' : 'target' };
+        if (resolveOnly) return { ...base, target };
+        const direction = b.direction ?? (trace ? 'downstream' : 'upstream');
+        const types = b.relationTypes ?? (trace ? ['CALLS'] : defaultTypes);
+        if (trace) {
+          const id = b.toGraphId ?? target.graphId;
+          if (id !== target.graphId) {
+            check(b.crossRepository, 'Enable crossRepository');
+            await verify(id);
+          }
+          const end = await resolve(query, kb, {
+            graphId: id,
+            name: b.to,
+            uid: b.toUid,
+            filePath: b.toFile,
+          });
+          if (end.status) return { ...base, ...end, field: 'to' };
+          return {
+            ...base,
+            from: target,
+            to: end,
+            ...(await walk(query, kb, b, target, direction, types, b.maxDepth ?? 5, end)),
+          };
+        }
+        if (op === 'context')
+          return {
+            ...base,
+            target,
+            upstream: await walk(query, kb, b, target, 'upstream', types, 1),
+            downstream: await walk(query, kb, b, target, 'downstream', types, 1),
+          };
+        const impact = op === 'impact';
+        return {
+          ...base,
+          ...(await walk(
+            query,
+            kb,
+            b,
+            target,
+            impact ? direction : op === 'callers' ? 'upstream' : 'downstream',
+            impact ? types : ['CALLS'],
+            impact ? (b.maxDepth ?? 3) : 1,
+          )),
+        };
       });
-      if (end.status) return { ...base, ...end, field: 'to' };
-      return {
-        ...base,
-        from: target,
-        to: end,
-        ...(await walk(query, kb, b, target, direction, types, b.maxDepth ?? 5, end)),
-      };
+      if (cached) await cache.set(cached, result);
+      return result;
+    } catch (error) {
+      if (error !== changed) throw error;
+      // A publish raced the query twice in a row — surface it instead of looping.
+      if (attempt >= 2) throw new ApiError(409, 'Knowledge base changed. Restart the query.');
     }
-    if (op === 'context')
-      return {
-        ...base,
-        target,
-        upstream: await walk(query, kb, b, target, 'upstream', types, 1),
-        downstream: await walk(query, kb, b, target, 'downstream', types, 1),
-      };
-    const impact = op === 'impact';
-    return {
-      ...base,
-      ...(await walk(
-        query,
-        kb,
-        b,
-        target,
-        impact ? direction : op === 'callers' ? 'upstream' : 'downstream',
-        impact ? types : ['CALLS'],
-        impact ? (b.maxDepth ?? 3) : 1,
-      )),
-    };
-  });
+  }
 }

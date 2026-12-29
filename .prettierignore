@@ -17,3 +17,5 @@ cimigraph-web/test-results/
 .swarm/
 assets/
 repomix-output*
+# Helm templates are Go templates, not YAML until rendered.
+deploy/chart/templates/

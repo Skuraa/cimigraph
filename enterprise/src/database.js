@@ -1,5 +1,5 @@
 import { migrateImpact } from './impact-jobs.js';
-import { migrateQueue } from './index-queue.js';
+import { migrateQueue, migrateQueueV3, migrateQueueV4 } from './index-queue.js';
 import { migrateVersions } from './versions.js';
 // The catalogue only needs parameterized statements and one transactional writer.
 // Both drivers return arrays of rows and use '?' for bound values.
@@ -87,20 +87,33 @@ export async function migrate(db) {
     // Reissuing CREATE INDEX IF NOT EXISTS still takes a ShareLock on
     // PostgreSQL. Avoid conflicting with another replica publishing data.
     await query('CREATE TABLE IF NOT EXISTS cimigraph_schema (version INTEGER PRIMARY KEY)');
-    if ((await query('SELECT version FROM cimigraph_schema WHERE version=2')).length) return;
-    const collation = db.driver === 'postgres' ? 'COLLATE "C"' : 'COLLATE BINARY';
-    await query(`CREATE TABLE IF NOT EXISTS cimigraph_graphs (
-      graph_id TEXT ${collation} PRIMARY KEY,
-      kb_id TEXT ${collation} NOT NULL,
-      revision TEXT NOT NULL,
-      metadata TEXT NOT NULL
-    )`);
-    await query(
-      'CREATE INDEX IF NOT EXISTS cimigraph_kb_graph ON cimigraph_graphs(kb_id,graph_id)',
-    );
-    await migrateVersions(db, query, collation);
-    await migrateQueue(query);
-    await migrateImpact(query);
-    await query('INSERT INTO cimigraph_schema VALUES (2)');
+    const has = async (v) =>
+      (await query('SELECT version FROM cimigraph_schema WHERE version=?', [v])).length;
+    if (!(await has(2))) {
+      const collation = db.driver === 'postgres' ? 'COLLATE "C"' : 'COLLATE BINARY';
+      await query(`CREATE TABLE IF NOT EXISTS cimigraph_graphs (
+        graph_id TEXT ${collation} PRIMARY KEY,
+        kb_id TEXT ${collation} NOT NULL,
+        revision TEXT NOT NULL,
+        metadata TEXT NOT NULL
+      )`);
+      await query(
+        'CREATE INDEX IF NOT EXISTS cimigraph_kb_graph ON cimigraph_graphs(kb_id,graph_id)',
+      );
+      await migrateVersions(db, query, collation);
+      await migrateQueue(query);
+      await migrateImpact(query);
+      await query('INSERT INTO cimigraph_schema VALUES (2)');
+    }
+    // v3: task cancellation flag. Idempotent — safe to re-run on any replica.
+    if (!(await has(3))) {
+      await migrateQueueV3(db, query);
+      await query('INSERT INTO cimigraph_schema VALUES (3)');
+    }
+    // v4: per-knowledge-base concurrency quota. Same idempotent pattern.
+    if (!(await has(4))) {
+      await migrateQueueV4(db, query);
+      await query('INSERT INTO cimigraph_schema VALUES (4)');
+    }
   });
 }

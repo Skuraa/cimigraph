@@ -1,43 +1,53 @@
-import { impactJobs } from './impact-jobs.js';
-import { collectVersions } from './versions.js';
-import { setTimeout as sleep } from 'node:timers/promises';
-import { openDatabase } from './database.js';
-import { createApi, parseTokens } from './http.js';
+// Role-selectable entry point. The same image serves every deployment shape:
+//   CIMIGRAPH_ROLE=api     the public API — authentication, limits, routing and
+//                          error mapping only. No database, engine, Git or
+//                          background work is loaded in this process.
+//   CIMIGRAPH_ROLE=query   the query service — published graphs, analysis,
+//                          reports and read-only native tools.
+//   CIMIGRAPH_ROLE=parser  the parser service — index submission, status,
+//                          sources, limits and graph writes; reclaims versions.
+//   CIMIGRAPH_ROLE=all     (default) single-process compatibility mode, every
+//                          route and background loop in one process.
+import { parseTokens, createGateway, internalToken } from './http.js';
 
+const role = process.env.CIMIGRAPH_ROLE || 'all';
+if (!['api', 'query', 'parser', 'all'].includes(role))
+  throw new Error('CIMIGRAPH_ROLE must be api, query, parser or all');
 const tokens = parseTokens(process.env.CIMIGRAPH_TOKENS);
-const db = await openDatabase();
-const server = createApi(db, tokens);
-server.listen(Number(process.env.PORT || 8080), process.env.HOST || '127.0.0.1', () => {
-  console.log('cimigraph listening on port', server.address().port);
-});
-const reports = impactJobs(db);
-const controller = new AbortController();
-async function background() {
-  let cleanup = 0;
-  while (!controller.signal.aborted) {
-    let delay = 500;
-    try {
-      if (Date.now() >= cleanup) {
-        await reports.prune();
-        cleanup = Date.now() + 60000;
-      }
-      const busy = await reports.advance();
-      const retired = await collectVersions(db);
-      if (busy || retired) delay = 15;
-    } catch (e) {
-      if (e.code !== '40001') console.error('Background batch unavailable', e.code ?? e.name);
-    }
-    await sleep(delay, undefined, { signal: controller.signal }).catch(() => {});
-  }
+
+let app;
+if (role === 'api') {
+  const internal = internalToken(process.env.CIMIGRAPH_INTERNAL_TOKEN, tokens);
+  app = {
+    server: createGateway(tokens, {
+      parser: process.env.CIMIGRAPH_PARSER_URL || 'http://cimigraph-parser:8080',
+      query: process.env.CIMIGRAPH_QUERY_URL || 'http://cimigraph-query:8080',
+      internal,
+    }),
+  };
+} else {
+  const { createService } = await import('./service.js');
+  const internal =
+    role === 'all' ? undefined : internalToken(process.env.CIMIGRAPH_INTERNAL_TOKEN, tokens);
+  app = await createService(role, tokens, internal);
 }
-const pending = background();
+
+const server = app.server;
+server.listen(Number(process.env.PORT || 8080), process.env.HOST || '127.0.0.1', () => {
+  console.log('cimigraph', role, 'listening on port', server.address().port);
+});
+let exiting = false;
 function shutdown() {
-  controller.abort();
+  if (exiting) return;
+  exiting = true;
+  app.stop?.();
   const timeout = setTimeout(() => process.exit(1), 25000).unref();
   server.close(async () => {
-    await pending;
-    await db.close();
-    clearTimeout(timeout);
+    try {
+      await app.close?.();
+    } finally {
+      clearTimeout(timeout);
+    }
   });
 }
 process.once('SIGTERM', shutdown);

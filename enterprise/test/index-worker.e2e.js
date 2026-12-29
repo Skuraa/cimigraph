@@ -10,7 +10,7 @@ import { once } from 'node:events';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { openDatabase, migrate } from '../src/database.js';
 import { sourcePolicy, indexQueue } from '../src/index-queue.js';
-import { createApi } from '../src/http.js';
+import { createApi } from '../src/service-http.js';
 import { catalog } from '../src/catalog.js';
 import { graphQuery } from '../src/query.js';
 import { indexingClient } from '../integration/knowledge-base.js';
@@ -44,7 +44,12 @@ test(
     const api = createApi(db, [{ token, knowledgeBases: [kb], index: true, write: false }], policy);
     api.listen(0, '127.0.0.1');
     await once(api, 'listening');
-    const args = { baseUrl: 'http://127.0.0.1:' + api.address().port, token, knowledgeBaseId: kb, graphId };
+    const args = {
+      baseUrl: 'http://127.0.0.1:' + api.address().port,
+      token,
+      knowledgeBaseId: kb,
+      graphId,
+    };
     const client = indexingClient(args);
     const snapshots = new Set();
     t.after(async () => {
@@ -62,7 +67,9 @@ test(
     function commit(caller) {
       writeFileSync(
         join(repo, 'order.ts'),
-        'export function discount(){return 42;}\nexport function ' + caller + '(){return discount();}\n',
+        'export function discount(){return 42;}\nexport function ' +
+          caller +
+          '(){return discount();}\n',
       );
       git('add', 'order.ts');
       git(
@@ -90,7 +97,7 @@ test(
     const caller = async () =>
       (await graphQuery(db, kb, 'impact', { graphId, target: 'discount' })).byDepth[1][0].name;
     const firstSha = commit('oldPrice');
-    const first = await client.bind(gitUrl, branch, 'bind');
+    const first = await client.submit('bind', gitUrl, branch);
     const running = worker();
     let observed = false;
     for (let i = 0; i < 120; i++) {
@@ -105,7 +112,7 @@ test(
     assert.ok(observed);
     await db.query('UPDATE cimigraph_index_limits SET max_running=1 WHERE id=1');
     const second = indexingClient({ ...args, graphId: randomUUID() });
-    const queued = await second.bind(gitUrl, branch, 'second');
+    const queued = await second.submit('second', gitUrl, branch);
     await worker();
     assert.equal((await second.status(queued.jobId)).status, 'queued');
     await running;
@@ -124,7 +131,9 @@ test(
     assert.equal(result.progress, 100);
     assert.equal(await caller(), 'newPrice');
     const current = await read();
-    const meta = JSON.parse(readFileSync(join(root, current.snapshotId, '.cimigraph', 'meta.json'), 'utf8'));
+    const meta = JSON.parse(
+      readFileSync(join(root, current.snapshotId, '.cimigraph', 'meta.json'), 'utf8'),
+    );
     assert.ok(meta.graphCompaction.incrementalWrites > 0);
     assert.match(readFileSync(join(root, original.snapshotId, 'order.ts'), 'utf8'), /oldPrice/);
     await db.query('UPDATE cimigraph_retired_indexes SET retired=1 WHERE snapshot_id=?', [
@@ -137,7 +146,9 @@ test(
     assert.equal(existsSync(join(root, original.snapshotId)), false);
     assert.equal(existsSync(join(root, current.snapshotId)), true);
     const broken = await client.refresh('fail');
-    await worker({ CIMIGRAPH_INDEX_MIRRORS: JSON.stringify({ [gitUrl]: join(dir, 'not-present') }) });
+    await worker({
+      CIMIGRAPH_INDEX_MIRRORS: JSON.stringify({ [gitUrl]: join(dir, 'not-present') }),
+    });
     assert.equal((await client.status(broken.jobId)).error, 'fetch_failed');
     assert.equal((await read()).revision, current.revision);
     const manual = await client.refresh('manual', true);

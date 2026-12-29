@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { openDatabase, migrate } from '../src/database.js';
-import { parseTokens, createApi } from '../src/http.js';
+import { parseTokens, createApi } from '../src/service-http.js';
 import { catalog } from '../src/catalog.js';
 
 const writer = randomUUID();

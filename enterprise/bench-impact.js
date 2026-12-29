@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { openDatabase } from './src/database.js';
-import { createApi } from './src/http.js';
+import { createApi } from './src/service-http.js';
 import { identifier } from './src/catalog.js';
 
 const [kb, graphId, target] = process.argv.slice(2);

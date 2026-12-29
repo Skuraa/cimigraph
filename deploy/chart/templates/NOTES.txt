@@ -1,0 +1,23 @@
+cimigraph {{ .Chart.AppVersion }} deployed as {{ .Release.Name }}.
+
+The public API is the Service {{ .Release.Name }}-api ({{ .Values.service.type }},
+port 8080) — front it with your Ingress or Gateway. Parser and query stay
+cluster-internal and authenticate the gateway via CIMIGRAPH_INTERNAL_TOKEN.
+
+Prerequisites (create before helm install):
+  1. Create the Secrets the chart expects (unless you set *.create: true):
+       cimigraph-db            database-url, migration-url
+       cimigraph-auth          tokens         (CIMIGRAPH_TOKENS JSON)
+       cimigraph-internal      token          (32–256 printable chars, distinct)
+       cimigraph-index-sources sources        (approved Git sources JSON)
+  2. Provide the RWX PVC {{ .Values.snapshotStorage.existingClaim }} for
+     snapshots (indexer writes; query reads when snapshotStorage.nativeQuery
+     is enabled).
+  3. Verify: kubectl rollout status deploy/{{ .Release.Name }}-api
+
+Upgrade path: helm upgrade re-runs the migrate Job first (pre-upgrade hook);
+role pods roll with maxUnavailable 0 (indexer maxSurge 0). helm rollback
+restores manifests, not the database schema. Drain new writers first; rollback
+only to code that supports the existing schema, or use an explicit restore plan.
+
+Read docs/enterprise/deployment.md for the full runbook.

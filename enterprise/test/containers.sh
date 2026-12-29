@@ -62,7 +62,7 @@ node --input-type=module <<'JS'
 import { openDatabase } from './src/database.js';
 import { indexQueue } from './src/index-queue.js';
 const db=await openDatabase();
-await indexQueue(db).submit('kb-demo','managed',{trigger:'bind',requestId:'sample',gitUrl:'https://code.example.org/billing.git',branch:'main'});
+await indexQueue(db).submit('kb-demo','managed',{requestId:'sample',gitUrl:'https://code.example.org/billing.git',branch:'main'});
 await db.close();
 JS
 node src/index-worker.js --once

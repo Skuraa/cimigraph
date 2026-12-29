@@ -5,7 +5,7 @@ import { randomUUID } from 'node:crypto';
 import { migrate, openDatabase } from '../src/database.js';
 import { catalog } from '../src/catalog.js';
 import { backfill } from '../src/projection.js';
-import { createApi, parseTokens } from '../src/http.js';
+import { createApi, parseTokens } from '../src/service-http.js';
 
 const node = (id, name, extra = {}) => ({
   id,

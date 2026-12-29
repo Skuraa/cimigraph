@@ -20,10 +20,14 @@ function stop() {
 process.once('SIGTERM', stop);
 process.once('SIGINT', stop);
 async function run(job) {
+  // The attempt runs the engine in-process, so it needs the same heap
+  // convention as the server-side launcher: the fork reserves the cap the
+  // engine's resource budget will be told about (CIMIGRAPH_INDEX_ANALYZE_HEAP_MB).
+  const heapMb = Number(process.env.CIMIGRAPH_INDEX_ANALYZE_HEAP_MB) || 4096;
   const child = fork(new URL('./index-attempt.js', import.meta.url), [], {
     detached: true,
     stdio: ['ignore', 'ignore', 'inherit', 'ipc'],
-    execArgv: [],
+    execArgv: [`--max-old-space-size=${heapMb - 48}`],
   });
   const exited = once(child, 'exit');
   let failure;
@@ -39,7 +43,13 @@ async function run(job) {
   }
   terminate = () => kill('worker_stopped');
   const timer = setTimeout(() => kill('timeout'), 3600000);
-  const beat = setInterval(() => queue.heartbeat(job).catch(() => kill('lease_lost')), 15000);
+  const beat = setInterval(
+    () =>
+      queue
+        .heartbeat(job)
+        .catch((e) => kill(e.message === 'Task cancelled' ? 'cancelled' : 'lease_lost')),
+    15000,
+  );
   try {
     child.send(job);
     if (stopping) terminate();
@@ -50,7 +60,14 @@ async function run(job) {
       if (current.status === 'running') {
         await db.transaction(async (q) => {
           await queue.retire(q, job.owner);
-          await queue.complete(q, job, 'failed', null, failure || current.stage + '_failed');
+          // A cancellation observed via heartbeat ends as cancelled, not failed.
+          await queue.complete(
+            q,
+            job,
+            failure === 'cancelled' ? 'cancelled' : 'failed',
+            null,
+            failure || current.stage + '_failed',
+          );
         });
       }
     }

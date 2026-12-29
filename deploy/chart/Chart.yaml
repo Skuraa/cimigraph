@@ -1,0 +1,9 @@
+apiVersion: v2
+name: cimigraph
+description: |
+  Unified cimigraph services: a public API gateway fronting the internal
+  parser and query services, plus the bounded indexer pool. PostgreSQL is
+  external; the chart only deploys cimigraph workloads.
+type: application
+version: 0.1.0
+appVersion: '1.0.0'

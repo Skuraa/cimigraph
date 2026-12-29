@@ -1,0 +1,85 @@
+# Parser service (K02/K03): index submission, task status and source binding.
+# It is the ONLY API-side role that sees the approved source list (K04); the
+# actual Git credentials stay with the indexer pool (deploy/index-workers.yaml).
+# The migrate initContainer is intentionally absent here: one schema owner per
+# rollout — the query Deployment's initContainer runs it.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: cimigraph-parser
+spec:
+  replicas: 2
+  revisionHistoryLimit: 3
+  strategy:
+    rollingUpdate:
+      maxUnavailable: 0
+      maxSurge: 1
+  selector:
+    matchLabels:
+      app: cimigraph-parser
+  template:
+    metadata:
+      labels:
+        app: cimigraph-parser
+    spec:
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 35
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              app: cimigraph-parser
+      containers:
+        - name: parser
+          image: cimigraph-api
+          ports:
+            - { name: http, containerPort: 8080 }
+          env:
+            - name: CIMIGRAPH_ROLE
+              value: parser
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: cimigraph-db
+                  key: database-url
+            - name: CIMIGRAPH_TOKENS
+              valueFrom:
+                secretKeyRef:
+                  name: cimigraph-auth
+                  key: tokens
+            # Internal authentication: only the API gateway holds this token.
+            - name: CIMIGRAPH_INTERNAL_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: cimigraph-internal
+                  key: token
+            - name: CIMIGRAPH_INDEX_SOURCES
+              valueFrom:
+                secretKeyRef:
+                  name: cimigraph-index-sources
+                  key: sources
+                  optional: true
+          securityContext:
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ['ALL']
+          resources:
+            requests: { cpu: 200m, memory: 192Mi }
+            limits: { cpu: '1', memory: 768Mi }
+          readinessProbe:
+            httpGet: { path: /readyz, port: http }
+            timeoutSeconds: 5
+            periodSeconds: 6
+          livenessProbe:
+            httpGet: { path: /livez, port: http }
+            timeoutSeconds: 3
+            periodSeconds: 10

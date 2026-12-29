@@ -1,6 +1,6 @@
 # Kubernetes 部署与验收
 
-知识库统一调度使用 [HTTP 任务队列和 Worker 部署](indexing.md)，准备好本页第 1 至 3 节的环境后使用 Worker 清单。第 4 节的独立 Job 适合未绑定的离线导入。生产用共享 PostgreSQL。每个 API 副本只保存连接池，可独立替换。SQLite 适用于本地演示。部署前确认集群上下文、镜像仓库和数据驻留要求。
+知识库统一调度使用 [HTTP 任务队列和 Worker 部署](indexing.md)，准备好本页第 1 至 3 节的环境后使用 Worker 清单。生产用共享 PostgreSQL。每个 API 副本只保存连接池，可独立替换。SQLite 适用于本地演示。部署前确认集群上下文、镜像仓库和数据驻留要求。
 
 ## 1. 构建和发布
 
@@ -72,18 +72,7 @@ kubectl -n cimigraph port-forward service/cimigraph 8080:8080
 
 ## 4. 发布一张或多张图
 
-[索引 Job](../../deploy/index-job.yaml) 假设命名空间中已有只读 PVC `cimigraph-source`，根目录是经过审查的 Git 检出目录，含独立的 .git 与已提交的源码，能被 UID 1000 读取。不要把生产凭据或已有索引放入源卷。Job 将快照复制到可写的 emptyDir，工作卷上限 30 GiB，临时卷上限 4 GiB，默认内存上限 8 GiB，需按实际仓库调节。一次 Job 一个快照，任务完成后以 PostgreSQL 的发布版本为准。
-
-```sh
-sed "s|registry.example.com/cimigraph/cli:1.0.0|$REGISTRY/cli:$TAG|g" \
-  deploy/index-job.yaml > "$RELEASE_DIR/job.yaml"
-kubectl -n cimigraph create --dry-run=server -f "$RELEASE_DIR/job.yaml"
-JOB="$(kubectl -n cimigraph create -f "$RELEASE_DIR/job.yaml" -o name)"
-kubectl -n cimigraph wait --for=condition=complete "$JOB" --timeout=61m
-kubectl -n cimigraph logs "$JOB"
-```
-
-示例参数为 KB_ID=kb-demo、GRAPH_ID=billing。Job 在 CIMIGRAPH_GRAPH_NAME 中使用图谱 ID 作为显示名称，也可改为业务名称。平台应按 [接口规范](openapi.yaml) 校验 ID 并以结构化方式填写字段。同一知识库的第二个仓库改用独立快照和新的 GRAPH_ID，如 orders。相同 ID 的再次发布会替换旧版本。Job 直接使用写库权限，需限制创建 Job 和读取 Secret 的权限。为同一图谱按提交顺序串行调度，防止旧快照重试覆盖较新的提交。需要保留向量时需另行准备模型及推理依赖并显式启用。
+图谱发布统一走 [受管索引任务](indexing.md)：平台提交 `POST .../index-jobs`，由 [Worker 池](../../deploy/index-workers.yaml) 领取、构建并在发布事务内切换版本。一次性 Kubernetes Job 直接写库的旧入口已退役删除；如仍需离线导入未绑定的本地目录，可在受信环境运行 `npm run index --prefix enterprise -- KB_ID GRAPH_ID DIRECTORY`，它经过与受管路径相同的发布校验（归属、版本条件、受管图保护），但绕过队列并发控制，不应与受管图谱混用。
 
 ## 5. 验收与回退
 
@@ -112,19 +101,61 @@ DATABASE_URL="$MIGRATION_URL" npm run migrate --prefix enterprise -- --backfill
 
 默认部署支持符号、上下文、调用、影响和路径查询，无需共享目录。启用 [15 个原生只读操作](query.md) 时先准备支持多节点读写、文件锁和内存映射的 PVC `cimigraph-snapshots`，验证所选存储支持嵌入式数据库并发只读打开。Job 以 UID 1000 写入，API 仅读。输入为受信任 Git 仓库的已提交 HEAD。快照模式拒绝符号链接、子模块和已提交的根索引目录。索引前确认没有私密历史或凭据。
 
-保持第 1 至 3 节的环境变量。下列覆盖配置让 API 使用 CLI 镜像执行企业 HTTP 入口，迁移容器继续用 API 镜像。按第 4 节替换 Job 中的知识库和图谱 ID 并准备源卷。先检查生成的文件，再按既有部署流程应用。
+保持第 1 至 3 节的环境变量。下列覆盖配置让 API 使用 CLI 镜像执行企业 HTTP 入口，迁移容器继续用 API 镜像。快照由 Worker 池写入同一 `cimigraph-snapshots` 卷，无需旧的一次性 Job。先检查生成的文件，再按既有部署流程应用。
 
 ```sh
 kubectl kustomize deploy/k8s-native | \
   sed -e "s|registry.example.com/cimigraph/api:1.0.0|$REGISTRY/api:$TAG|g" \
       -e "s|registry.example.com/cimigraph/cli:1.0.0|$REGISTRY/cli:$TAG|g" > "$RELEASE_DIR/api.yaml"
-kubectl patch --local -f deploy/index-job.yaml --type=strategic \
-  --patch-file deploy/index-job-native.patch.yaml -o yaml | \
-  sed "s|registry.example.com/cimigraph/cli:1.0.0|$REGISTRY/cli:$TAG|g" > "$RELEASE_DIR/job.yaml"
 ```
 
 - 只有需要读取原生结果的后端令牌才加入 `"engine":true`。同时限制 knowledgeBases 并设置 `"write":false`。这项权限包含读取源码。令牌更新后滚动重启 API。平台不得把原生令牌发给浏览器。
 - Job 与 API 必须使用同一绝对路径 `CIMIGRAPH_SNAPSHOT_ROOT=/snapshots`。本地运行时先创建目录并构建 CLI。快照为每个版本保存一份 Git 仓库和原生索引。默认保留全文检索，可在索引命令后按需追加 `--pdg` 或 `--embeddings`，后者需准备相应模型。手动 PUT、补建和普通 Job 无法生成原生快照。
 - API 每副本最多并行两个原生查询，单次 30 秒，结果最大 4 MiB。需要可写 /tmp。客户端应对 503 退避重试，按实际大图占用调整 CPU、内存、临时卷和终止宽限期。
-- 旧独立 Job 的快照由运维管理。Worker 模式会自动清理退役的受管快照。停发并排空查询后，按数据库所有图谱 metadata.snapshotId 与恢复策略核对保留集合，再清理过期或失败发布残留的 UUID 目录。备份和恢复须同时覆盖数据库和引用的快照卷。
+- Worker 模式自动清理退役的受管快照。停发并排空查询后，按数据库所有图谱 metadata.snapshotId 与恢复策略核对保留集合，再清理过期或失败发布残留的 UUID 目录。备份和恢复须同时覆盖数据库和引用的快照卷。
 - Web 部署时将同源 `/api/v1/knowledge-bases/` 在网关优先路由到 Service，避免落入本地 CLI 代理。对外只开放需要的路径，并在网关校验用户的知识库权限。
+
+## 服务角色与统一编排
+
+同一 API 镜像通过 `CIMIGRAPH_ROLE` 承担四种部署形态，路由与后台职责互不重叠：
+
+| 角色 | 环境值 | 承载路由 | 后台职责 |
+|---|---|---|---|
+| 公共 API | `CIMIGRAPH_ROLE=api` | 唯一对外入口：认证、知识库权限、请求体限额、限流、错误映射、追踪 ID、SSE 透传 | 无（进程不加载 PostgreSQL、引擎或后台循环） |
+| 查询服务 | `CIMIGRAPH_ROLE=query` | 图谱读取、查询、异步报告、原生只读工具 | 推进与清理异步影响报告 |
+| 解析服务 | `CIMIGRAPH_ROLE=parser` | 图谱写入、links、index-jobs 提交/状态/取消/重试/事件流、index-source、index-limits | 回收已退役图谱版本 |
+| 单进程 | `CIMIGRAPH_ROLE=all`（默认） | 全部路由 | 全部后台循环（历史行为） |
+
+`api` 角色需要 `CIMIGRAPH_PARSER_URL`、`CIMIGRAPH_QUERY_URL` 与 `CIMIGRAPH_INTERNAL_TOKEN`（32–256 位可打印字符，且不得与任何业务令牌相同）。解析与查询服务必须配置同一 `CIMIGRAPH_INTERNAL_TOKEN`，并强制校验内部调用身份，客户端伪造 `x-cimigraph-internal` 头无效。不属于本角色的路由返回 404。查询服务在解析服务停机时继续回答已发布图谱；解析服务在查询服务停机时继续受理任务；公共 API 在任一后端不可达时对其路由返回 503、对另一侧继续服务。执行池仍由 [Worker 清单](../../deploy/index-workers.yaml)（或下方 Compose 的 `cimigraph-indexer`）承担，单副本单任务、子进程隔离。
+
+可选查询缓存：查询服务设置 `CIMIGRAPH_REDIS_URL` 后，图谱查询结果按「知识库 + 快照（图与契约版本）+ 查询参数」为键缓存 30 秒。快照与查询结果在同一数据库读事务中解析，发布竞态触发重试而不是把新结果写进旧键；Redis 不可用时静默回源，不影响正确性。`CIMIGRAPH_REDIS_URL` 未设置时完全关闭，停机时统一释放缓存连接。
+
+集群内角色化部署使用 [deploy/k8s-roles](../../deploy/k8s-roles)：公共 API、查询与解析三个 Deployment 各自的 ClusterIP Service、独立的资源配额与滚动策略，API 进程不持有 `DATABASE_URL`，解析侧是唯一挂载来源 Secret 的 API 角色，`cimigraph-index-sources` 与 Worker 共享同一 Secret。
+
+```sh
+kubectl kustomize deploy/k8s-roles | \
+  sed "s|registry.example.com/cimigraph/api:1.0.0|$REGISTRY/api:$TAG|g" > "$RELEASE_DIR/roles.yaml"
+kubectl -n cimigraph apply --dry-run=server -f "$RELEASE_DIR/roles.yaml"
+kubectl -n cimigraph apply -f "$RELEASE_DIR/roles.yaml"
+kubectl -n cimigraph rollout status deployment/cimigraph-api
+```
+
+```sh
+# 一键启动公共 API、两个内部角色、执行池与数据组件（Redis 需 --profile cache）。
+# 仅 cimigraph-api 发布端口（默认 8080）；解析与查询只在 Compose 网络内可达。
+CIMIGRAPH_API_IMAGE="$REGISTRY/api:$TAG" CIMIGRAPH_CLI_IMAGE="$REGISTRY/cli:$TAG" \
+DATABASE_URL=... CIMIGRAPH_TOKENS=... CIMIGRAPH_INTERNAL_TOKEN=... POSTGRES_PASSWORD=... \
+docker compose -f deploy/docker-compose.services.yaml --profile cache up -d
+```
+
+Compose 会在 PostgreSQL 就绪后运行一次 `node src/migrate.js`，成功后再启动内部角色。部署时应指定实际构建的镜像；数据库迁移可使用独立的 `CIMIGRAPH_MIGRATION_URL`。旧 Web 尚未迁移，不随这套 Compose 启动。
+
+Helm Chart（[deploy/chart](../../deploy/chart)）用同一套镜像与角色交付完整升级路径：迁移由 pre-install/pre-upgrade Hook Job 独占执行，角色 Pod 滚动更新 `maxUnavailable: 0`（索引池 `maxSurge: 0`），`helm rollback` 只回退工作负载，不回退数据库结构。回滚前排空并停掉新写入者，确认旧版本兼容现有结构，否则按备份恢复方案处理。
+
+```sh
+helm template cimigraph deploy/chart            # 本地渲染检查（enterprise: npm run test:chart）
+helm upgrade --install cimigraph deploy/chart \
+  --set image.repository=$REGISTRY/cimigraph --set image.apiTag=$TAG --set image.cliTag=$TAG
+```
+
+角色化部署的对象存储选项与集群级验收（V10）尚未交付，见[交付记录](delivery-2026-12-29.md)。

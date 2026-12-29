@@ -25,15 +25,14 @@ flowchart LR
 | 知识库 | 一个 knowledgeBaseId 对应多张图谱 |
 | 图谱 | graphId 全局唯一，固定到知识库。每次成功发布生成一个 revision |
 | 索引来源 | 一个 graphId 绑定一个受信任的 Git HTTPS URL 和分支，sourceId 标识这次绑定。相同仓库的多个分支用不同 graphId |
-| 同步任务 | jobId 对应一次请求，记录来源、状态、阶段、提交号、版本、执行次数与错误。结束后保留 30 天，包含请求去重记录 |
+| 同步任务 | jobId 对应一次请求，记录状态、阶段、提交号、版本、执行次数与错误。结束后保留 30 天，包含请求去重记录 |
 | 执行进程 | 每个 Worker Pod 同时只运行一个任务，任务结束释放分析进程，Worker 继续等待。当前快照一直保留，淘汰或失败的受管快照至少保留 24 小时后清理。Worker 每小时清理一批，停机和积压会延后清理 |
-| 旧的独立 Job | [index-job.yaml](../../deploy/index-job.yaml) 创建一次性 Kubernetes Job，使用指定源码卷、KB_ID 和 GRAPH_ID，完成或失败 24 小时后符合 [Kubernetes TTL 清理条件](https://kubernetes.io/docs/concepts/workloads/controllers/ttlafterfinished/)。Job 回收不删除已发布的图谱 |
 
 新流程用受限 Worker 池，任务完全由数据库记录。不要同时为受管图谱运行旧 Job。旧入口和外部 PUT 不可覆盖已绑定图谱。解绑不会删除已发布版本，图谱删除仍然需要 write 权限和 If-Match。
 
-## 一个入口，四种触发
+## 一个构建入口
 
-在知识库服务中保存 BASE_URL 和 INDEX_TOKEN。只给该服务开通目标库的 index 权限，浏览器不持有此令牌。使用预先登记的仓库与分支，具体部署见下文。
+在知识库服务中保存 BASE_URL 和 INDEX_TOKEN。只给该服务开通目标库的 index 权限，浏览器不持有此令牌。每次请求都携带经预先批准的仓库与分支，具体部署见下文。
 
 ```sh
 KB="$BASE_URL/api/v1/knowledge-bases/kb-demo"
@@ -42,19 +41,13 @@ submit_index() {
   curl -fsS -X POST "$GRAPH/index-jobs" -H "Authorization: Bearer $INDEX_TOKEN" \
     -H 'Content-Type: application/json' -d "$1"
 }
-submit_index '{"trigger":"bind","requestId":"orders-bind-1","gitUrl":"https://code.example.org/acme/orders.git","branch":"main"}'
+submit_index '{"requestId":"orders-20261229-001","gitUrl":"https://code.example.org/acme/orders.git","branch":"main"}'
 ```
 
-返回 HTTP 202、Location 和 jobId。首次绑定同时入队。任务失败时保留绑定，下一次可直接刷新。以下是其余三种调用，各自按实际事件触发。
+返回 HTTP 202、Location 和 jobId。首次请求同时完成来源绑定并入队，后续请求刷新同一来源。cimigraph 不需要也不接收「刷新原因」：知识库平台自行决定何时调用（人工刷新、定时策略或 Git Push 事件处理后都发同样的请求）。任务失败时保留绑定，下一次可直接刷新。需要强制重建时追加 `"full":true`。
 
-```sh
-submit_index '{"trigger":"push","requestId":"orders-event-1729"}'
-submit_index '{"trigger":"manual","requestId":"orders-refresh-38","full":true}'
-submit_index '{"trigger":"scheduled","requestId":"orders-schedule-20261229-1200"}'
-```
-
-- 请求体上限 8 KiB。requestId 在同一个知识库内唯一，使用 1 至 128 个字母、数字、下划线、连字符和非首位点号。建议由业务事件 ID 和图谱 ID 派生。相同请求重试返回之前的任务，参数冲突返回 409。确需重新执行失败任务时使用新的 ID。
-- 只有 bind 可以传 gitUrl 和 branch。默认 full=false。自动更新跟踪配置分支的最新提交，延迟的推送不会指定旧提交回滚。多个不同推送各自排队，可能共同指向最新提交，后续检查发现无变化时跳过。需要强制刷新时传 full=true。
+- 请求体上限 8 KiB。requestId 在同一个知识库内唯一，使用 1 至 128 个字母、数字、下划线、连字符和非首位点号。建议由业务事件 ID 和图谱 ID 派生。相同参数重试返回之前的任务，复用 ID 但参数不同返回 409。确需重新执行失败任务时使用新的 ID。
+- gitUrl 和 branch 每次必传，必须与服务端批准的来源完全一致。已绑定的图谱不接受另一个仓库或分支：平台改换仓库时分配新的 graphId，或先解绑再重新提交。默认 full=false。自动更新跟踪配置分支的最新提交，延迟的推送不会指定旧提交回滚。多个事件各自排队，可能共同指向最新提交，后续检查发现无变化时跳过。
 - 仅当旧快照的绑定、目录、提交和索引完整性匹配，且旧提交为新提交祖先时，才复制旧索引并交给原生引擎增量更新。首次发布、分支历史改写、缓存缺失或强制刷新走全量。strategy 反映调度策略，原生引擎仍可能根据变动范围升级为全量写入。SQL 查询索引和数据页仍然整图原子替换。
 - HTTP 429 表示排队已满，按照 Retry-After 的秒数退避并重用原请求 ID。实际 Git 拉取失败或分析失败标为 failed，保留上一已发布版本。定时对账可以补齐漏掉的推送。
 
@@ -65,15 +58,21 @@ curl -fsS -H "Authorization: Bearer $INDEX_TOKEN" "$KB/index-jobs/$JOB_ID"
 curl -fsS -H "Authorization: Bearer $INDEX_TOKEN" "$GRAPH/index-jobs?limit=20"
 curl -fsS -H "Authorization: Bearer $INDEX_TOKEN" "$KB/index-jobs?limit=50"
 curl -fsS -H "Authorization: Bearer $INDEX_TOKEN" "$GRAPH/index-source"
+# 取消排队或执行中的任务（执行中的在持有者下一次续租时终止，不发布结果）
+curl -fsS -X POST -H "Authorization: Bearer $INDEX_TOKEN" "$KB/index-jobs/$JOB_ID/cancel"
+# 以原参数重试失败或已取消的任务，返回 202 和新任务地址
+curl -fsS -X POST -H "Authorization: Bearer $INDEX_TOKEN" "$KB/index-jobs/$JOB_ID/retry"
+# 进度流：text/event-stream，任意副本可服务重连，终态后自动关闭
+curl -fsS -N -H "Authorization: Bearer $INDEX_TOKEN" "$KB/index-jobs/$JOB_ID/events"
 ```
 
-任务状态可按 2 至 5 秒间隔轮询，收到终态停止。status 为 queued、running、succeeded、skipped 或 failed。stage 包含 fetch、analyze、publish，progress 从 0 到 100，按阶段和 CLI 输出估算，不能用于承诺剩余时间。正常结束返回 commit 和 revision。skipped 保留当前 revision。错误示例为 fetch_failed、analyze_failed、publish_failed、timeout 和 lease_expired。任务响应不返回 Git 日志或凭据。
+任务状态可按 2 至 5 秒间隔轮询，收到终态停止。status 为 queued、running、succeeded、skipped、failed 或 cancelled。stage 包含 fetch、analyze、publish，progress 从 0 到 100，按阶段和 CLI 输出估算，不能用于承诺剩余时间。正常结束返回 commit 和 revision。skipped 保留当前 revision。错误示例为 fetch_failed、analyze_failed、publish_failed、timeout 和 lease_expired。已取消的执行中任务在持有者下一次续租时终止，取消请求与发布在同一行上原子互斥，已取消任务不会发布结果。任务响应不返回 Git 日志或凭据。
 
-需要改绑时先停止该来源的回调和定时任务，等运行中与排队中的任务结束，从 index-source 获取 sourceId，调用 `DELETE $GRAPH/index-source?sourceId=<当前值>`，成功返回 204。使用新的 requestId 和 bind 重新绑定。期间旧图仍可读。
+需要改绑时先停止该来源的回调和定时任务，等运行中与排队中的任务结束，从 index-source 获取 sourceId，调用 `DELETE $GRAPH/index-source?sourceId=<当前值>`，成功返回 204。随后用新的 requestId 和新来源重新提交。期间旧图仍可读。
 
 ## 知识库侧接入
 
-以下代码运行在知识库服务进程中。挂载 Webhook 时保留原始请求字节，路由放在 JSON 解析中间件之前。以服务端配置选择绑定，禁止通过外部回调直接指定知识库、令牌或 URL。先完成 bind，再启用定时任务。示例为 Node.js HTTP 处理器，使用 Express 时可直接接到对应 POST 路由。
+以下代码运行在知识库服务进程中。挂载 Webhook 时保留原始请求字节，路由放在 JSON 解析中间件之前。以服务端配置选择绑定，禁止通过外部回调直接指定知识库、令牌或 URL。绑定随第一次提交自动完成，再启用定时任务。示例为 Node.js HTTP 处理器，使用 Express 时可直接接到对应 POST 路由。
 
 ```js
 import { indexingClient, githubWebhook, startSchedule }
@@ -86,8 +85,8 @@ const client = indexingClient({
   graphId: 'orders',
 });
 
-// 首次创建绑定的业务处理器
-await client.bind('https://code.example.org/acme/orders.git', 'main', 'orders-bind-1');
+// 首次提交即绑定来源，之后同一来源的请求都是刷新
+await client.submit('orders-20261229-001', 'https://code.example.org/acme/orders.git', 'main');
 app.post('/hooks/orders', githubWebhook(client, process.env.ORDERS_HOOK_SECRET));
 const stop = startSchedule(client, 60);
 process.once('SIGTERM', stop);
@@ -107,11 +106,11 @@ startSchedule 启动时检查当前 UTC 时间段，每 15 秒检查是否进入
 ```sh
 curl -fsS -X PUT "$BASE_URL/api/v1/index-limits" \
   -H "Authorization: Bearer $ADMIN_TOKEN" -H 'Content-Type: application/json' \
-  -d '{"maxRunning":2,"maxQueued":100}'
+  -d '{"maxRunning":2,"maxQueued":100,"maxPerKb":1}'
 curl -fsS -H "Authorization: Bearer $ADMIN_TOKEN" "$BASE_URL/api/v1/index-limits"
 ```
 
-返回 maxRunning、maxQueued、running、queued。参数范围为 1 至 256 和 1 至 100000。调低上限时已运行任务正常收尾，多余的排队任务继续保留。提高并发不会自动增加 Worker 数量。
+返回 maxRunning、maxQueued、maxPerKb、running、queued。参数范围依次为 1 至 256、1 至 100000 和 1 至 256；三个字段必须同时提供。maxPerKb 限制单个知识库同时运行的构建任务数，防止一个租户占满执行池。调低上限时已运行任务正常收尾，多余的排队任务继续保留。提高并发不会自动增加 Worker 数量。
 
 - 所有副本在同一个 PostgreSQL 库中锁定限额行后领取任务。按创建时间选择可运行的任务，每个图谱最多一个运行任务。实际正常并发不超过 Worker 数和全局限额中的较小者。选择只运行一个 Worker 时，同时将 Deployment 副本数和 maxRunning 设为 1。
 - [Worker 清单](../../deploy/index-workers.yaml) 默认 2 副本，每个进程单任务，单 Pod 请求 1 CPU、2 GiB，限制 2 CPU、4 GiB。两个稳定运行的 Pod 合计上限为 4 CPU、8 GiB，另需计入 API、数据库、临时卷及快照存储。滚动更新配置 maxSurge=0。集群存在硬资源预算时，再使用独立命名空间的 ResourceQuota 或相应平台配额约束终止中的 Pod 和其他工作负载。
@@ -171,4 +170,4 @@ kubectl -n cimigraph rollout status deployment/cimigraph-indexer
 
 变更配置后重启 API 和 Worker 以加载新环境变量，tokens 文件须保留仍在使用的其他令牌。私有 Git 使用只读凭据和平台提供的 GIT_ASKPASS，可选 Secret cimigraph-index-git 的 askpass 文件按可执行文件挂载到 /run/git/askpass。按批准的主机和仓库控制凭据范围。需要内部 CA 时将证书挂载到 Worker 并配置 GIT_SSL_CAINFO。离线环境可由管理员在 Worker 设置 CIMIGRAPH_INDEX_MIRRORS，将批准的 URL 映射到只读本地镜像的绝对路径。该路径不接受 HTTP 传参。
 
-只将 index-jobs、index-source 和 index-limits 开放给相应的内网服务。配置网关时注意普通查询和管理路径的访问边界。定时任务与 Webhook 在知识库侧接入后再开启流量。切换时先停用旧的 Job 创建流程，确保数据库架构、所有 API 副本和 Worker 已经升级。旧版 Job 不识别绑定约束，混用可能覆盖新版本。
+只将 index-jobs、index-source 和 index-limits 开放给相应的内网服务。配置网关时注意普通查询和管理路径的访问边界。定时任务与 Webhook 在知识库侧接入后再开启流量。升级时确保数据库架构、所有 API 副本和 Worker 已同步更新；直接写库的一次性 Kubernetes Job 入口已退役，勿与受管队列混用。
