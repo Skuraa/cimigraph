@@ -150,13 +150,14 @@ it('retries transient polling failures without letting an old poll overwrite can
     finishPoll = resolve;
   });
   let lists = 0;
+  const second = { ...running, jobId: 'j2', progress: 17 };
   const fetch = vi.fn().mockImplementation((url: string) => {
     if (url.includes('/graphs?')) return Response.json({ items: [graph], nextCursor: null });
     if (url.endsWith('/index-jobs?limit=50')) {
       lists++;
       if (lists === 2) return Response.json({}, { status: 503 });
       if (lists === 3) return pending;
-      return Response.json({ items: [running] });
+      return Response.json({ items: [running, second] });
     }
     if (url.endsWith('/index-source')) return Response.json({}, { status: 404 });
     if (url.endsWith('/cancel')) return Response.json({ ...running, status: 'cancelled' });
@@ -167,9 +168,122 @@ it('retries transient polling failures without letting an old poll overwrite can
   await act(async () => vi.advanceTimersByTimeAsync(3000));
   await act(async () => vi.advanceTimersByTimeAsync(3000));
   expect(lists).toBe(3);
-  await act(async () => fireEvent.click(screen.getByText('取消')));
+  await act(async () => fireEvent.click(screen.getAllByText('取消')[0]));
   expect(screen.getByText(/cancelled · 40%/)).toBeTruthy();
-  await act(async () => finishPoll(Response.json({ items: [running] })));
+  await act(async () =>
+    finishPoll(
+      Response.json({ items: [running, { ...second, status: 'succeeded', progress: 100 }] }),
+    ),
+  );
   expect(screen.getByText(/cancelled · 40%/)).toBeTruthy();
   expect(screen.queryByText(/running · 40%/)).toBeNull();
+  expect(screen.getByText(/succeeded · 100%/)).toBeTruthy();
+});
+
+it('does not submit a refresh after the platform unbinds the displayed source', async () => {
+  let sources = 0;
+  const fetch = vi.fn().mockImplementation((url: string) => {
+    if (url.includes('/graphs?')) return Response.json({ items: [graph], nextCursor: null });
+    if (url.endsWith('/index-jobs?limit=50')) return Response.json({ items: [] });
+    if (url.endsWith('/index-source') && ++sources === 1)
+      return Response.json({
+        graphId: 'orders',
+        sourceId: 'binding-a',
+        gitUrl: 'https://git.example.test/orders',
+        branch: 'main',
+      });
+    if (url.endsWith('/index-source')) return Response.json({}, { status: 404 });
+    if (url.endsWith('/index-jobs')) return Response.json({ ...running, status: 'queued' });
+    throw new Error('unexpected ' + url);
+  });
+  boot(fetch);
+  fireEvent.click(await screen.findByText('刷新'));
+  await waitFor(() => expect(screen.queryByText('刷新')).toBeNull());
+  expect(sources).toBe(2);
+  expect(fetch.mock.calls.some(([, init]) => init?.method === 'POST')).toBe(false);
+});
+
+it('never treats a graph named constructor as having a source', async () => {
+  const fetch = vi.fn().mockImplementation((url: string) => {
+    if (url.includes('/graphs?'))
+      return Response.json({ items: [{ ...graph, graphId: 'constructor' }] });
+    if (url.endsWith('/index-jobs?limit=50')) return Response.json({ items: [] });
+    return Response.json({}, { status: 404 });
+  });
+  boot(fetch);
+  await screen.findByText('orders');
+  expect(screen.queryByText('刷新')).toBeNull();
+});
+
+it('ignores an old task-list denial after loading a new token', async () => {
+  let finishOld!: (response: Response) => void;
+  const pending = new Promise<Response>((resolve) => {
+    finishOld = resolve;
+  });
+  const fetch = vi.fn().mockImplementation((url: string, init: RequestInit) => {
+    if (url.includes('/graphs?')) return Response.json({ items: [graph], nextCursor: null });
+    if (url.endsWith('/index-jobs?limit=50'))
+      return new Headers(init.headers).has('Authorization')
+        ? Response.json({ items: [running] })
+        : pending;
+    if (url.endsWith('/index-source')) return Response.json({}, { status: 404 });
+    throw new Error('unexpected ' + url);
+  });
+  boot(fetch);
+  await screen.findByText('orders');
+  fireEvent.change(screen.getByLabelText('访问令牌（平台签发）'), { target: { value: 'new' } });
+  fireEvent.click(screen.getByText('加载'));
+  await screen.findByText(/running · 40%/);
+  await act(async () => finishOld(Response.json({}, { status: 403 })));
+  expect(screen.queryByText('只读')).toBeNull();
+  expect(screen.getByText(/running · 40%/)).toBeTruthy();
+});
+
+it('allows task cancellation while graph source discovery is still pending', async () => {
+  const fetch = vi.fn().mockImplementation((url: string) => {
+    if (url.includes('/graphs?')) return Response.json({ items: [graph] });
+    if (url.endsWith('/index-jobs?limit=50')) return Response.json({ items: [running] });
+    if (url.endsWith('/index-source')) return new Promise(() => {});
+    if (url.endsWith('/cancel')) return Response.json({ ...running, status: 'cancelled' });
+    throw new Error('unexpected ' + url);
+  });
+  boot(fetch);
+  const cancel = await screen.findByText('取消');
+  expect((cancel as HTMLButtonElement).disabled).toBe(false);
+  fireEvent.click(cancel);
+  expect(await screen.findByText(/cancelled · 40%/)).toBeTruthy();
+});
+
+it('keeps terminal SSE status when an older mutation response arrives later', async () => {
+  let send!: (chunk: Uint8Array) => void;
+  const events = new ReadableStream<Uint8Array>({
+    start(ctrl) {
+      send = (chunk) => ctrl.enqueue(chunk);
+    },
+  });
+  let finishCancel!: (response: Response) => void;
+  const pending = new Promise<Response>((resolve) => {
+    finishCancel = resolve;
+  });
+  const fetch = vi.fn().mockImplementation((url: string) => {
+    if (url.includes('/graphs?')) return Response.json({ items: [graph] });
+    if (url.endsWith('/index-jobs?limit=50')) return Response.json({ items: [running] });
+    if (url.endsWith('/index-source')) return Response.json({}, { status: 404 });
+    if (url.endsWith('/cancel')) return pending;
+    if (url.endsWith('/events'))
+      return new Response(events, { headers: { 'content-type': 'text/event-stream' } });
+    throw new Error('unexpected ' + url);
+  });
+  boot(fetch);
+  fireEvent.click(await screen.findByText('j1'));
+  fireEvent.click(screen.getByText('取消'));
+  await act(async () =>
+    send(
+      new TextEncoder().encode(`data: ${JSON.stringify({ ...running, status: 'cancelled' })}\n\n`),
+    ),
+  );
+  await screen.findByText(/cancelled · 40%/);
+  await act(async () => finishCancel(Response.json(running)));
+  expect(screen.queryByText('取消')).toBeNull();
+  expect(screen.getByText(/cancelled · 40%/)).toBeTruthy();
 });

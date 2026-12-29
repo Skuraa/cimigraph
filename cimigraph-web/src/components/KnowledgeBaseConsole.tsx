@@ -21,6 +21,20 @@ import {
  */
 
 const POLL_MS = 3000;
+const JOB_LIMIT = 50;
+type SourceState = IndexSource | 'forbidden';
+
+function latestJob(previous: IndexJob | undefined, next: IndexJob): IndexJob {
+  if (!previous) return next;
+  if (TERMINAL_JOB_STATUS.includes(previous.status)) return previous;
+  if (TERMINAL_JOB_STATUS.includes(next.status)) return next;
+  if (previous.attempts !== next.attempts)
+    return previous.attempts > next.attempts ? previous : next;
+  // An expired attempt requeues without changing its number. The next claim
+  // increments it, so queued with the same attempt is newer than running.
+  if (previous.status !== next.status) return next.status === 'queued' ? next : previous;
+  return next.progress >= previous.progress ? next : previous;
+}
 
 export function KnowledgeBaseConsole() {
   const { i18n } = useTranslation();
@@ -29,7 +43,7 @@ export function KnowledgeBaseConsole() {
   const [kb, setKb] = useState(() => new URLSearchParams(location.search).get('kb') ?? '');
   const [token, setToken] = useState('');
   const [graphs, setGraphs] = useState<PublishedGraph[]>([]);
-  const [sources, setSources] = useState<Record<string, IndexSource | 'forbidden'>>({});
+  const [sources, setSources] = useState<ReadonlyMap<string, SourceState>>(() => new Map());
   const [jobs, setJobs] = useState<IndexJob[]>([]);
   const [selected, setSelected] = useState<string | null>(null);
   const [error, setError] = useState('');
@@ -39,9 +53,12 @@ export function KnowledgeBaseConsole() {
   const [loadVersion, setLoadVersion] = useState(0);
   const controller = useRef(new Set<AbortController>());
   const scopeVersion = useRef(0);
-  const jobVersion = useRef(0);
+  const mutation = useRef<AbortController | null>(null);
+  const pollUpdates = useRef<Set<string> | null>(null);
   const stop = useCallback(() => {
     scopeVersion.current++;
+    mutation.current = null;
+    pollUpdates.current = null;
     for (const ctrl of controller.current) ctrl.abort();
     controller.current.clear();
   }, []);
@@ -50,7 +67,7 @@ export function KnowledgeBaseConsole() {
     stop();
     setGraphs([]);
     setJobs([]);
-    setSources({});
+    setSources(new Map());
     setSelected(null);
     setNotice('');
     setError('');
@@ -62,64 +79,128 @@ export function KnowledgeBaseConsole() {
     () => (isKnowledgeBaseId(kb.trim()) ? createKnowledgeBaseClient(kb, token) : null),
     [kb, token],
   );
-  const begin = useCallback(() => {
+  const begin = () => {
+    if (mutation.current) return null;
     const ctrl = new AbortController();
+    mutation.current = ctrl;
     controller.current.add(ctrl);
     setBusy(true);
     setError('');
     return ctrl;
-  }, []);
+  };
   const end = (ctrl: AbortController) => {
     controller.current.delete(ctrl);
-    if (!ctrl.signal.aborted && !controller.current.size) setBusy(false);
+    if (mutation.current === ctrl) {
+      mutation.current = null;
+      setBusy(false);
+    }
   };
   const fail = (e: unknown) => setError(e instanceof Error ? e.message : String(e));
   const upsertJob = (job: IndexJob) => {
-    jobVersion.current++;
-    setJobs((prev) => [job, ...prev.filter((j) => j.jobId !== job.jobId)]);
+    pollUpdates.current?.add(job.jobId);
+    setJobs((prev) =>
+      [
+        latestJob(
+          prev.find((j) => j.jobId === job.jobId),
+          job,
+        ),
+        ...prev.filter((j) => j.jobId !== job.jobId),
+      ].slice(0, JOB_LIMIT),
+    );
+  };
+  const saveSource = (id: string, source?: SourceState) => {
+    setSources((previous) => {
+      const next = new Map(previous);
+      if (source === undefined) next.delete(id);
+      else next.set(id, source);
+      return next;
+    });
   };
 
   async function loadAll() {
     if (!client) return;
-    const ctrl = begin();
-    const signal = AbortSignal.any([ctrl.signal, AbortSignal.timeout(15000)]);
+    const ctrl = new AbortController();
+    controller.current.add(ctrl);
+    const deadline = () => AbortSignal.any([ctrl.signal, AbortSignal.timeout(10000)]);
     try {
-      const list = await client.listGraphs(undefined, signal);
-      setGraphs(list.items);
-      try {
-        const taskList = await client.listIndexJobs({ limit: 50 }, signal);
-        setJobs(taskList.items);
-      } catch (e) {
-        if (e instanceof KnowledgeBaseError && e.status === 403) {
-          setIndexDenied(true);
-          setNotice(
-            t('任务需要平台签发的 index 令牌。', 'Tasks require a platform-issued index token.'),
-          );
-          return;
-        }
-        throw e;
-      }
+      const [list, taskList] = await Promise.all([
+        client
+          .listGraphs(undefined, deadline())
+          .then((page) => {
+            if (!ctrl.signal.aborted) setGraphs(page.items);
+            return page;
+          })
+          .catch((e: unknown) => {
+            if (!ctrl.signal.aborted) fail(e);
+            return null;
+          }),
+        client
+          .listIndexJobs({ limit: JOB_LIMIT }, deadline())
+          .then((page) => {
+            if (!ctrl.signal.aborted) setJobs(page.items);
+            return page;
+          })
+          .catch((e: unknown) => {
+            if (ctrl.signal.aborted) return null;
+            if (e instanceof KnowledgeBaseError && e.status === 403) {
+              setIndexDenied(true);
+              setNotice(
+                t(
+                  '任务需要平台签发的 index 令牌。',
+                  'Tasks require a platform-issued index token.',
+                ),
+              );
+            } else fail(e);
+            return null;
+          }),
+      ]);
+      if (!list || !taskList) return;
       for (const graph of list.items.slice(0, 10)) {
+        if (ctrl.signal.aborted) return;
         try {
-          const source = await client.getIndexSource(graph.graphId, signal);
-          setSources((prev) => ({ ...prev, [graph.graphId]: source }));
+          const source = await client.getIndexSource(graph.graphId, deadline());
+          if (!ctrl.signal.aborted) saveSource(graph.graphId, source);
         } catch (e) {
+          if (ctrl.signal.aborted) return;
           if (e instanceof KnowledgeBaseError && e.status === 403)
-            setSources((prev) => ({ ...prev, [graph.graphId]: 'forbidden' }));
-          else if (!(e instanceof KnowledgeBaseError && e.status === 404)) throw e;
+            saveSource(graph.graphId, 'forbidden');
+          else if (!(e instanceof KnowledgeBaseError && e.status === 404)) fail(e);
         }
       }
-    } catch (e) {
-      if (!ctrl.signal.aborted) fail(e);
     } finally {
       end(ctrl);
     }
   }
 
-  async function refresh(graphId: string, source: IndexSource, full: boolean) {
+  async function refresh(graphId: string, displayed: IndexSource, full: boolean) {
     if (!client) return;
     const ctrl = begin();
+    if (!ctrl) return;
     try {
+      const signal = AbortSignal.any([ctrl.signal, AbortSignal.timeout(10000)]);
+      let source: IndexSource;
+      try {
+        source = await client.getIndexSource(graphId, signal);
+      } catch (e) {
+        if (ctrl.signal.aborted) return;
+        if (e instanceof KnowledgeBaseError && e.status === 404) saveSource(graphId);
+        if (e instanceof KnowledgeBaseError && e.status === 403) saveSource(graphId, 'forbidden');
+        throw e;
+      }
+      if (
+        source.sourceId !== displayed.sourceId ||
+        source.gitUrl !== displayed.gitUrl ||
+        source.branch !== displayed.branch
+      ) {
+        saveSource(graphId, source);
+        setNotice(
+          t(
+            '平台已更换来源，请确认后重新提交。',
+            'The platform changed the source. Review it before submitting again.',
+          ),
+        );
+        return;
+      }
       const job = await client.submitIndexJob(
         {
           graphId,
@@ -128,7 +209,7 @@ export function KnowledgeBaseConsole() {
           branch: source.branch,
           full,
         },
-        AbortSignal.any([ctrl.signal, AbortSignal.timeout(10000)]),
+        signal,
       );
       setNotice(t('已提交任务 ' + job.jobId, 'Submitted task ' + job.jobId));
       setSelected(job.jobId);
@@ -143,6 +224,7 @@ export function KnowledgeBaseConsole() {
   async function act(job: IndexJob, action: 'cancel' | 'retry') {
     if (!client) return;
     const ctrl = begin();
+    if (!ctrl) return;
     try {
       const next =
         action === 'cancel'
@@ -156,8 +238,8 @@ export function KnowledgeBaseConsole() {
     }
   }
 
-  // Poll independently of SSE and retry transient failures. A snapshot that
-  // started before a newer mutation or stream event cannot overwrite it.
+  // Poll independently of SSE and retry transient failures. Reconcile rows
+  // individually so progress on one task cannot starve other tasks' updates.
   const hasActiveJobs = jobs.some((j) => !TERMINAL_JOB_STATUS.includes(j.status));
   useEffect(() => {
     if (!client || !hasActiveJobs) return;
@@ -165,16 +247,26 @@ export function KnowledgeBaseConsole() {
     const scope = loadVersion;
     let timer: ReturnType<typeof setTimeout>;
     const poll = async () => {
-      const startedAt = jobVersion.current;
+      const updatedDuringPoll = new Set<string>();
+      pollUpdates.current = updatedDuringPoll;
       try {
         const { items } = await client.listIndexJobs(
-          { limit: 50 },
+          { limit: JOB_LIMIT },
           AbortSignal.any([ctrl.signal, AbortSignal.timeout(10000)]),
         );
-        if (scope === scopeVersion.current && startedAt === jobVersion.current) setJobs(items);
+        if (ctrl.signal.aborted || scope !== scopeVersion.current) return;
+        const currentIds = new Set(items.map((j) => j.jobId));
+        setJobs((prev) => {
+          const previousById = new Map(prev.map((job) => [job.jobId, job]));
+          return [
+            ...prev.filter((j) => updatedDuringPoll.has(j.jobId) && !currentIds.has(j.jobId)),
+            ...items.map((job) => latestJob(previousById.get(job.jobId), job)),
+          ].slice(0, JOB_LIMIT);
+        });
       } catch {
         // The periodic read is a fallback, not a replacement for the task error.
       } finally {
+        if (pollUpdates.current === updatedDuringPoll) pollUpdates.current = null;
         if (!ctrl.signal.aborted && scope === scopeVersion.current)
           timer = setTimeout(poll, POLL_MS);
       }
@@ -206,12 +298,8 @@ export function KnowledgeBaseConsole() {
           event.jobId !== activeSelection
         )
           return;
-        jobVersion.current++;
-        setJobs((prev) =>
-          prev.map((j) =>
-            j.jobId === event.jobId && !TERMINAL_JOB_STATUS.includes(j.status) ? event : j,
-          ),
-        );
+        pollUpdates.current?.add(event.jobId);
+        setJobs((prev) => prev.map((j) => (j.jobId === event.jobId ? latestJob(j, event) : j)));
       },
       { signal: ctrl.signal },
     ).catch(() => {});
@@ -293,7 +381,7 @@ export function KnowledgeBaseConsole() {
         {graphs.length > 0 && (
           <section className="mt-6 grid gap-3 sm:grid-cols-2">
             {graphs.map((g) => {
-              const source = indexDenied ? 'forbidden' : sources[g.graphId];
+              const source = indexDenied ? 'forbidden' : sources.get(g.graphId);
               return (
                 <div key={g.graphId} className="rounded-xl border border-border-default p-4">
                   <div className="flex items-center justify-between gap-3">
