@@ -10,7 +10,6 @@
     "start": "node src/server.js",
     "test": "node --test test/*.test.js",
     "migrate": "node src/migrate.js",
-    "cli": "node src/cli.js",
     "index": "node src/index-repository.js",
     "worker": "node src/index-worker.js",
     "bench": "node bench.js",

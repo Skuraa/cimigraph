@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { ApiError, identifier } from './api-error.js';
+import { validateSource } from './git-source-validation.js';
 
 export async function migrateQueue(q) {
   await q(`CREATE TABLE IF NOT EXISTS cimigraph_index_limits (
@@ -37,28 +38,6 @@ export async function migrateQueue(q) {
 export async function lockGraph(db, q, id) {
   if (db.driver === 'postgres')
     await q('SELECT pg_advisory_xact_lock(hashtextextended(?,31))', [id]);
-}
-
-function validateSource(gitUrl, branch) {
-  if (
-    typeof gitUrl !== 'string' ||
-    gitUrl.length > 1024 ||
-    !/^https:\/\/[a-zA-Z0-9.-]+(:[0-9]+)?\/[a-zA-Z0-9._/-]+$/.test(gitUrl) ||
-    gitUrl
-      .split('/')
-      .slice(3)
-      .some((p) => !p || p === '..' || p === '.')
-  )
-    throw new ApiError(400, 'Use an approved HTTPS Git URL without credentials');
-  if (
-    typeof branch !== 'string' ||
-    branch.length > 200 ||
-    !/^[A-Za-z0-9_][A-Za-z0-9._/-]*$/.test(branch) ||
-    branch.includes('..') ||
-    branch === 'HEAD' ||
-    branch.split('/').some((p) => !p || p.startsWith('.') || p.endsWith('.') || p.endsWith('.lock'))
-  )
-    throw new ApiError(400, 'Invalid branch');
 }
 
 export function sourcePolicy(raw = '[]') {

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { execFile } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
+import { closeSync, openSync } from 'node:fs';
 import { once } from 'node:events';
 import { createServer } from 'node:http';
 import test from 'node:test';
@@ -9,12 +10,12 @@ const cli = fileURLToPath(new URL('../src/cli.js', import.meta.url));
 const token = 'synthetic-cli-test-token-1234567890';
 const scope = '/api/v1/knowledge-bases/kb-a';
 
-function run(args, value = token) {
+function run(args, value = token, extraEnv = {}) {
   return new Promise((resolve) => {
     execFile(
       process.execPath,
       [cli, ...args],
-      { env: { ...process.env, CIMIGRAPH_API_TOKEN: value }, timeout: 5000 },
+      { env: { ...process.env, CIMIGRAPH_API_TOKEN: value, ...extraEnv }, timeout: 5000 },
       (error, stdout, stderr) => resolve({ code: error ? error.code : 0, stdout, stderr }),
     );
   });
@@ -52,6 +53,24 @@ test('CLI routes graph queries and task commands exclusively through the KB API'
     [['get', 'repo'], 'GET', '/graphs/repo'],
     [['summary'], 'POST', '/summary', {}],
     [['symbols', 'find price'], 'POST', '/symbols/search', { query: 'find price', limit: 20 }],
+    [
+      ['symbols', 'find price', '--offset', '20', '--snapshot', 'generation-a', '--limit', '10'],
+      'POST',
+      '/symbols/search',
+      { query: 'find price', snapshot: 'generation-a', limit: 10, offset: 20 },
+    ],
+    [
+      ['impact', 'repo', 'Function:price', '--offset', '30', '--snapshot', 'generation-a'],
+      'POST',
+      '/impact',
+      {
+        graphId: 'repo',
+        targetUid: 'Function:price',
+        maxDepth: 3,
+        snapshot: 'generation-a',
+        offset: 30,
+      },
+    ],
     [
       ['impact', 'repo', 'Function:price', '--depth', '2'],
       'POST',
@@ -114,6 +133,12 @@ test('CLI refuses invalid credentials, endpoints and arguments before any reques
     [...base, 'get'],
     [...base, 'get', '..'],
     [...base, 'impact', 'repo', 'uid', '--depth', '9'],
+    [...base, 'symbols', 'price', '--offset', '20'],
+    [...base, 'symbols', 'price', '--limit', '201'],
+    [...base, 'symbols', 'price', '--limit', '10', '--limit', '20'],
+    [...base, 'symbols', 'price', '--depth', '2'],
+    [...base, 'submit', 'repo', 'req-1', 'https://git.example.test/r', 'HEAD'],
+    [...base, 'submit', 'repo', 'req-1', 'https://git.example.test/../r', 'main'],
     [...base, 'submit', 'repo', 'req-1', `https://user:${token}@git.example.test/r`, 'main'],
     [...base, 'submit', 'repo', 'req-1', 'https://git.example.test/r', 'main', '--trigger'],
     [...base, 'summary', 'extra'],
@@ -153,4 +178,36 @@ test('CLI help needs no credentials and connection errors are reported without a
   const failed = await run(['--url', 'http://127.0.0.1:0', '--kb', 'kb-a', 'graphs']);
   assert.equal(failed.code, 1);
   assert.equal(failed.stderr, 'Gateway request failed or timed out\n');
+});
+
+test('loopback HTTP connects directly even with an environment proxy configured', async (t) => {
+  const gateway = await fixture(t);
+  const proxy = await fixture(t);
+  const result = await run(['--url', gateway.url, '--kb', 'kb-a', 'graphs'], token, {
+    NODE_USE_ENV_PROXY: '1',
+    HTTP_PROXY: proxy.url,
+    http_proxy: proxy.url,
+    NO_PROXY: '',
+    no_proxy: '',
+  });
+  assert.equal(result.code, 0, result.stderr);
+  assert.equal(proxy.calls.length, 0);
+  assert.deepEqual(gateway.calls, [['GET', `${scope}/graphs?limit=50`, `Bearer ${token}`, null]]);
+});
+
+test('failed stdout writes return a nonzero exit code', async (t) => {
+  const { url } = await fixture(t);
+  const readOnly = openSync(cli, 'r');
+  const child = spawn(process.execPath, [cli, '--url', url, '--kb', 'kb-a', 'graphs'], {
+    env: { ...process.env, CIMIGRAPH_API_TOKEN: token },
+    stdio: ['ignore', readOnly, 'pipe'],
+  });
+  closeSync(readOnly);
+  let stderr = '';
+  child.stderr.on('data', (chunk) => {
+    stderr += chunk;
+  });
+  const [code] = await once(child, 'close');
+  assert.equal(code, 1);
+  assert.match(stderr, /Could not write CLI output/);
 });
