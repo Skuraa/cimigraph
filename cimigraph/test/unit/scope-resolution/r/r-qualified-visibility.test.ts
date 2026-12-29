@@ -12,8 +12,8 @@ import { rProvider } from '../../../../src/core/ingestion/languages/r.js';
 import {
   compileRExportPatternDetailed,
   type RExportMatcher,
-} from '../../../../src/core/ingestion/languages/r/export-pattern.js';
-import { SharedWorkBudget } from '../../../../src/core/ingestion/languages/r/linear-regex.js';
+} from '../../../../src/core/ingestion/languages/r/semantics/export-pattern.js';
+import { SharedWorkBudget } from '../../../../src/core/ingestion/languages/r/semantics/linear-regex.js';
 import {
   isRGlobalNameFallbackPlausible,
   parseRQualifierOperator,

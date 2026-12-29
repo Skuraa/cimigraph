@@ -1,5 +1,68 @@
 # cimigraph 验证记录
 
+## 2026-12-29 大图和解析器改造验证
+
+基线为 `46bdc579`，测试主机为 macOS arm64、Node 24.14.1、PostgreSQL 14.17。使用隔离的本地数据库和临时索引目录。未在真实 Kubernetes 集群部署，也未改动已有服务的数据。
+
+| 检查 | 结果 |
+|---|---|
+| 核心和 Web 构建、测试类型检查 | 通过。Vite 仍提示部分前端资源块偏大 |
+| 范围解析、R、诊断、语法解析及影响分析回归 | 342 个测试文件，9,122 项通过。仅为相关测试集 |
+| 语言契约 | 对比原接口与八组协议，145 个成员签名一致。19 种语言的小型样例均识别 checkout 调用 price，提取失败为零 |
+| 语义补偿 | Java、Python 和 C# 样例各 2 次方法归属补偿，其他样例未发现补偿。禁止在没有更大范围数据的情况下删除此步骤 |
+| SQLite 和 PostgreSQL 合同测试 | 37 项连续三轮通过。扩展到 34 张消费方图谱后再跑 37 项全部通过 |
+| 新旧库兼容 | 从 46bdc579 导出旧版 enterprise/src，在两种数据库建立真实图谱和跨仓契约。两次执行迁移后，影响结果与旧版逐字段相同。新发布成功，旧契约被标记过期 |
+| 真实 Git、索引 Worker 和原生查询 | 3 项端到端测试通过 |
+| 三个 API 进程共用 PostgreSQL | 提交报告后停止提交进程，其余副本完成任务，重新启动的进程读到相同报告 |
+| 浏览器 | Chrome 无头模式、打包 Web、反向代理、真实 API 和 SQLite，先取消再提交，验证 2,507 个直接调用方、前后翻页和返回搜索 |
+| K8S | 3 项离线 Kustomize、资源结构及索引卷配置验证通过 |
+
+### 复现命令
+
+在安装好依赖的仓库根目录执行。TEST_DATABASE_URL 与 DATABASE_URL 需指向同一个空白测试数据库。测试会更改限额、建立临时 schema、清理测试记录及已退役的物理版本。不要使用生产连接。
+
+```sh
+npm run build:web --prefix cimigraph
+npm run typecheck:tests --prefix cimigraph
+node cimigraph/tools/contracts/check.mjs
+npm test --prefix cimigraph -- --maxWorkers=4 test/unit/scope-resolution/ test/unit/r- \
+  test/unit/index-health.test.ts test/unit/doctor-format.test.ts \
+  test/integration/resolver-coverage.test.ts test/integration/tree-sitter-languages.test.ts \
+  test/integration/class-impact-all-languages.test.ts test/integration/caller-identity-regression.test.ts
+export CIMIGRAPH_DRIVER=postgres TEST_DATABASE_URL="$DATABASE_URL"
+npm test --prefix enterprise
+npm run test:e2e --prefix enterprise
+npm run test:replicas --prefix enterprise
+npm run test:k8s --prefix enterprise
+node --test enterprise/test/impact-browser.js
+node enterprise/bench-publication.js 100000
+node enterprise/bench-publication.js 1000000
+```
+
+### 发现与修复
+
+1. 并行迁移与发布同时运行时 PostgreSQL 报出 40P01。重复执行 CREATE INDEX IF NOT EXISTS 仍获取表锁。迁移事务现在检查结构版本，已完成时跳过重复建索引。
+2. 跨仓库样例的第二层结果超过一页。测试改为沿 nextCursor 读到目标，避免只验证第一页。含 530 条重复边、环路和多条路径的场景最终返回 2,507 个直接依赖和 1 个间接依赖。34 张消费方图谱的结果为 34 个直接依赖、34 个间接依赖。
+3. PostgreSQL EXPLAIN 显示版本键排序规则不匹配会引起并行全表扫描。将 storage_id 与节点、边表的物理键排序规则对齐后，执行计划选择复合主键索引。增加 pg_attribute 一致性检查。
+
+### 发布性能
+
+[基准程序](../../enterprise/bench-publication.js) 生成 N 个函数和 N−1 条 CALLS 的线性图。创建图后修改所有名称并重新发布，期间循环按 UID 从首节点向上查询三层，每轮校验节点数与版本一致性，查询间隔约 15 毫秒。随后只修改一个节点名，再次发布。记录服务函数到本地 PostgreSQL 的耗时，不包含网络网关、HTTP、Git 拉取和解析器。原始数据见[发布测试数据](publication-benchmarks.jsonl)。
+
+| 版本键 | 节点 | 初次发布 ms | 全图更新 ms | 单点更新 ms | 查询样本 | 重建期间查询 P95 ms |
+|---|---:|---:|---:|---:|---:|---:|
+| 修正前 | 100,000 | 3,805 | 4,308 | 192 | 76 | 50.154 |
+| 修正前 | 100,000 | 3,940 | 4,746 | 197 | 62 | 69.280 |
+| 修正前 | 1,000,000 | 59,352 | 84,721 | 1,808 | 205 | 510.998 |
+| 修正后 | 100,000 | 4,075 | 4,482 | 215 | 246 | 4.334 |
+| 修正后 | 100,000 | 4,054 | 4,054 | 206 | 225 | 3.942 |
+| 修正后 | 1,000,000 | 73,414 | 90,466 | 1,763 | 4,453 | 11.576 |
+
+修正前后均已启用本轮版本化逻辑。这组对照只评估排序规则修正和不同写入量。百万节点查询 P95 下降约 44 倍，同规模初次发布和全量更新时间增加。两轮百万级数据各测一次，机器同时运行了其他测试，查询采样次数也不同。不能把单点更新与全量更新的时间差作为同负载加速比。未测试千万级数据、生产流量或全链路 100 倍提升。
+
+## 之前的验证记录
+
+
 2026-12-28，macOS arm64，32 GiB，Node.js 24.14.1，npm 11.11.0，PostgreSQL 14.17。使用本机隔离的 PostgreSQL 测试库、临时 SQLite、Docker Linux arm64。测试结果只覆盖下面记录的场景。
 
 ## 结论

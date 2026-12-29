@@ -1,0 +1,6 @@
+{"phase":"before-alignment","driver":"postgres","nodes":100000,"edges":99999,"pages":400,"createMs":3805,"rebuildMs":4308,"patchMs":192,"samples":76,"impactDuringRebuildP95ms":50.154}
+{"phase":"before-alignment","driver":"postgres","nodes":100000,"edges":99999,"pages":400,"createMs":3940,"rebuildMs":4746,"patchMs":197,"samples":62,"impactDuringRebuildP95ms":69.28}
+{"phase":"before-alignment","driver":"postgres","nodes":1000000,"edges":999999,"pages":4000,"createMs":59352,"rebuildMs":84721,"patchMs":1808,"samples":205,"impactDuringRebuildP95ms":510.998}
+{"phase":"aligned","driver":"postgres","nodes":100000,"edges":99999,"pages":400,"createMs":4075,"rebuildMs":4482,"patchMs":215,"samples":246,"impactDuringRebuildP95ms":4.334}
+{"phase":"aligned","driver":"postgres","nodes":100000,"edges":99999,"pages":400,"createMs":4054,"rebuildMs":4054,"patchMs":206,"samples":225,"impactDuringRebuildP95ms":3.942}
+{"phase":"aligned","driver":"postgres","nodes":1000000,"edges":999999,"pages":4000,"createMs":73414,"rebuildMs":90466,"patchMs":1763,"samples":4453,"impactDuringRebuildP95ms":11.576}

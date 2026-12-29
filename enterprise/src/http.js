@@ -1,3 +1,5 @@
+import { impactJobs } from './impact-jobs.js';
+import { key } from './projection.js';
 import { indexQueue } from './index-queue.js';
 import { nativeQuery } from './native.js';
 import { graphOperations, graphQuery, replaceLinks } from './query.js';
@@ -14,7 +16,8 @@ function authorize(tokens, req, kb, readOnly = false, indexing = false) {
       if (indexAdmin !== true) throw new ApiError(403, 'Index administrator required');
       return;
     }
-    if (knowledgeBases !== '*' && !knowledgeBases.includes(kb)) throw new ApiError(403, 'Forbidden');
+    if (knowledgeBases !== '*' && !knowledgeBases.includes(kb))
+      throw new ApiError(403, 'Forbidden');
     if (indexing && index !== true) throw new ApiError(403, 'Index access required');
     if (!readOnly && req.method !== 'GET' && !write) throw new ApiError(403, 'Read-only token');
     return engine === true;
@@ -51,7 +54,10 @@ export function parseTokens(raw) {
 }
 
 function send(res, status, value) {
-  res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+  res.writeHead(status, {
+    'Content-Type': 'application/json; charset=utf-8',
+    'Cache-Control': 'no-store',
+  });
   res.end(typeof value === 'string' ? value : JSON.stringify(value));
 }
 
@@ -90,7 +96,8 @@ async function readGraph(req) {
       yield { type: 'node', data };
     }
     for (const data of body.relationships) {
-      if (!ids.has(data?.sourceId) || !ids.has(data?.targetId)) throw new ApiError(400, 'Unknown endpoint');
+      if (!ids.has(data?.sourceId) || !ids.has(data?.targetId))
+        throw new ApiError(400, 'Unknown endpoint');
       yield { type: 'relationship', data };
     }
   }
@@ -98,6 +105,7 @@ async function readGraph(req) {
 }
 
 export function createApi(db, tokens, policy) {
+  const reports = impactJobs(db);
   const jobs = indexQueue(db, policy);
   const store = catalog(db);
   const server = createServer(async (req, res) => {
@@ -106,14 +114,45 @@ export function createApi(db, tokens, policy) {
       if (req.method === 'GET' && url.pathname === '/livez') return send(res, 200, { ok: true });
       if (req.method === 'GET' && url.pathname === '/readyz') {
         await db.query(
-          'SELECT g.graph_id FROM cimigraph_graphs g, cimigraph_nodes, cimigraph_edges, cimigraph_links, cimigraph_index_jobs, cimigraph_sources, cimigraph_index_limits LIMIT 0',
+          'SELECT g.storage_id FROM cimigraph_graphs g, cimigraph_reports, cimigraph_results, cimigraph_versions, cimigraph_nodes, cimigraph_edges, cimigraph_links, cimigraph_index_jobs, cimigraph_sources, cimigraph_index_limits LIMIT 0',
         );
         return send(res, 200, { ok: true });
       }
       if (url.pathname === '/api/v1/index-limits') {
         authorize(tokens, req, null);
         if (req.method === 'GET') return send(res, 200, await jobs.capacity());
-        if (req.method === 'PUT') return send(res, 200, await jobs.capacity(await readBody(req, 1024)));
+        if (req.method === 'PUT')
+          return send(res, 200, await jobs.capacity(await readBody(req, 1024)));
+        throw new ApiError(405, 'Method not allowed');
+      }
+      const report = /^\/api\/v1\/knowledge-bases\/([^/]+)\/impact-jobs(?:\/([^/]+))?$/.exec(
+        url.pathname,
+      );
+      if (report) {
+        const kb = identifier(report[1]);
+        authorize(tokens, req, kb, true);
+        const requester = key(req.headers.authorization);
+        if (!report[2] && req.method === 'POST') {
+          const result = await reports.submit(kb, requester, await readBody(req, 64 * 1024));
+          if (!result.jobId) return send(res, 200, result);
+          res.setHeader('Location', url.pathname + '/' + result.jobId);
+          return send(res, 202, result);
+        }
+        if (report[2] && ['GET', 'DELETE'].includes(req.method)) {
+          const params = url.searchParams;
+          return send(
+            res,
+            200,
+            await reports.read(
+              kb,
+              requester,
+              identifier(report[2]),
+              Number(params.get('cursor') ?? 0),
+              Number(params.get('limit') ?? 50),
+              req.method === 'DELETE',
+            ),
+          );
+        }
         throw new ApiError(405, 'Method not allowed');
       }
       const task =
@@ -132,7 +171,11 @@ export function createApi(db, tokens, policy) {
           }
         } else if (req.method === 'GET') {
           if (task[4]) return send(res, 200, await jobs.get(kb, identifier(task[4])));
-          return send(res, 200, await jobs.list(kb, graph, Number(url.searchParams.get('limit') ?? 50)));
+          return send(
+            res,
+            200,
+            await jobs.list(kb, graph, Number(url.searchParams.get('limit') ?? 50)),
+          );
         } else if (graph && req.method === 'POST') {
           const job = await jobs.submit(kb, graph, await readBody(req, 8192));
           res.setHeader('Location', '/api/v1/knowledge-bases/' + kb + '/index-jobs/' + job.jobId);
@@ -150,7 +193,8 @@ export function createApi(db, tokens, policy) {
           op = action[3];
         const mutation = op === 'links';
         const engine = authorize(tokens, req, kb, !mutation);
-        if (req.method !== (mutation ? 'PUT' : 'POST')) throw new ApiError(405, 'Method not allowed');
+        if (req.method !== (mutation ? 'PUT' : 'POST'))
+          throw new ApiError(405, 'Method not allowed');
         const body = await readBody(req, mutation ? 1024 * 1024 : 64 * 1024);
         if (graph && body.graphId !== undefined && graph !== body.graphId)
           throw new ApiError(400, 'Conflicting graphId');
@@ -160,9 +204,10 @@ export function createApi(db, tokens, policy) {
         if (!engine) throw new ApiError(403, 'Engine access required');
         return send(res, 200, await nativeQuery(store, kb, op.slice(6), body));
       }
-      const route = /^\/api\/v1\/knowledge-bases\/([^/]+)\/graphs(?:\/([^/]+)(?:\/pages\/(\d+))?)?$/.exec(
-        url.pathname,
-      );
+      const route =
+        /^\/api\/v1\/knowledge-bases\/([^/]+)\/graphs(?:\/([^/]+)(?:\/pages\/(\d+))?)?$/.exec(
+          url.pathname,
+        );
       if (!route) throw new ApiError(404, 'Route not found');
       const kb = identifier(route[1]);
       authorize(tokens, req, kb);
@@ -171,7 +216,8 @@ export function createApi(db, tokens, policy) {
       if (req.method === 'GET') {
         if (!id) {
           const limit = Number(params.get('limit') ?? '50');
-          if (!Number.isInteger(limit) || limit < 1 || limit > 200) throw new ApiError(400, 'Invalid limit');
+          if (!Number.isInteger(limit) || limit < 1 || limit > 200)
+            throw new ApiError(400, 'Invalid limit');
           const after = params.has('cursor') ? identifier(params.get('cursor')) : '';
           return send(res, 200, await store.list(kb, after, limit));
         }

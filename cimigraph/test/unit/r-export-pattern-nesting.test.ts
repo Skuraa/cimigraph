@@ -7,7 +7,7 @@ import {
   compileLinearRegex,
   compileLinearRegexDetailed,
   MAX_NESTING,
-} from '../../src/core/ingestion/languages/r/linear-regex.js';
+} from '../../src/core/ingestion/languages/r/semantics/linear-regex.js';
 
 const reasonOf = (r: ReturnType<typeof compileLinearRegexDetailed>): string =>
   'reason' in r ? r.reason : '';

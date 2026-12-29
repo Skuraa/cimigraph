@@ -86,7 +86,7 @@ const describe = (r) => ({
   error: r.failure,
 });
 const lease = 90000;
-function dbTime(db) {
+export function dbTime(db) {
   return db.driver === 'postgres'
     ? 'CAST(EXTRACT(EPOCH FROM clock_timestamp())*1000 AS BIGINT)'
     : "CAST(unixepoch('subsec')*1000 AS INTEGER)";

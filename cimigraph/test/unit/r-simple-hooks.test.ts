@@ -5,7 +5,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import type { Callsite, SymbolDefinition } from 'cimigraph-shared';
-import { rArityCompatibility } from '../../src/core/ingestion/languages/r/simple-hooks.js';
+import { rArityCompatibility } from '../../src/core/ingestion/languages/r/semantics/simple-hooks.js';
 import { rScopeResolver } from '../../src/core/ingestion/languages/r/scope-resolver.js';
 
 const def = (parameterCount?: number, requiredParameterCount?: number): SymbolDefinition =>

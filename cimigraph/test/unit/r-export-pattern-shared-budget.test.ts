@@ -23,11 +23,11 @@ import {
   MAX_TOTAL_WORK,
   SharedWorkBudget,
   type LinearRegex,
-} from '../../src/core/ingestion/languages/r/linear-regex.js';
+} from '../../src/core/ingestion/languages/r/semantics/linear-regex.js';
 import {
   compileRExportPattern,
   compileRExportPatternDetailed,
-} from '../../src/core/ingestion/languages/r/export-pattern.js';
+} from '../../src/core/ingestion/languages/r/semantics/export-pattern.js';
 import { _captureLogger } from '../../src/core/logger.js';
 import { createTempDirPool } from '../helpers/temp-dir-pool.js';
 

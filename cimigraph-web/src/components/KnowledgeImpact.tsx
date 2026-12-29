@@ -24,6 +24,8 @@ type Analysis = Page & {
   indirectCount: number;
   fileCount: number;
   partial: boolean;
+  truncated?: boolean;
+  report?: { id: string; cursors: number[]; next: number | null };
   staleLinks: boolean;
   byDepth: Record<string, SymbolItem[]>;
 };
@@ -47,6 +49,7 @@ export function KnowledgeImpact() {
   const [depth, setDepth] = useState(3);
   const [tests, setTests] = useState(true);
   const [cross, setCross] = useState(true);
+  const [progress, setProgress] = useState<number>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [view, setView] = useState<View>();
@@ -55,6 +58,7 @@ export function KnowledgeImpact() {
   useEffect(() => () => pending.current?.abort(), []);
   function reset() {
     pending.current?.abort();
+    setProgress(undefined);
     setSearch(undefined);
     setView(undefined);
     setError('');
@@ -78,16 +82,19 @@ export function KnowledgeImpact() {
             direction: 'upstream',
           }
         : { query: term.trim() };
-      const r = await fetch('/api/v1/knowledge-bases/' + encodeURIComponent(kb.trim()) + '/' + endpoint, {
-        method: 'POST',
-        signal: ctrl.signal,
-        redirect: 'error',
-        headers: {
-          'Content-Type': 'application/json',
-          ...(token.trim() ? { Authorization: 'Bearer ' + token.trim() } : {}),
+      const r = await fetch(
+        '/api/v1/knowledge-bases/' + encodeURIComponent(kb.trim()) + '/' + endpoint,
+        {
+          method: 'POST',
+          signal: ctrl.signal,
+          redirect: 'error',
+          headers: {
+            'Content-Type': 'application/json',
+            ...(token.trim() ? { Authorization: 'Bearer ' + token.trim() } : {}),
+          },
+          body: JSON.stringify({ ...args, includeTests: tests, limit, offset, snapshot }),
         },
-        body: JSON.stringify({ ...args, includeTests: tests, limit, offset, snapshot }),
-      });
+      );
       if (r.status === 409)
         throw new Error(
           t(
@@ -97,7 +104,10 @@ export function KnowledgeImpact() {
         );
       if (r.status === 401 || r.status === 403)
         throw new Error(
-          t('请检查访问令牌及知识库权限。', 'Check the access token and knowledge base permissions.'),
+          t(
+            '请检查访问令牌及知识库权限。',
+            'Check the access token and knowledge base permissions.',
+          ),
         );
       if (!r.ok || !r.headers.get('content-type')?.includes('application/json'))
         throw new Error(
@@ -120,6 +130,114 @@ export function KnowledgeImpact() {
     } finally {
       if (!ctrl.signal.aborted) setBusy(false);
     }
+  }
+  async function fullReport(analysis: Analysis, cursors = [0]) {
+    pending.current?.abort();
+    const ctrl = new AbortController();
+    pending.current = ctrl;
+    setBusy(true);
+    setError('');
+    const base = '/api/v1/knowledge-bases/' + encodeURIComponent(kb.trim()) + '/impact-jobs';
+    const headers = {
+      'Content-Type': 'application/json',
+      ...(token.trim() ? { Authorization: 'Bearer ' + token.trim() } : {}),
+    };
+    const request = async (url: string, body?: object) => {
+      const response = await fetch(url, {
+        headers,
+        redirect: 'error',
+        signal: ctrl.signal,
+        method: body ? 'POST' : 'GET',
+        body: body ? JSON.stringify(body) : undefined,
+      });
+      if (response.status === 409 || response.status === 404)
+        throw new Error(
+          t(
+            '快照已变化或报告已过期，请重新搜索。',
+            'Snapshot changed or report expired. Search again.',
+          ),
+        );
+      if (!response.ok)
+        throw new Error(t('分析请求失败，请稍后重试。', 'Analysis request failed. Try again.'));
+      return response.json();
+    };
+    try {
+      let id = analysis.report?.id;
+      if (!id) {
+        const job = await request(base, {
+          graphId: analysis.target.graphId,
+          targetUid: analysis.target.id,
+          revision: analysis.target.revision,
+          snapshot: analysis.snapshot,
+          direction: 'upstream',
+          includeTests: tests,
+          crossRepository: cross,
+          maxDepth: depth,
+        });
+        id = job.jobId;
+        if (!id) throw new Error(t('请重新选择方法。', 'Select a symbol again.'));
+        const cancelUrl = base + '/' + encodeURIComponent(id);
+        ctrl.signal.addEventListener(
+          'abort',
+          () => {
+            void fetch(cancelUrl, {
+              method: 'DELETE',
+              headers,
+              redirect: 'error',
+            }).catch(() => {});
+          },
+          { once: true },
+        );
+        setProgress(0);
+      }
+      while (!ctrl.signal.aborted) {
+        const page = await request(
+          base + '/' + encodeURIComponent(id) + '?limit=' + limit + '&cursor=' + cursors.at(-1),
+        );
+        if (ctrl.signal.aborted) return;
+        if (page.status === 'succeeded') {
+          const byDepth: Record<string, SymbolItem[]> = {};
+          for (const n of page.items) (byDepth[n.depth] ??= []).push(n);
+          setView({
+            type: 'analysis',
+            offset: (cursors.length - 1) * limit,
+            value: {
+              ...page,
+              byDepth,
+              hasMore: page.nextCursor !== null,
+              report: { id, cursors, next: page.nextCursor },
+            },
+          });
+          return;
+        }
+        if (page.status !== 'running' && page.status !== 'queued')
+          throw new Error(
+            page.reason === 'snapshot_changed'
+              ? t('图谱已更新，请重新搜索。', 'Graph changed. Search again.')
+              : t('分析未完成，请重新尝试。', 'Analysis incomplete. Try again.'),
+          );
+        setProgress(page.impactedCount);
+        await new Promise((resolve) => setTimeout(resolve, 700));
+      }
+    } catch (e) {
+      if (!ctrl.signal.aborted) setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      if (pending.current === ctrl) {
+        pending.current = undefined;
+        setBusy(false);
+        setProgress(undefined);
+      }
+    }
+  }
+  function changePage(direction: number) {
+    if (!view) return;
+    if (view.type === 'analysis' && view.value.report) {
+      const { cursors, next } = view.value.report;
+      if (direction < 0) return fullReport(view.value, cursors.slice(0,-1));
+      if (next!==null) return fullReport(view.value, [...cursors,next]);
+      return;
+    }
+    return load(target, view.offset + direction * limit, view.value.snapshot);
   }
   function item(n: SymbolItem) {
     return (
@@ -164,7 +282,9 @@ export function KnowledgeImpact() {
           </span>
           cimigraph
         </a>
-        <span className="text-sm text-text-secondary">{t('知识库 / 影响分析', 'Knowledge base / Impact')}</span>
+        <span className="text-sm text-text-secondary">
+          {t('知识库 / 影响分析', 'Knowledge base / Impact')}
+        </span>
       </header>
       <div className="mx-auto max-w-5xl pt-10">
         <h1 className="text-2xl font-semibold">
@@ -319,8 +439,43 @@ export function KnowledgeImpact() {
             {result.partial && (
               <p className="mb-4 text-amber-300" role="alert">
                 {result.staleLinks
-                  ? t('部分契约版本已过期，需要重新同步。', 'Some contracts require synchronization.')
-                  : t('已达到查询上限，结果不完整。', 'Traversal limit reached. Results are partial.')}
+                  ? t(
+                      '部分契约版本已过期，需要重新同步。',
+                      'Some contracts require synchronization.',
+                    )
+                  : t(
+                      '已达到查询上限，结果不完整。',
+                      'Traversal limit reached. Results are partial.',
+                    )}
+              </p>
+            )}
+            {result.truncated && (
+              <div className="mb-5 flex flex-wrap items-center gap-3">
+                {progress === undefined ? (
+                  <button className={button} disabled={busy} onClick={() => fullReport(result)}>
+                    {t('分析全部调用方', 'Analyze all callers')}
+                  </button>
+                ) : (
+                  <>
+                    <span role="status">
+                      {t(
+                        '已找到 ' + progress + ' 个依赖，正在继续分析…',
+                        'Found ' + progress + ' dependents. Analyzing…',
+                      )}
+                    </span>
+                    <button className={button} onClick={() => pending.current?.abort()}>
+                      {t('取消分析', 'Cancel analysis')}
+                    </button>
+                  </>
+                )}
+              </div>
+            )}
+            {result.report && (
+              <p className="mb-4 text-sm text-text-secondary">
+                {t(
+                  '异步分析报告 · 第 ' + result.report.cursors.length + ' 页',
+                  'Analysis report · page ' + result.report.cursors.length,
+                )}
               </p>
             )}
             {!result.impactedCount && (
@@ -334,7 +489,10 @@ export function KnowledgeImpact() {
             {Object.entries(result.byDepth).map(
               ([n, items]) =>
                 items.length > 0 && (
-                  <div key={n} className="mb-5 overflow-hidden rounded-xl border border-border-default">
+                  <div
+                    key={n}
+                    className="mb-5 overflow-hidden rounded-xl border border-border-default"
+                  >
                     <h3 className="flex items-center gap-2 bg-elevated px-5 py-3 text-sm">
                       <Layers size={15} />
                       {t('第 ' + n + ' 层', 'Depth ' + n)}
@@ -350,14 +508,14 @@ export function KnowledgeImpact() {
             <button
               className={button}
               disabled={busy || !view.offset}
-              onClick={() => load(target, view.offset - limit, view.value.snapshot)}
+              onClick={() => changePage(-1)}
             >
               {t('上一页', 'Previous')}
             </button>
             <button
               className={button}
               disabled={busy || !view.value.hasMore}
-              onClick={() => load(target, view.offset + limit, view.value.snapshot)}
+              onClick={() => changePage(1)}
             >
               {t('下一页', 'Next')}
             </button>

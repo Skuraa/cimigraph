@@ -1,0 +1,24 @@
+name: Graph contracts
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  contracts:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 24
+      - run: npm ci --ignore-scripts
+      - run: npm ci --prefix cimigraph --foreground-scripts
+      - run: node cimigraph/tools/contracts/check.mjs
+      - run: npm test --prefix cimigraph -- test/integration/resolver-coverage.test.ts test/unit/index-health.test.ts test/unit/scope-resolution/reconcile-ownership.test.ts test/unit/scope-resolution/construction-syntax-wiring.test.ts
+      - run: npm ci --prefix enterprise
+      - run: npm test --prefix enterprise

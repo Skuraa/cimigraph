@@ -32,7 +32,7 @@ import {
   type RNamespaceInfo,
   type RPackageConfig,
 } from './package-config.js';
-import { rBareName } from './bare-name.js';
+import { rBareName } from './semantics/bare-name.js';
 import { rOwningPackageDir } from './namespace-imports.js';
 import type { GraphNode, SymbolDefinition } from 'cimigraph-shared';
 import { EdgeConfidence, SupportedLanguages } from 'cimigraph-shared';

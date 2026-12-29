@@ -69,12 +69,9 @@
  *      any `parsed.localDefs[i]` with a scope-resolution-corrected
  *      `ownerId` that the legacy pass missed (Python class-body
  *      methods are the canonical case). Idempotent.
- *   3. **Finalize-orchestrator** calls `attachScopeIndexes(...)` to
- *      stamp the materialized `ScopeResolutionIndexes` bundle onto
- *      `model.scopes`. One-shot; throws on a second call.
  *
- * After these three phases, the model is effectively frozen:
- *   - `attachScopeIndexes` applied `Object.freeze` to its bundle.
+ * Finalized scope indexes travel separately through the pipeline.
+ * The optional attachment API remains for compatibility.
  *   - Downstream passes receive the narrowed `SemanticModel` reader
  *     handle (not `MutableSemanticModel`), so `.register()` /
  *     `.clear()` / `attachScopeIndexes()` are structurally absent.

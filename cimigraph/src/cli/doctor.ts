@@ -278,7 +278,36 @@ export function cachedUpdateDoctorLine(options: {
   return cachedUpdateNoticeLine(options);
 }
 
-export const doctorCommand = async () => {
+export const doctorCommand = async (
+  options: {
+    json?: boolean;
+    plan?: boolean;
+    repair?: boolean;
+    storage?: string;
+    workers?: string;
+  } = {},
+) => {
+  if (options.json || options.plan || options.repair || options.storage) {
+    if (options.repair && options.plan) throw new Error('Choose either --plan or --repair');
+    const { indexHealth } = await import('./index-health.js');
+    const { getStoragePath } = await import('../storage/repo-manager.js');
+    const { resolve } = await import('node:path');
+    const report = await indexHealth(
+      options.storage ? resolve(options.storage) : getStoragePath(process.cwd()),
+      Number(options.workers ?? 1),
+      !!options.repair,
+    );
+    if (options.json) console.log(JSON.stringify(report));
+    else {
+      console.log(report.directory);
+      if (!report.exists) console.log('No index at this path.');
+      for (const action of report.actions) console.log('• ' + action);
+      if (!report.actions.length && report.exists)
+        console.log('No index recovery action detected.');
+      if (options.repair) console.log('Removed staging files', report.removed.length);
+    }
+    return;
+  }
   const fingerprint = getRuntimeFingerprint();
   const capabilities = getRuntimeCapabilities();
   const embeddingConfig = resolveEmbeddingConfig();

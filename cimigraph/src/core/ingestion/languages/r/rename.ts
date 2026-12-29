@@ -6,8 +6,8 @@ import type {
   RenameSemanticContext,
   RenameSource,
 } from '../../rename-provider.js';
-import { rStringValue } from './export-pattern.js';
-import { rBareName } from './bare-name.js';
+import { rStringValue } from './semantics/export-pattern.js';
+import { rBareName } from './semantics/bare-name.js';
 import { assignmentTarget, isCallee, rBoundName, rLexicalAssignedNames } from './assignment.js';
 import { rOwningPackageDir, rRDirPrefix } from './namespace-imports.js';
 import {

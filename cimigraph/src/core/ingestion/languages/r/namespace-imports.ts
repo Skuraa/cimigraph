@@ -41,8 +41,8 @@
 
 import type { ParsedFile, ParsedImport, SymbolDefinition } from 'cimigraph-shared';
 import type { RNamespaceInfo, RPackageConfig } from './package-config.js';
-import { unescapeRString } from './export-pattern.js';
-import { rBareName } from './bare-name.js';
+import { unescapeRString } from './semantics/export-pattern.js';
+import { rBareName } from './semantics/bare-name.js';
 import { resolveRNamedImport } from './import-target.js';
 
 /** One `importFrom(pkg, name)` pair, in NAMESPACE file order. */

@@ -9,8 +9,8 @@ import { suffixResolve } from '../../utils/suffix-index.js';
 import { EXTENSIONS } from '../import-candidates.js';
 import type { ParsedFile } from 'cimigraph-shared';
 import { rExportPatternMatches, type RPackageConfig } from './package-config.js';
-import { rBareName } from './bare-name.js';
-import { rStringValue } from './export-pattern.js';
+import { rBareName } from './semantics/bare-name.js';
+import { rStringValue } from './semantics/export-pattern.js';
 import {
   rFileTopLevel,
   rPackageDirForFile,

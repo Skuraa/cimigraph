@@ -9,7 +9,7 @@ import type { SyntaxNode } from '../utils/ast-helpers.js';
 import { getRClassNameArgument } from '../field-extractors/r.js';
 import { isRLeftAssignment } from '../languages/r/assignment.js';
 import { isR6ClassCall } from '../languages/r/r6-self.js';
-import { rBareName } from '../languages/r/bare-name.js';
+import { rBareName } from '../languages/r/semantics/bare-name.js';
 
 /**
  * R type extractor — roxygen2 annotation parsing.

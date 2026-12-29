@@ -1,7 +1,6 @@
 /**
  * `ScopeResolutionIndexes` — the bundle of materialized indexes produced
- * by the finalize-orchestrator (RFC #909 Ring 2 PKG #921) and attached
- * to `MutableSemanticModel`.
+ * by the finalize-orchestrator (RFC #909 Ring 2 PKG #921).
  *
  * Produced by `finalizeScopeModel(parsedFiles, hooks)` in
  * `finalize-orchestrator.ts`. Consumed by the resolution phase (future
@@ -13,13 +12,7 @@
  *   1. Pipeline collects `ParsedFile[]` from the parsing-processor (#920).
  *   2. Pipeline invokes `finalizeScopeModel(parsedFiles, hooks)` →
  *      returns a `ScopeResolutionIndexes` (this interface).
- *   3. Pipeline calls `model.attachScopeIndexes(indexes)` to stamp them
- *      onto the `MutableSemanticModel`. This is a **one-shot write**;
- *      subsequent calls throw. After attachment, the indexes are frozen
- *      at the type level (everything is `readonly`) and at runtime via
- *      `Object.freeze` on the bundle.
- *   4. Resolution callers hold a `SemanticModel` reference and read
- *      `model.scopes` to query.
+ *   3. Resolution passes receive the returned indexes directly.
  *
  * ## Content
  *

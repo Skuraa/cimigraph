@@ -5,7 +5,7 @@ import {
   compileRExportPattern,
   compileRExportPatternDetailed,
   unescapeRString,
-} from '../../src/core/ingestion/languages/r/export-pattern.js';
+} from '../../src/core/ingestion/languages/r/semantics/export-pattern.js';
 import { loadRPackageConfig } from '../../src/core/ingestion/languages/r/package-config.js';
 import { createTempDirPool } from '../helpers/temp-dir-pool.js';
 

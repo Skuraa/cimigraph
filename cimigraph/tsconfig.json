@@ -16,5 +16,7 @@
     "removeComments": true,
     "types": ["node"]
   },
-  "include": ["src/**/*"]
+  "include": ["src/**/*"],
+  "exclude": ["src/core/ingestion/languages/r/semantics"],
+  "references": [{ "path": "src/core/ingestion/languages/r/semantics" }]
 }

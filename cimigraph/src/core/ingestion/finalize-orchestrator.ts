@@ -11,7 +11,7 @@
  *   2. Build the four workspace-wide indexes from the union of per-file
  *      defs/scopes/modules/qualified-names.
  *   3. Bundle the results into `ScopeResolutionIndexes` for
- *      `MutableSemanticModel.attachScopeIndexes(...)`.
+ *      downstream passes.
  *
  * ## What this module is NOT responsible for
  *
@@ -25,11 +25,10 @@
  *
  * ## Empty-input behavior
  *
- * When `parsedFiles` is empty (the common case today — no language has
- * migrated yet), the orchestrator produces a valid but empty bundle: all
+ * When `parsedFiles` is empty, the orchestrator returns an empty bundle. All
  * indexes are zero-sized, the scope tree is empty, and
  * `finalize.stats.totalFiles === 0`. This lets downstream consumers
- * safely consult `model.scopes` without branching on presence.
+ * consume the bundle without branching on presence.
  */
 
 import type {
@@ -87,8 +86,7 @@ export interface FinalizeOrchestratorOptions {
  * Produce a fully materialized `ScopeResolutionIndexes` from the
  * workspace's per-file artifacts.
  *
- * The pipeline calls this once per ingestion run and hands the result to
- * `MutableSemanticModel.attachScopeIndexes`.
+ * The pipeline passes the returned indexes directly to resolution.
  * Optional heap diagnostics use the pipeline's existing debug flags.
  */
 export function finalizeScopeModel(

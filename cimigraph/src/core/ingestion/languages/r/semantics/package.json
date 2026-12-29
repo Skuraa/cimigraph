@@ -1,0 +1,7 @@
+{
+  "name": "@cimigraph/lang-r-semantics",
+  "private": true,
+  "type": "module",
+  "scripts": { "build": "tsc -b" },
+  "peerDependencies": { "cimigraph-shared": "*" }
+}

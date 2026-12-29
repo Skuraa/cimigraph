@@ -2,13 +2,13 @@ import { describe, it, expect } from 'vitest';
 import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { compileRExportPattern } from '../../src/core/ingestion/languages/r/export-pattern.js';
+import { compileRExportPattern } from '../../src/core/ingestion/languages/r/semantics/export-pattern.js';
 import {
   compileLinearRegex,
   compileLinearRegexDetailed,
   MAX_STATES,
   MAX_TOTAL_WORK,
-} from '../../src/core/ingestion/languages/r/linear-regex.js';
+} from '../../src/core/ingestion/languages/r/semantics/linear-regex.js';
 
 // Names every characterisation row is evaluated against.
 const NAMES: readonly string[] = [
@@ -795,7 +795,7 @@ describe('compileRExportPattern: POSIX classes are ASCII-only', () => {
 describe('compileRExportPattern is linear-time on catastrophic patterns', () => {
   const modulePath = path.resolve(
     path.dirname(fileURLToPath(import.meta.url)),
-    '../../src/core/ingestion/languages/r/export-pattern.ts',
+    '../../src/core/ingestion/languages/r/semantics/export-pattern.ts',
   );
   const CIMIGRAPH_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
   const HOSTILE = [

@@ -434,7 +434,11 @@ typing layer obsolete.
 owner differs from their scope-resolution owner. The dev validator
 `validateOwnershipParity` reports drift under
 `NODE_ENV !== 'production' && VALIDATE_SEMANTIC_MODEL !== '0'`. Retiring reconciliation
-requires provider ownership parity first.
+requires provider ownership parity first. The [semantic debt budget](cimigraph/tools/contracts/semantic-debt.json)
+and [language fixture suite](cimigraph/test/integration/resolver-coverage.test.ts)
+track direct production references and ownership corrections per fixture.
+The [contract inventory](cimigraph/tools/contracts/capabilities.json) groups optional
+provider members by protocol.
 
 See [Type Resolution System](type-resolution-system.md) for execution details and
 [Type Resolution Roadmap](type-resolution-roadmap.md) for planned work and

@@ -98,6 +98,7 @@ runTsc(SHARED_ROOT, mapFlags);
 
 // ── 2. Build cimigraph ──────────────────────────────────────────────
 console.log('[build] compiling cimigraph…');
+runTsc(path.join(ROOT, 'src/core/ingestion/languages/r/semantics'), mapFlags);
 runTsc(ROOT, mapFlags);
 
 // Package the thin launcher from its single authored source. It contains no
@@ -201,7 +202,10 @@ if (fs.existsSync(parseWorkerIn)) {
     bundle: digest(contents),
     inputs: workerBundleInputs(metafile.inputs, inputs, ROOT, DIST),
   };
-  fs.appendFileSync(parseWorkerOut, '// cimigraph-worker-receipt ' + JSON.stringify(receipt) + '\n');
+  fs.appendFileSync(
+    parseWorkerOut,
+    '// cimigraph-worker-receipt ' + JSON.stringify(receipt) + '\n',
+  );
 } else {
   console.warn('[build] parse-worker.js missing — skipping worker bundle');
 }

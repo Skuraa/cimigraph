@@ -13,15 +13,17 @@ export function testFile(path) {
 
 export async function createProjection(query) {
   await query(`CREATE TABLE IF NOT EXISTS cimigraph_nodes (
-    graph_id TEXT NOT NULL REFERENCES cimigraph_graphs(graph_id) ON DELETE CASCADE,
+    graph_id TEXT NOT NULL REFERENCES cimigraph_versions(storage_id) ON DELETE CASCADE,
     nid TEXT NOT NULL, search_name TEXT NOT NULL, path_key TEXT NOT NULL, owner_key TEXT NOT NULL, term TEXT NOT NULL, kind TEXT NOT NULL, is_test INTEGER NOT NULL,
     data TEXT NOT NULL, PRIMARY KEY(graph_id,nid))`);
   await query('CREATE INDEX IF NOT EXISTS cimigraph_term ON cimigraph_nodes(term,graph_id)');
   await query(`CREATE TABLE IF NOT EXISTS cimigraph_edges (
-    graph_id TEXT NOT NULL REFERENCES cimigraph_graphs(graph_id) ON DELETE CASCADE,
+    graph_id TEXT NOT NULL REFERENCES cimigraph_versions(storage_id) ON DELETE CASCADE,
     src TEXT NOT NULL, dst TEXT NOT NULL, rel TEXT NOT NULL, confidence REAL)`);
   for (const col of ['src', 'dst'])
-    await query(`CREATE INDEX IF NOT EXISTS cimigraph_edges_${col} ON cimigraph_edges(graph_id,${col},rel)`);
+    await query(
+      `CREATE INDEX IF NOT EXISTS cimigraph_edges_${col} ON cimigraph_edges(graph_id,${col},rel)`,
+    );
   await query(`CREATE TABLE IF NOT EXISTS cimigraph_links (
     consumer TEXT NOT NULL REFERENCES cimigraph_graphs(graph_id) ON DELETE CASCADE,
     provider TEXT NOT NULL REFERENCES cimigraph_graphs(graph_id) ON DELETE CASCADE,
@@ -39,7 +41,10 @@ export async function clearProjection(query, id) {
 export async function batch(query, table, rows) {
   if (!rows.length) return;
   const tuple = '(' + rows[0].map(() => '?').join(',') + ')';
-  await query('INSERT INTO cimigraph_' + table + ' VALUES ' + rows.map(() => tuple).join(','), rows.flat());
+  await query(
+    'INSERT INTO cimigraph_' + table + ' VALUES ' + rows.map(() => tuple).join(','),
+    rows.flat(),
+  );
 }
 
 export async function project(query, graph, records, fromIndex = false) {
@@ -95,20 +100,20 @@ export async function backfill(db) {
     if (JSON.parse(r.metadata).indexVersion === 1) continue;
     await db.transaction(async (query) => {
       const [row] = await query(
-        'SELECT metadata FROM cimigraph_graphs WHERE graph_id=?' +
+        'SELECT metadata,storage_id FROM cimigraph_graphs WHERE graph_id=?' +
           (db.driver === 'postgres' ? ' FOR UPDATE' : ''),
         [r.graph_id],
       );
       if (!row) return;
       const meta = JSON.parse(row.metadata);
       if (meta.indexVersion === 1) return;
-      await clearProjection(query, r.graph_id);
+      await clearProjection(query, row.storage_id);
       for (let i = 0; i < meta.pages; i++) {
-        const [page] = await query('SELECT payload FROM cimigraph_pages WHERE graph_id=? AND page=?', [
-          r.graph_id,
-          i,
-        ]);
-        await project(query, r.graph_id, JSON.parse(page.payload), meta.lineBase === 0);
+        const [page] = await query(
+          'SELECT payload FROM cimigraph_pages WHERE graph_id=? AND page=?',
+          [row.storage_id, i],
+        );
+        await project(query, row.storage_id, JSON.parse(page.payload), meta.lineBase === 0);
       }
       await query('UPDATE cimigraph_graphs SET metadata=? WHERE graph_id=?', [
         JSON.stringify({ ...meta, indexVersion: 1 }),

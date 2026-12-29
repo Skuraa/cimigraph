@@ -19,6 +19,8 @@ docker push "$REGISTRY/cli:$TAG"
 
 ## 2. 数据库和凭据
 
+**旧版本升级到数据库结构 v2 时需安排维护窗口。** 先备份并验证可恢复性，排空索引任务，停止旧版 API、所有 Worker 和独立发布 Job。用新版本运行下方迁移，补齐新增表权限。页存储旧库另执行 `npm run migrate --prefix enterprise -- --backfill`。新 API 就绪后抽查图谱数、revision、页和影响查询，再启动同版 Worker。PostgreSQL 会调整外键并校验历史数据，SQLite 会在事务中重建旧表。大库需预留锁等待和磁盘空间。跨 v2 回滚需恢复升级前的数据库与镜像，不能仅回滚 Deployment。
+
 准备专用数据库、具备建表建索引权限的迁移角色和运行角色。两个连接使用同一个 schema 和 search_path。每个 API 进程最多 10 条连接，为滚动更新的第 4 个副本、迁移、并行 Job 和运维预留连接。生产库应配置 TLS 并验证服务器证书、备份和恢复，按实际并发评估连接池与 WAL 空间。
 
 初次部署可在同一受信环境里先以迁移角色运行 `npm ci --prefix enterprise` 和 `DATABASE_URL="$MIGRATION_URL" npm run migrate --prefix enterprise`。按以下示例设置运行角色的数据库权限。示例假定使用 public 和 cimigraph_app。
@@ -27,7 +29,8 @@ docker push "$REGISTRY/cli:$TAG"
 GRANT USAGE ON SCHEMA public TO cimigraph_app;
 GRANT SELECT, INSERT, UPDATE, DELETE ON cimigraph_graphs, cimigraph_pages,
   cimigraph_nodes, cimigraph_edges, cimigraph_links, cimigraph_sources,
-  cimigraph_index_jobs, cimigraph_retired_indexes TO cimigraph_app;
+  cimigraph_index_jobs, cimigraph_retired_indexes, cimigraph_versions,
+  cimigraph_reports, cimigraph_results TO cimigraph_app;
 GRANT SELECT, UPDATE ON cimigraph_index_limits TO cimigraph_app;
 ```
 

@@ -10,8 +10,8 @@ import {
   MAX_SHARED_WORK,
   MAX_STATES,
   SharedWorkBudget,
-} from '../../src/core/ingestion/languages/r/linear-regex.js';
-import { compileRExportPatternDetailed } from '../../src/core/ingestion/languages/r/export-pattern.js';
+} from '../../src/core/ingestion/languages/r/semantics/linear-regex.js';
+import { compileRExportPatternDetailed } from '../../src/core/ingestion/languages/r/semantics/export-pattern.js';
 
 /** A pattern that expands past the state cap; `i` makes each one distinct. */
 const overCap = (i: number): string => `(a|b){8000}x${i}`;

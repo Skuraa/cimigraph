@@ -16,8 +16,8 @@ import path from 'path';
 import ignore, { type Ignore } from 'ignore';
 import { parseSourceSafe } from '../../../tree-sitter/safe-parse.js';
 import { walkNamedNodes } from '../rename-tree-sitter.js';
-import { rBareName } from './bare-name.js';
-import { rStringValue } from './export-pattern.js';
+import { rBareName } from './semantics/bare-name.js';
+import { rStringValue } from './semantics/export-pattern.js';
 import { getRParser } from './query.js';
 
 export interface RUnindexedSource {

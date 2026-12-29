@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Capture, CaptureMatch } from 'cimigraph-shared';
-import { interpretRImport } from '../../src/core/ingestion/languages/r/interpret.js';
+import { interpretRImport } from '../../src/core/ingestion/languages/r/semantics/interpret.js';
 
 // `@import.source` holds the argument's text verbatim, quotes included, so an empty
 // string literal is `""` (length 2), not a zero-length capture.

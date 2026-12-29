@@ -16,8 +16,8 @@ import {
   MAX_PATTERN_LENGTH,
   MAX_STATES,
   MAX_TOTAL_WORK,
-} from '../../src/core/ingestion/languages/r/linear-regex.js';
-import { compileRExportPattern } from '../../src/core/ingestion/languages/r/export-pattern.js';
+} from '../../src/core/ingestion/languages/r/semantics/linear-regex.js';
+import { compileRExportPattern } from '../../src/core/ingestion/languages/r/semantics/export-pattern.js';
 import { _captureLogger } from '../../src/core/logger.js';
 import { createTempDirPool } from '../helpers/temp-dir-pool.js';
 
@@ -297,7 +297,7 @@ describe('a hostile exportPattern stays within its work budget', () => {
   it('completes the hostile set on 50,000 distinct 100-character names in a child process', () => {
     const modulePath = path.resolve(
       path.dirname(fileURLToPath(import.meta.url)),
-      '../../src/core/ingestion/languages/r/export-pattern.ts',
+      '../../src/core/ingestion/languages/r/semantics/export-pattern.ts',
     );
     const script = `
       const { compileRExportPattern } = await import(${JSON.stringify(pathToFileURL(modulePath).href)});

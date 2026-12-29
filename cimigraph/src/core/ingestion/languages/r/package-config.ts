@@ -11,9 +11,9 @@ import {
   type RNamespaceImportFromEntry,
   type RSymbolVisibility,
 } from './namespace-imports.js';
-import { rBareName } from './bare-name.js';
-import { compileRExportPatternDetailed, type RExportMatcher } from './export-pattern.js';
-import { SharedWorkBudget } from './linear-regex.js';
+import { rBareName } from './semantics/bare-name.js';
+import { compileRExportPatternDetailed, type RExportMatcher } from './semantics/export-pattern.js';
+import { SharedWorkBudget } from './semantics/linear-regex.js';
 import type { RUnindexedSource } from './unindexed-sources.js';
 import type { ParsedFile } from 'cimigraph-shared';
 import { isDev } from '../../utils/env.js';

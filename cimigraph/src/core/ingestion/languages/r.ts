@@ -19,7 +19,7 @@ import { RFieldExtractor } from '../field-extractors/r.js';
 import { rMethodExtractor } from '../method-extractors/r.js';
 import { emitRScopeCaptures, rScopeOwnsReceivers } from './r/captures.js';
 import { collectRCaptureSideChannel } from './r/r6-self.js';
-import { interpretRImport, interpretRTypeBinding } from './r/interpret.js';
+import { interpretRImport, interpretRTypeBinding } from './r/semantics/interpret.js';
 import { rPostParse } from './r/post-parse.js';
 import {
   rDefinitionProperties,

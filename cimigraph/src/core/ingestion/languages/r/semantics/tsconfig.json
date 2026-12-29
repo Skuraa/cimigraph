@@ -1,0 +1,12 @@
+{
+  "extends": "../../../../../../tsconfig.json",
+  "compilerOptions": {
+    "rootDir": ".",
+    "outDir": "../../../../../../dist/core/ingestion/languages/r/semantics",
+    "tsBuildInfoFile": "../../../../../../dist/.lang-r.tsbuildinfo",
+    "composite": true,
+    "types": []
+  },
+  "include": ["*.ts"],
+  "exclude": []
+}

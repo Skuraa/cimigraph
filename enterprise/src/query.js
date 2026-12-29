@@ -22,7 +22,7 @@ function text(value, field) {
 const nodeRef = (n) => n.graphId + ':' + key(n.id);
 const rowNode = (r) => ({ ...JSON.parse(r.data), graphId: r.graph_id, revision: r.revision });
 const list = (a) => a.map(() => '?').join(',');
-const defaultTypes = [
+export const defaultTypes = [
   'CALLS',
   'IMPORTS',
   'EXTENDS',
@@ -34,7 +34,15 @@ const defaultTypes = [
 ];
 const cap = 2000;
 const scopeFields = ['graphId', 'revision', 'snapshot', 'includeTests', 'limit', 'offset'];
-const identity = ['target', 'targetUid', 'target_uid', 'filePath', 'file_path', 'className', 'kind'];
+const identity = [
+  'target',
+  'targetUid',
+  'target_uid',
+  'filePath',
+  'file_path',
+  'className',
+  'kind',
+];
 const options = ['direction', 'maxDepth', 'crossRepository', 'relationTypes', 'minConfidence'];
 const traceFields = ['from', 'fromUid', 'fromFile', 'to', 'toUid', 'toFile', 'toGraphId'];
 const fields = {
@@ -59,7 +67,10 @@ function validate(op, b) {
     identifier(b.revision);
     check(b.graphId, 'revision requires graphId');
   }
-  check(b.direction === undefined || ['upstream', 'downstream'].includes(b.direction), 'Invalid direction');
+  check(
+    b.direction === undefined || ['upstream', 'downstream'].includes(b.direction),
+    'Invalid direction',
+  );
   if (b.relationTypes !== undefined)
     check(
       Array.isArray(b.relationTypes) &&
@@ -90,11 +101,15 @@ async function find(query, kb, criteria, limit, offset = 0) {
     conditions.push(sql);
     values.push(v);
   }
-  if (graphId) add('n.graph_id=?', graphId);
+  if (graphId) add('g.graph_id=?', graphId);
   if (uid) add('n.nid=?', key(uid));
   if (name) {
     if (exact) add('n.term=?', key(name.toLowerCase()));
-    else add("n.search_name LIKE ? ESCAPE '!'", '%' + name.toLowerCase().replace(/[!%_]/g, '!$&') + '%');
+    else
+      add(
+        "n.search_name LIKE ? ESCAPE '!'",
+        '%' + name.toLowerCase().replace(/[!%_]/g, '!$&') + '%',
+      );
   }
   if (kind) add('n.kind=?', kind);
   if (excludeTests) conditions.push('n.is_test=0');
@@ -102,9 +117,9 @@ async function find(query, kb, criteria, limit, offset = 0) {
   if (filePath) add('n.path_key=?', key(filePath));
   if (className) add('n.owner_key=?', key(className));
   const rows = await query(
-    `SELECT n.graph_id,g.revision,n.data FROM cimigraph_nodes n
-    JOIN cimigraph_graphs g ON g.graph_id=n.graph_id WHERE ${conditions.join(' AND ')}
-    ORDER BY n.search_name,n.graph_id,n.nid LIMIT ? OFFSET ?`,
+    `SELECT g.graph_id,g.revision,n.data FROM cimigraph_nodes n
+    JOIN cimigraph_graphs g ON g.storage_id=n.graph_id WHERE ${conditions.join(' AND ')}
+    ORDER BY n.search_name,g.graph_id,n.nid LIMIT ? OFFSET ?`,
     [...values, limit + 1, offset],
   );
   return { items: rows.slice(0, limit).map(rowNode), hasMore: rows.length > limit };
@@ -148,7 +163,7 @@ export async function replaceLinks(db, kb, id, body) {
       const src = key(sourceId),
         dst = key(targetId);
       const nodes = await query(
-        'SELECT nid FROM cimigraph_nodes WHERE (graph_id=? AND nid=?) OR (graph_id=? AND nid=?)',
+        'SELECT nid FROM cimigraph_nodes n JOIN cimigraph_graphs g ON g.storage_id=n.graph_id WHERE (g.graph_id=? AND nid=?) OR (g.graph_id=? AND nid=?)',
         [id, src, targetGraphId, dst],
       );
       check(nodes.length === 2, 'Unknown endpoint');
@@ -157,7 +172,12 @@ export async function replaceLinks(db, kb, id, body) {
       seen.add(pair);
       rows.push([id, targetGraphId, revision, targetRevision, src, dst, contract]);
     }
-    const { knowledgeBaseId, graphId, revision: currentRevision, ...meta } = await store.get(kb, id);
+    const {
+      knowledgeBaseId,
+      graphId,
+      revision: currentRevision,
+      ...meta
+    } = await store.get(kb, id);
     meta.linkRevision = randomUUID();
     await query('UPDATE cimigraph_graphs SET metadata=? WHERE graph_id=? AND kb_id=?', [
       JSON.stringify(meta),
@@ -170,7 +190,9 @@ export async function replaceLinks(db, kb, id, body) {
   });
 }
 
-async function step(query, kb, b, frontier, direction, types, budget) {
+// An asynchronous batch contains parents from one graph only. It resumes
+// by destination UID (one shortest path per symbol) or by contract key.
+export async function step(query, kb, b, frontier, direction, types, budget, cursor = null) {
   const up = direction === 'upstream';
   const [near, far, local, remote] = up
     ? ['dst', 'src', 'provider', 'consumer']
@@ -188,29 +210,56 @@ async function step(query, kb, b, frontier, direction, types, budget) {
   for (const [id, parents] of byGraph) {
     if (++expanded > 32) return { hits, stale, truncated: true };
     const ids = [...parents.keys()];
-    const rows = await query(
-      `SELECT e.${near} AS parent,e.rel,e.confidence,n.graph_id,g.revision,n.data
+    const rows = cursor?.links
+      ? []
+      : await query(
+          `SELECT n.nid,e.${near} AS parent,e.rel,e.confidence,g.graph_id,g.revision,n.data
       FROM cimigraph_edges e JOIN cimigraph_nodes n ON n.graph_id=e.graph_id AND n.nid=e.${far}
-      JOIN cimigraph_graphs g ON g.graph_id=n.graph_id
-      WHERE g.kb_id=? AND e.graph_id=? AND e.${near} IN (${list(ids)}) AND e.rel IN (${list(types)})
-      AND coalesce(e.confidence,1)>=? ${testFilter}
-      ORDER BY n.nid,e.rel,e.${near},e.confidence DESC LIMIT ?`,
-      [kb, id, ...ids, ...types, b.minConfidence ?? 0, budget - hits.length + 1],
-    );
-    if (b.crossRepository && rows.length <= budget - hits.length) {
+      JOIN cimigraph_graphs g ON g.storage_id=n.graph_id
+      WHERE g.kb_id=? AND g.graph_id=? AND e.${near} IN (${list(ids)}) AND e.rel IN (${list(types)})
+      AND coalesce(e.confidence,1)>=? ${testFilter} ${cursor?.after ? 'AND e.' + far + ' > ?' : ''}
+      ORDER BY e.${far},e.rel,e.${near},e.confidence DESC LIMIT ?`,
+          [
+            kb,
+            id,
+            ...ids,
+            ...types,
+            b.minConfidence ?? 0,
+            ...(cursor?.after ? [cursor.after] : []),
+            budget - hits.length + 1,
+          ],
+        );
+    let next;
+    if (cursor && rows.length > budget) {
+      rows.pop();
+      next = { after: rows.at(-1).nid };
+    } else if (cursor && b.crossRepository && !cursor.links) {
+      next = { links: true };
+    }
+    if (b.crossRepository && (!cursor || cursor.links) && rows.length <= budget - hits.length) {
       const links = await query(
-        `SELECT l.${near} AS parent,l.contract,n.graph_id,g.revision,n.data,n.is_test,
+        `SELECT l.${near} AS parent,l.${far} AS endpoint,l.contract,g.graph_id,g.revision,n.data,n.is_test,
         l.${local}_revision AS local_rev,l.${remote}_revision AS remote_rev
         FROM cimigraph_links l JOIN cimigraph_graphs g ON g.graph_id=l.${remote}
-        LEFT JOIN cimigraph_nodes n ON n.graph_id=g.graph_id AND n.nid=l.${far}
+        LEFT JOIN cimigraph_nodes n ON n.graph_id=g.storage_id AND n.nid=l.${far}
         WHERE g.kb_id=? AND l.${local}=? AND l.${near} IN (${list(ids)})
+        ${cursor?.tuple ? 'AND (g.graph_id,l.' + near + ',l.' + far + ') > (?,?,?)' : ''}
         ORDER BY g.graph_id,l.${near},l.${far} LIMIT ?`,
-        [kb, id, ...ids, budget - hits.length - rows.length + 1],
+        [kb, id, ...ids, ...(cursor?.tuple ?? []), budget - hits.length - rows.length + 1],
       );
       const clipped = links.length > budget - hits.length - rows.length;
+      if (cursor && clipped) {
+        links.pop();
+        const last = links.at(-1);
+        next = { links: true, tuple: [last.graph_id, last.parent, last.endpoint] };
+      }
       for (const l of links) {
         if (!b.includeTests && l.is_test) continue;
-        if (l.local_rev !== parents.get(l.parent).revision || l.remote_rev !== l.revision || !l.data) {
+        if (
+          l.local_rev !== parents.get(l.parent).revision ||
+          l.remote_rev !== l.revision ||
+          !l.data
+        ) {
           stale = true;
           continue;
         }
@@ -229,6 +278,7 @@ async function step(query, kb, b, frontier, direction, types, budget) {
         via: { graphId: parent.graphId, id: parent.id },
       });
     }
+    if (cursor) return { hits, stale, next };
   }
   return { hits, stale, truncated: clippedLinks };
 }
@@ -285,7 +335,8 @@ async function walk(query, kb, b, target, direction, types, depthLimit, end) {
   }
   const files = new Map();
   for (const n of [...seen.values()].slice(1))
-    if (n.filePath) files.set(n.graphId + ':' + n.filePath, { graphId: n.graphId, filePath: n.filePath });
+    if (n.filePath)
+      files.set(n.graphId + ':' + n.filePath, { graphId: n.graphId, filePath: n.filePath });
   return {
     ...coverage,
     target,
@@ -301,31 +352,38 @@ async function walk(query, kb, b, target, direction, types, depthLimit, end) {
   };
 }
 
-export async function graphQuery(db, kb, op, b) {
+export async function queryScope(query, kb, b) {
+  const store = catalog({ query });
+  async function verify(id, rev) {
+    const graph = await store.get(kb, id);
+    if (rev && graph.revision !== rev) throw new ApiError(409, 'Graph changed. Refresh metadata.');
+    if (graph.indexVersion !== 1) throw new ApiError(409, 'Rebuild the graph query index');
+    return graph;
+  }
+  const graph = b.graphId && (await verify(b.graphId, b.revision));
+  let snapshot = graph?.revision;
+  if (!b.graphId || b.crossRepository) {
+    const rows = await query(
+      'SELECT graph_id,revision,metadata FROM cimigraph_graphs WHERE kb_id=? ORDER BY graph_id',
+      [kb],
+    );
+    snapshot = key(
+      JSON.stringify(
+        rows.map((r) => [r.graph_id, r.revision, JSON.parse(r.metadata).linkRevision]),
+      ),
+    );
+    if (rows.some((r) => JSON.parse(r.metadata).indexVersion !== 1))
+      throw new ApiError(409, 'Rebuild the graph query index');
+  }
+  if (b.snapshot !== undefined && b.snapshot !== snapshot)
+    throw new ApiError(409, 'Knowledge base changed. Restart the query.');
+  return { verify, snapshot };
+}
+
+export async function graphQuery(db, kb, op, b, resolveOnly = false) {
   validate(op, b);
   return db.read(async (query) => {
-    const store = catalog({ query });
-    async function verify(id, rev) {
-      const graph = await store.get(kb, id);
-      if (rev && graph.revision !== rev) throw new ApiError(409, 'Graph changed. Refresh metadata.');
-      if (graph.indexVersion !== 1) throw new ApiError(409, 'Rebuild the graph query index');
-      return graph;
-    }
-    const graph = b.graphId && (await verify(b.graphId, b.revision));
-    let snapshot = graph?.revision;
-    if (!b.graphId || b.crossRepository) {
-      const rows = await query(
-        'SELECT graph_id,revision,metadata FROM cimigraph_graphs WHERE kb_id=? ORDER BY graph_id',
-        [kb],
-      );
-      snapshot = key(
-        JSON.stringify(rows.map((r) => [r.graph_id, r.revision, JSON.parse(r.metadata).linkRevision])),
-      );
-      if (rows.some((r) => JSON.parse(r.metadata).indexVersion !== 1))
-        throw new ApiError(409, 'Rebuild the graph query index');
-    }
-    if (b.snapshot !== undefined && b.snapshot !== snapshot)
-      throw new ApiError(409, 'Knowledge base changed. Restart the query.');
+    const { verify, snapshot } = await queryScope(query, kb, b);
     const base = { knowledgeBaseId: kb, engine: 'projection', snapshot };
     if (op === 'symbols/search') {
       return {
@@ -362,6 +420,7 @@ export async function graphQuery(db, kb, op, b) {
           },
     );
     if (target.status) return { ...base, ...target, field: trace ? 'from' : 'target' };
+    if (resolveOnly) return { ...base, target };
     const direction = b.direction ?? (trace ? 'downstream' : 'upstream');
     const types = b.relationTypes ?? (trace ? ['CALLS'] : defaultTypes);
     if (trace) {
@@ -370,7 +429,12 @@ export async function graphQuery(db, kb, op, b) {
         check(b.crossRepository, 'Enable crossRepository');
         await verify(id);
       }
-      const end = await resolve(query, kb, { graphId: id, name: b.to, uid: b.toUid, filePath: b.toFile });
+      const end = await resolve(query, kb, {
+        graphId: id,
+        name: b.to,
+        uid: b.toUid,
+        filePath: b.toFile,
+      });
       if (end.status) return { ...base, ...end, field: 'to' };
       return {
         ...base,

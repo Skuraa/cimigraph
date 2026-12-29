@@ -44,7 +44,10 @@ function collectCodingAgents(value: string, previous: string[] | undefined): str
   return [...(previous ?? []), ...value.split(',')];
 }
 
-program.name('cimigraph').description('cimigraph local CLI and MCP server').version(packageVersion());
+program
+  .name('cimigraph')
+  .description('cimigraph local CLI and MCP server')
+  .version(packageVersion());
 
 program
   .command('setup')
@@ -420,6 +423,11 @@ program
 program
   .command('doctor')
   .description('Show runtime platform capabilities and embedding configuration')
+  .option('--json', 'Print index health as JSON')
+  .option('--plan', 'List index recovery actions without making changes')
+  .option('--repair', 'Clean abandoned staging files in an idle private local index')
+  .option('--storage <dir>', 'Index directory for health checks')
+  .option('--workers <count>', 'Concurrent writers sharing this memory limit', '1')
   .action(createLazyAction(() => import('./doctor.js'), 'doctorCommand'));
 
 program

@@ -1,5 +1,7 @@
-import { lockGraph, retireSnapshot } from './index-queue.js';
-import { clearProjection, project } from './projection.js';
+import { deltaWriter } from './delta.js';
+import { touchVersion, retireVersion } from './versions.js';
+import { dbTime, lockGraph, retireSnapshot } from './index-queue.js';
+import { project } from './projection.js';
 import { randomUUID } from 'node:crypto';
 
 import { ApiError, identifier } from './api-error.js';
@@ -22,10 +24,17 @@ export function catalog(db) {
         [kb, after, limit + 1],
       );
       const items = rows.slice(0, limit).map(describe);
-      return { knowledgeBaseId: kb, items, nextCursor: rows.length > limit ? items.at(-1).graphId : null };
+      return {
+        knowledgeBaseId: kb,
+        items,
+        nextCursor: rows.length > limit ? items.at(-1).graphId : null,
+      };
     },
     async get(kb, id) {
-      const [row] = await db.query('SELECT * FROM cimigraph_graphs WHERE kb_id=? AND graph_id=?', [kb, id]);
+      const [row] = await db.query('SELECT * FROM cimigraph_graphs WHERE kb_id=? AND graph_id=?', [
+        kb,
+        id,
+      ]);
       if (!row) throw new ApiError(404, 'Graph not found');
       return describe(row);
     },
@@ -33,7 +42,7 @@ export function catalog(db) {
       // One statement, one MVCC snapshot. Never mix versions during pagination.
       const [row] = await db.query(
         `SELECT g.revision,p.payload FROM cimigraph_graphs g
-        LEFT JOIN cimigraph_pages p ON p.graph_id=g.graph_id AND p.page=?
+        LEFT JOIN cimigraph_pages p ON p.graph_id=g.storage_id AND p.page=?
         WHERE g.kb_id=? AND g.graph_id=?`,
         [page, kb, id],
       );
@@ -46,15 +55,20 @@ export function catalog(db) {
       return db.transaction(async (query) => {
         await lockGraph(db, query, id);
         if (
-          (await query('SELECT graph_id FROM cimigraph_sources WHERE graph_id=? AND kb_id=?', [id, kb]))
-            .length
+          (
+            await query('SELECT graph_id FROM cimigraph_sources WHERE graph_id=? AND kb_id=?', [
+              id,
+              kb,
+            ])
+          ).length
         )
           throw new ApiError(409, 'Unbind the source before deleting the graph');
         const rows = await query(
-          'DELETE FROM cimigraph_graphs WHERE kb_id=? AND graph_id=? AND revision=? RETURNING metadata',
+          'DELETE FROM cimigraph_graphs WHERE kb_id=? AND graph_id=? AND revision=? RETURNING metadata,storage_id',
           [kb, id, revision],
         );
         if (!rows.length) throw new ApiError(412, 'Graph missing or revision changed');
+        await retireVersion(db, query, rows[0].storage_id);
         const meta = JSON.parse(rows[0].metadata);
         if (meta.sourceId && meta.snapshotId) await retireSnapshot(db, query, meta.snapshotId);
       });
@@ -82,32 +96,42 @@ export function catalog(db) {
         throw new ApiError(400, 'Invalid graph metadata');
       }
       const revision = randomUUID();
-      return db.transaction(async (query) => {
-        await lockGraph(db, query, id);
-        const [binding] = await query('SELECT kb_id,source_id FROM cimigraph_sources WHERE graph_id=?', [id]);
+      const storage = '@' + revision;
+      async function checkBinding(query) {
+        const [binding] = await query(
+          'SELECT kb_id,source_id FROM cimigraph_sources WHERE graph_id=?',
+          [id],
+        );
         if (binding?.source_id !== sourceId || (binding && binding.kb_id !== kb))
           throw new ApiError(409, 'Source binding conflict');
-        // New IDs are globally unique. The conditional update checks ownership
-        // and serializes concurrent publishers before touching the old graph.
-        const rows = expectedRevision
-          ? await query(
-              `UPDATE cimigraph_graphs SET revision=?
-            WHERE graph_id=? AND kb_id=? AND revision=? RETURNING graph_id,metadata`,
-              [revision, id, kb, expectedRevision],
-            )
-          : await query(
-              `INSERT INTO cimigraph_graphs(graph_id,kb_id,revision,metadata) VALUES (?,?,?,?)
-            ON CONFLICT(graph_id) DO NOTHING RETURNING graph_id`,
-              [id, kb, revision, '{}'],
-            );
-        if (!rows.length) throw new ApiError(expectedRevision ? 412 : 409, 'Graph ID or revision conflict');
-        if (expectedRevision) {
-          const meta = JSON.parse(rows[0].metadata);
-          if (meta.sourceId && meta.snapshotId) await retireSnapshot(db, query, meta.snapshotId);
-          await clearProjection(query, id);
-        }
-        if (expectedRevision) await query('DELETE FROM cimigraph_pages WHERE graph_id=?', [id]);
-
+        const [old] = await query(
+          'SELECT kb_id,revision,metadata,storage_id FROM cimigraph_graphs WHERE graph_id=?',
+          [id],
+        );
+        if (expectedRevision ? old?.kb_id !== kb || old.revision !== expectedRevision : old)
+          throw new ApiError(expectedRevision ? 412 : 409, 'Graph ID or revision conflict');
+        return old;
+      }
+      const previous = await checkBinding(db.query);
+      let staged = false;
+      async function stage(page, payload) {
+        if (!staged)
+          await db.query(`INSERT INTO cimigraph_versions VALUES (?,${dbTime(db)}+3600000)`, [
+            storage,
+          ]);
+        staged = true;
+        await db.transaction(async (query) => {
+          await touchVersion(db, query, storage);
+          await project(query, storage, JSON.parse(payload), fromIndex);
+          await query('INSERT INTO cimigraph_pages(graph_id,page,payload) VALUES (?,?,?)', [
+            storage,
+            page,
+            payload,
+          ]);
+        });
+      }
+      const writer = deltaWriter(db, previous, fromIndex, stage);
+      try {
         const stats = { nodes: 0, edges: 0 };
         for (const key of ['files', 'communities', 'processes', 'embeddings']) {
           const count = info.stats?.[key];
@@ -117,17 +141,7 @@ export function catalog(db) {
           bytes = 0,
           chunk = [];
         async function flush() {
-          await project(
-            query,
-            id,
-            chunk.map((json) => JSON.parse(json)),
-            fromIndex,
-          );
-          await query('INSERT INTO cimigraph_pages(graph_id,page,payload) VALUES (?,?,?)', [
-            id,
-            pages++,
-            '[' + chunk.join(',') + ']',
-          ]);
+          await writer.write(pages++, '[' + chunk.join(',') + ']');
           bytes = 0;
           chunk = [];
         }
@@ -161,6 +175,7 @@ export function catalog(db) {
             throw new ApiError(400, 'Graph record count mismatch: ' + key);
           }
         }
+        const patch = await writer.finish(pages);
         const metadata = {
           name,
           lastCommit,
@@ -172,14 +187,47 @@ export function catalog(db) {
           ...(sourceId ? { sourceId } : {}),
           ...(snapshotId ? { snapshotId } : {}),
         };
-        await query('UPDATE cimigraph_graphs SET metadata=? WHERE graph_id=? AND kb_id=?', [
-          JSON.stringify(metadata),
-          id,
-          kb,
-        ]);
-        if (onPublish) await onPublish(query, revision);
-        return { knowledgeBaseId: kb, graphId: id, revision, ...metadata };
-      });
+        return await db.transaction(async (query) => {
+          await lockGraph(db, query, id);
+          const old = await checkBinding(query);
+          if (!patch) await touchVersion(db, query, storage, true);
+          if (old) {
+            const rows = await query(
+              'UPDATE cimigraph_graphs SET revision=?,metadata=?,storage_id=? WHERE graph_id=? AND kb_id=? AND revision=? RETURNING graph_id',
+              [
+                revision,
+                JSON.stringify(metadata),
+                patch?.storage ?? storage,
+                id,
+                kb,
+                expectedRevision,
+              ],
+            );
+            if (!rows.length) throw new ApiError(412, 'Graph revision conflict');
+            const meta = JSON.parse(old.metadata);
+            if (meta.sourceId && meta.snapshotId) await retireSnapshot(db, query, meta.snapshotId);
+            if (patch) await patch.apply(query);
+            else await retireVersion(db, query, old.storage_id);
+          } else {
+            await query(
+              'INSERT INTO cimigraph_graphs(graph_id,kb_id,revision,metadata,storage_id) VALUES (?,?,?,?,?)',
+              [id, kb, revision, JSON.stringify(metadata), storage],
+            );
+          }
+          if (onPublish) await onPublish(query, revision);
+          return { knowledgeBaseId: kb, graphId: id, revision, ...metadata };
+        });
+      } catch (error) {
+        // A lost COMMIT acknowledgement must never retire a live revision.
+        if (staged)
+          await db
+            .query(
+              `UPDATE cimigraph_versions SET expires=0 WHERE storage_id=? AND expires IS NOT NULL`,
+              [storage],
+            )
+            .catch(() => {});
+        throw error;
+      }
     },
   };
 }

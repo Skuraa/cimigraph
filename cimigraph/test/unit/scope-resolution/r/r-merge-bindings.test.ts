@@ -5,7 +5,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import type { BindingRef, ImportEdge, Range, SymbolDefinition } from 'cimigraph-shared';
-import { rMergeBindings } from '../../../../src/core/ingestion/languages/r/simple-hooks.js';
+import { rMergeBindings } from '../../../../src/core/ingestion/languages/r/semantics/simple-hooks.js';
 
 const local = (nodeId: string): BindingRef => ({
   origin: 'local',

@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: cimigraph 知识库图谱 API
-  version: 1.2.0
+  version: 1.3.0
 security:
   - bearer: []
 paths:
@@ -127,6 +127,70 @@ paths:
                         - { $ref: '#/components/schemas/Node' }
                         - { $ref: '#/components/schemas/Relationship' }
         '409': { $ref: '#/components/responses/Error' }
+        default: { $ref: '#/components/responses/Error' }
+  /api/v1/knowledge-bases/{knowledgeBaseId}/impact-jobs:
+    parameters:
+      - $ref: '#/components/parameters/kb'
+    post:
+      operationId: submitImpactJob
+      summary: 按快照异步查找指定深度内的依赖
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: '#/components/schemas/ImpactRequest'
+                - not:
+                    anyOf: [{required: [limit]}, {required: [offset]}]
+      responses:
+        '200':
+          description: 方法不唯一，需按候选 UID 重新提交
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/QueryResult' }
+        '202':
+          description: 任务已入队
+          headers:
+            Location:
+              schema: { type: string }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ImpactJob' }
+        default: { $ref: '#/components/responses/Error' }
+  /api/v1/knowledge-bases/{knowledgeBaseId}/impact-jobs/{jobId}:
+    parameters:
+      - $ref: '#/components/parameters/kb'
+      - name: jobId
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    get:
+      operationId: getImpactJob
+      summary: 使用提交令牌查询进度及结果页
+      parameters:
+        - name: cursor
+          in: query
+          schema: { type: integer, minimum: 0, default: 0 }
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 200, default: 50 }
+      responses:
+        '200':
+          description: 仅成功的报告携带 items 和 nextCursor
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ImpactJob' }
+        default: { $ref: '#/components/responses/Error' }
+    delete:
+      operationId: cancelImpactJob
+      summary: 取消等待或运行中的任务，已结束的任务保留原状态
+      responses:
+        '200':
+          description: 当前任务状态
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ImpactJob' }
         default: { $ref: '#/components/responses/Error' }
   /api/v1/knowledge-bases/{knowledgeBaseId}/impact:
     parameters:
@@ -658,6 +722,31 @@ components:
         snapshotId: { type: string, format: uuid }
         sourceId: { type: string, format: uuid }
         linkRevision: { type: string, format: uuid }
+    ImpactJob:
+      type: object
+      required: [knowledgeBaseId, jobId, status, snapshot, target, partial, impactedCount, expiresAt]
+      properties:
+        knowledgeBaseId: { $ref: '#/components/schemas/Id' }
+        jobId: { type: string, format: uuid }
+        status: { type: string, enum: [queued, running, succeeded, cancelled, failed] }
+        reason: { type: string, enum: [snapshot_changed, analysis_failed] }
+        snapshot: { type: string }
+        target: { $ref: '#/components/schemas/Symbol' }
+        direction: { type: string, enum: [upstream, downstream] }
+        crossRepository: { type: string, enum: ['off', explicit-contracts] }
+        maxDepth: { type: integer }
+        partial: { type: boolean }
+        staleLinks: { type: boolean }
+        impactedCount: { type: integer }
+        directCount: { type: integer }
+        indirectCount: { type: integer }
+        fileCount: { type: integer }
+        byDepthCounts:
+          type: object
+          additionalProperties: { type: integer }
+        items: { $ref: '#/components/schemas/Symbols' }
+        nextCursor: { type: integer, nullable: true }
+        expiresAt: { type: string, format: date-time }
     ImpactRequest:
       type: object
       additionalProperties: false

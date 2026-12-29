@@ -1,0 +1,22 @@
+{
+  "audit": {
+    "attachScopeIndexes": { "max": 0, "exit": "Remove after public API compatibility review." },
+    "model.scopes": {
+      "max": 0,
+      "exit": "Keep passing finalized indexes directly. Remove after checking downstream readers."
+    },
+    "resolveTypeRef": {
+      "max": 0,
+      "exit": "Review consumers of the shared export before removing it."
+    },
+    "reconcileOwnership": {
+      "max": 1,
+      "exit": "Require zero ownership corrections on the fixture corpus and graph parity with this pass disabled."
+    }
+  },
+  "ownership": {
+    "java": { "methods": 2 },
+    "csharp": { "methods": 2 },
+    "python": { "methods": 2 }
+  }
+}

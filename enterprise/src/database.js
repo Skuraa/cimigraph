@@ -1,5 +1,6 @@
+import { migrateImpact } from './impact-jobs.js';
 import { migrateQueue } from './index-queue.js';
-import { createProjection } from './projection.js';
+import { migrateVersions } from './versions.js';
 // The catalogue only needs parameterized statements and one transactional writer.
 // Both drivers return arrays of rows and use '?' for bound values.
 export async function openDatabase(env = process.env) {
@@ -25,7 +26,9 @@ export async function openDatabase(env = process.env) {
     };
   }
   if (driver !== 'postgres' || !env.DATABASE_URL) {
-    throw new Error('Set DATABASE_URL for postgres or choose CIMIGRAPH_DRIVER=sqlite for local use.');
+    throw new Error(
+      'Set DATABASE_URL for postgres or choose CIMIGRAPH_DRIVER=sqlite for local use.',
+    );
   }
   const { Pool } = await import('pg');
   const pool = new Pool({
@@ -81,6 +84,10 @@ async function transaction(query, fn, begin) {
 export async function migrate(db) {
   await db.transaction(async (query) => {
     if (db.driver === 'postgres') await query('SELECT pg_advisory_xact_lock(139796711)');
+    // Reissuing CREATE INDEX IF NOT EXISTS still takes a ShareLock on
+    // PostgreSQL. Avoid conflicting with another replica publishing data.
+    await query('CREATE TABLE IF NOT EXISTS cimigraph_schema (version INTEGER PRIMARY KEY)');
+    if ((await query('SELECT version FROM cimigraph_schema WHERE version=2')).length) return;
     const collation = db.driver === 'postgres' ? 'COLLATE "C"' : 'COLLATE BINARY';
     await query(`CREATE TABLE IF NOT EXISTS cimigraph_graphs (
       graph_id TEXT ${collation} PRIMARY KEY,
@@ -88,13 +95,12 @@ export async function migrate(db) {
       revision TEXT NOT NULL,
       metadata TEXT NOT NULL
     )`);
-    await query('CREATE INDEX IF NOT EXISTS cimigraph_kb_graph ON cimigraph_graphs(kb_id,graph_id)');
-    await createProjection(query);
+    await query(
+      'CREATE INDEX IF NOT EXISTS cimigraph_kb_graph ON cimigraph_graphs(kb_id,graph_id)',
+    );
+    await migrateVersions(db, query, collation);
     await migrateQueue(query);
-    await query(`CREATE TABLE IF NOT EXISTS cimigraph_pages (
-      graph_id TEXT ${collation} NOT NULL REFERENCES cimigraph_graphs(graph_id) ON DELETE CASCADE,
-      page INTEGER NOT NULL, payload TEXT NOT NULL,
-      PRIMARY KEY(graph_id,page)
-    )`);
+    await migrateImpact(query);
+    await query('INSERT INTO cimigraph_schema VALUES (2)');
   });
 }

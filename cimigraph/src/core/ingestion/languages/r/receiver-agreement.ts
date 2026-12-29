@@ -35,8 +35,8 @@
  * environment (read as the current frame).
  */
 import type { SyntaxNode } from '../../utils/ast-helpers.js';
-import { rBareName } from './bare-name.js';
-import { rStringValue } from './export-pattern.js';
+import { rBareName } from './semantics/bare-name.js';
+import { rStringValue } from './semantics/export-pattern.js';
 import { isRConstantValue } from './assignment.js';
 
 const OTHER = 'other';

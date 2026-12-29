@@ -39,7 +39,7 @@ import {
   recordRPackageConfig,
   rSymbolVisibility,
 } from './package-config.js';
-import { rBareName } from './bare-name.js';
+import { rBareName } from './semantics/bare-name.js';
 import { applyRCaptureSideChannel, rResolveSelfMember } from './r6-self.js';
 import { perFileSet } from '../../utils/per-file-set.js';
 import { resolveRImportTarget, rNameDefinedInSeveralFiles } from './import-target.js';
@@ -51,7 +51,7 @@ import {
 } from './namespace-imports.js';
 import { rProvider } from '../r.js';
 import { populateRQualifiedCalls, resolveRQualifiedFreeCall } from './qualified-call.js';
-import { rArityCompatibility, rMergeBindings } from './simple-hooks.js';
+import { rArityCompatibility, rMergeBindings } from './semantics/simple-hooks.js';
 
 /** Literal string `"VIRTUAL"`: the name of the placeholder class minted for it, one per
  *  declaring file (see {@link virtualPlaceholderId}). */

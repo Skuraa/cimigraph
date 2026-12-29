@@ -51,7 +51,7 @@
 
 import type { ParsedFile, ReferenceSite, SymbolDefinition } from 'cimigraph-shared';
 import { rBuildSymbolVisibilityMemo, type RPackageConfig } from './package-config.js';
-import { rBareName } from './bare-name.js';
+import { rBareName } from './semantics/bare-name.js';
 import {
   parseRQualifier,
   parseRQualifierOperator,

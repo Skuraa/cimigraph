@@ -10,7 +10,7 @@ import {
   compileLinearRegexDetailed,
   MAX_PATTERN_LENGTH,
   SharedWorkBudget,
-} from '../../src/core/ingestion/languages/r/linear-regex.js';
+} from '../../src/core/ingestion/languages/r/semantics/linear-regex.js';
 
 const reasonOf = (r: ReturnType<typeof compileLinearRegexDetailed>): string =>
   'reason' in r ? r.reason : '';

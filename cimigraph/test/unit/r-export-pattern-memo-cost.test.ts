@@ -8,7 +8,7 @@ import {
   compileLinearRegex,
   SharedWorkBudget,
   type LinearRegex,
-} from '../../src/core/ingestion/languages/r/linear-regex.js';
+} from '../../src/core/ingestion/languages/r/semantics/linear-regex.js';
 import { rExportPatternMatches } from '../../src/core/ingestion/languages/r/package-config.js';
 
 describe('a verdict answered from the memo is charged as one visit', () => {

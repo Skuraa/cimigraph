@@ -7,7 +7,7 @@
  * and definition queries carry the same constraint as `operator: ["<-" "<<-" "="]`.
  */
 import type { SyntaxNode } from '../../utils/ast-helpers.js';
-import { rBareName } from './bare-name.js';
+import { rBareName } from './semantics/bare-name.js';
 
 const LEFT_ASSIGN_OPERATORS: ReadonlySet<string> = new Set(['<-', '<<-', '=']);
 

@@ -34,7 +34,9 @@ import type {
 import type {
   ElementAccessRoute,
   ReceiverMemberResolution,
-  ScopeResolver,
+  TypeShapeHooks,
+  ConstructionHooks,
+  QualifiedNameHooks,
 } from '../contract/scope-resolver.js';
 import type { ScopeResolutionIndexes } from '../../model/scope-resolution-indexes.js';
 import type { WorkspaceResolutionIndex } from '../workspace-index.js';
@@ -163,7 +165,7 @@ interface ResolveCompoundReceiverOptions {
   readonly elementTypeOf?: (containerType: string, via: ElementAccessRoute) => string | undefined;
   /** `ScopeResolver.indexedTypeName`: an index step first checks whether the
    *  program declares the type a container spelling names (#4461). */
-  readonly indexedTypeName?: ScopeResolver['indexedTypeName'];
+  readonly indexedTypeName?: TypeShapeHooks['indexedTypeName'];
   /** `ScopeResolver.subscriptMemberName`: where a program-declared type's
    *  subscripts are recorded. */
   readonly subscriptMemberName?: string;
@@ -225,10 +227,10 @@ interface ResolveCompoundReceiverOptions {
    *  inline constructor receiver can be typed. Derived from the contract
    *  rather than re-declared, so a future sub-field cannot be added there
    *  and silently ignored here (#2708). */
-  readonly constructionSyntax?: ScopeResolver['constructionSyntax'];
+  readonly constructionSyntax?: ConstructionHooks['constructionSyntax'];
   /** `ScopeResolver.isTypeApplicationCall`: a call whose callee names a type
    *  constructor yields that TYPE, typed like a bare construction. */
-  readonly isTypeApplicationCall?: ScopeResolver['isTypeApplicationCall'];
+  readonly isTypeApplicationCall?: TypeShapeHooks['isTypeApplicationCall'];
   /** Verified namespace handles visible in the current file. */
   readonly namespaceTargets?: ReadonlyMap<string, readonly string[]>;
   /** A namespace member may be a name the target module imported and
@@ -293,8 +295,8 @@ interface ResolveCompoundReceiverOptions {
   /** `ScopeResolver.qualifiedTypeLookupSpelling`, tried before `rawName` by
    *  declared and returned receiver types (member, head and fold lookups).
    *  Absent ⇒ `rawName` alone, exactly as before. */
-  readonly qualifiedTypeLookupSpelling?: ScopeResolver['qualifiedTypeLookupSpelling'];
-  readonly matchTemplateSpecializations?: ScopeResolver['matchTemplateSpecializations'];
+  readonly qualifiedTypeLookupSpelling?: QualifiedNameHooks['qualifiedTypeLookupSpelling'];
+  readonly matchTemplateSpecializations?: TypeShapeHooks['matchTemplateSpecializations'];
 }
 
 /** The options the two declared-type lookups below read. */
@@ -666,7 +668,7 @@ function classOfDeclaredType(
 export function classOfQualifiedTypeSpelling(
   typeRef: TypeRef,
   scopes: ScopeResolutionIndexes,
-  qualifiedTypeLookupSpelling: ScopeResolver['qualifiedTypeLookupSpelling'],
+  qualifiedTypeLookupSpelling: QualifiedNameHooks['qualifiedTypeLookupSpelling'],
   lookup: ClassBindingLookup,
   namespaceMemberVisible: ClassBindingLookup['namespaceMemberVisible'],
 ): SymbolDefinition | null | undefined {

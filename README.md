@@ -2,7 +2,7 @@
 
 把代码仓库分析为节点、调用关系、社区和执行流程。知识库平台可以用一个知识库 ID 查询多个图谱，并按版本读取节点和边。企业 HTTP 服务、离线索引任务和本地代码分析工具可以独立运行。
 
-[统一索引任务 API](docs/enterprise/indexing.md) · [方法影响分析与查询示例](docs/enterprise/query.md) · [设计方案](docs/enterprise/design.md) · [OpenAPI 3.0](docs/enterprise/openapi.yaml) · [Kubernetes 部署](docs/enterprise/deployment.md) · [验证记录与基准](docs/enterprise/verification.md)
+[统一索引任务 API](docs/enterprise/indexing.md) · [方法影响分析与查询示例](docs/enterprise/query.md) · [大图报告与增量发布](docs/enterprise/large-impact.md) · [设计方案](docs/enterprise/design.md) · [OpenAPI 3.0](docs/enterprise/openapi.yaml) · [Kubernetes 部署](docs/enterprise/deployment.md) · [验证记录与基准](docs/enterprise/verification.md)
 
 ## 接入知识库
 

@@ -23,12 +23,12 @@ import {
   MAX_STATES,
   MAX_TOTAL_WORK,
   SharedWorkBudget,
-} from '../../src/core/ingestion/languages/r/linear-regex.js';
+} from '../../src/core/ingestion/languages/r/semantics/linear-regex.js';
 import {
   hidesUndiscoveredPackage,
   MAX_LISTED_DROPPED_PATTERNS,
 } from '../../src/core/ingestion/languages/r/package-config.js';
-import { compileRExportPattern } from '../../src/core/ingestion/languages/r/export-pattern.js';
+import { compileRExportPattern } from '../../src/core/ingestion/languages/r/semantics/export-pattern.js';
 import { cleanupTempDirSync } from '../helpers/test-db.js';
 
 const DOC = fs.readFileSync(

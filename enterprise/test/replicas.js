@@ -20,7 +20,10 @@ const env = {
   PORT: '0',
 };
 async function launch() {
-  const child = spawn(process.execPath, ['src/server.js'], { env, stdio: ['ignore', 'pipe', 'inherit'] });
+  const child = spawn(process.execPath, ['src/server.js'], {
+    env,
+    stdio: ['ignore', 'pipe', 'inherit'],
+  });
   const [line] = await Promise.race([
     once(child.stdout, 'data'),
     once(child, 'exit').then(([code]) => {
@@ -32,8 +35,16 @@ async function launch() {
   return {
     async call(path, options = {}) {
       const res = await fetch(
-        'http://127.0.0.1:' + port + '/api/v1/knowledge-bases/' + kb + '/graphs' + path,
-        { ...options, headers: { authorization: 'Bearer ' + token, 'content-type': 'application/json' } },
+        'http://127.0.0.1:' +
+          port +
+          '/api/v1/knowledge-bases/' +
+          kb +
+          (path.startsWith('/impact-jobs') ? '' : '/graphs') +
+          path,
+        {
+          ...options,
+          headers: { authorization: 'Bearer ' + token, 'content-type': 'application/json' },
+        },
       );
       assert.ok(res.ok, 'HTTP ' + res.status);
       return res.json();
@@ -55,7 +66,8 @@ test('three server processes, PostgreSQL, rolling restart and page counts', asyn
   const path = '/' + id;
   t.after(async () => {
     await Promise.all(servers.map((server) => server.stop()));
-    if (!existing) await db.query('DELETE FROM cimigraph_graphs WHERE kb_id=? AND graph_id=?', [kb, id]);
+    if (!existing)
+      await db.query('DELETE FROM cimigraph_graphs WHERE kb_id=? AND graph_id=?', [kb, id]);
     await db.close();
   });
   if (!existing) await migrate(db);
@@ -94,6 +106,24 @@ test('three server processes, PostgreSQL, rolling restart and page counts', asyn
     return results[0];
   }
   const initial = await verifyImpact();
+  if (!existing) {
+    const job = await servers[0].call('/impact-jobs', {
+      method: 'POST',
+      body: JSON.stringify({ graphId: id, targetUid: 'n3199' }),
+    });
+    await servers[0].stop();
+    let report;
+    for (let i = 0; i < 100; i++) {
+      report = await servers[1 + (i % 2)].call('/impact-jobs/' + job.jobId);
+      if (report.status === 'succeeded') break;
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+    assert.equal(report.status, 'succeeded', report.reason);
+    assert.equal(report.impactedCount, 3);
+    assert.equal(report.partial, false);
+    servers[0] = await launch();
+    assert.deepEqual(await servers[0].call('/impact-jobs/' + job.jobId), report);
+  }
   const counts = { node: 0, relationship: 0 };
   for (let page = 0; page < metadata.pages; page++) {
     if (page === Math.floor(metadata.pages / 2)) {
@@ -102,7 +132,9 @@ test('three server processes, PostgreSQL, rolling restart and page counts', asyn
       servers[0] = await launch();
       assert.deepEqual(await servers[0].call(path), metadata);
     }
-    const records = await servers[page % 3].call(path + '/pages/' + page + '?revision=' + metadata.revision);
+    const records = await servers[page % 3].call(
+      path + '/pages/' + page + '?revision=' + metadata.revision,
+    );
     for (const row of records) counts[row.type]++;
   }
   assert.deepEqual(await verifyImpact(), initial);

@@ -168,7 +168,7 @@ async function execute(db, job, home) {
       sourceId: job.source_id,
       fromIndex: true,
       async onPublish(q, revision) {
-        // If another worker reclaimed this job, roll back the graph and every page.
+        // If another worker reclaimed this job, roll back the pointer switch or delta with the job update.
         await queue.complete(q, job, 'succeeded', revision);
       },
     },
