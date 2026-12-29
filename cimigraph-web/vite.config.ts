@@ -25,6 +25,9 @@ export default defineConfig({
     },
   },
   server: {
+    proxy: process.env.CIMIGRAPH_KB_UPSTREAM_URL
+      ? { '/api/v1/knowledge-bases/': process.env.CIMIGRAPH_KB_UPSTREAM_URL }
+      : undefined,
     // Allow serving files from node_modules
     fs: {
       allow: ['..'],

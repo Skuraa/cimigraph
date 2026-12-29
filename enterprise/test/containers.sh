@@ -43,7 +43,8 @@ docker run --rm -i --network none --read-only --cap-drop=ALL \
   -e CIMIGRAPH_DRIVER=sqlite -e CIMIGRAPH_SQLITE=/work/index.sqlite \
   "${CLI_IMAGE:-cimigraph-cli:1.0.0}" sh -es <<'SH'
 test "$(id -u)" = 1000
-mkdir /work/repo
+mkdir /work/repo /work/snapshots
+export CIMIGRAPH_SNAPSHOT_ROOT=/work/snapshots
 cd /work/repo
 git init -q
 printf '%s\n' 'export function foo(){return 7}' 'export function bar(){return foo()}' > demo.ts
@@ -52,9 +53,11 @@ git -c user.email=test@example.invalid -c user.name=Test commit -qm demo
 cd /app/enterprise
 node src/migrate.js
 node src/index-repository.js kb-demo billing /work/repo
+chmod -R a-w /work/snapshots
 node --input-type=module <<'JS'
 import assert from 'node:assert/strict';
 import { openDatabase } from './src/database.js';
+import { nativeQuery } from './src/native.js';
 import { catalog } from './src/catalog.js';
 const db = await openDatabase();
 const store = catalog(db);
@@ -63,6 +66,10 @@ assert.equal(item.name, 'billing');
 const page = JSON.parse(await store.page('kb-demo', 'billing', item.revision, 0));
 assert.equal(page.length, item.stats.nodes + item.stats.edges);
 assert.ok(page.some(record => record.data.type === 'CALLS'));
+const result = await nativeQuery(store, 'kb-demo', 'impact', {
+  graphId: 'billing', target: 'foo', direction: 'upstream',
+});
+assert.equal(result.result.byDepth[1][0].name, 'bar');
 await db.close();
 console.log('CLI container passed');
 JS

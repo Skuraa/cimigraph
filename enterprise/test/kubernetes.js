@@ -9,14 +9,15 @@ import { PodDisruptionBudget } from 'kubernetes-models/policy/v1';
 import { Job } from 'kubernetes-models/batch/v1';
 
 test('render Kustomize and validate resource schemas and selectors', () => {
-  const resources = parseAllDocuments(execFileSync('kubectl', ['kustomize', '../deploy/k8s'], { encoding: 'utf8' }))
-    .map(doc => doc.toJS());
+  const resources = parseAllDocuments(
+    execFileSync('kubectl', ['kustomize', '../deploy/k8s'], { encoding: 'utf8' }),
+  ).map((doc) => doc.toJS());
   const job = parse(readFileSync('../deploy/index-job.yaml', 'utf8'));
   const models = { Deployment, Service, PodDisruptionBudget, Job };
   for (const data of [...resources, job]) new models[data.kind](data).validate();
-  const deploy = resources.find(x => x.kind === 'Deployment').spec;
-  const service = resources.find(x => x.kind === 'Service').spec;
-  const budget = resources.find(x => x.kind === 'PodDisruptionBudget').spec;
+  const deploy = resources.find((x) => x.kind === 'Deployment').spec;
+  const service = resources.find((x) => x.kind === 'Service').spec;
+  const budget = resources.find((x) => x.kind === 'PodDisruptionBudget').spec;
   assert.ok(deploy.replicas > budget.minAvailable && budget.minAvailable >= 1);
   assert.deepEqual(service.selector, deploy.template.metadata.labels);
   assert.deepEqual(budget.selector, deploy.selector);
@@ -28,4 +29,44 @@ test('render Kustomize and validate resource schemas and selectors', () => {
   assert.equal(api.livenessProbe.httpGet.path, '/livez');
   assert.ok(!pod.volumes);
   assert.equal(job.spec.template.spec.volumes[0].persistentVolumeClaim.readOnly, true);
+});
+
+test('native API mounts the same snapshots as the writer Job, read-only', () => {
+  const resources = parseAllDocuments(
+    execFileSync('kubectl', ['kustomize', '../deploy/k8s-native'], { encoding: 'utf8' }),
+  ).map((doc) => doc.toJS());
+  const deploy = resources.find((x) => x.kind === 'Deployment');
+  new Deployment(deploy).validate();
+  const job = parse(
+    execFileSync(
+      'kubectl',
+      [
+        'patch',
+        '--local',
+        '-f',
+        '../deploy/index-job.yaml',
+        '--type=strategic',
+        '--patch-file',
+        '../deploy/index-job-native.patch.yaml',
+        '-o',
+        'yaml',
+      ],
+      { encoding: 'utf8' },
+    ),
+  );
+  new Job(job).validate();
+  for (const obj of [deploy, job]) {
+    const spec = obj.spec.template.spec;
+    const container = spec.containers[0];
+    const root = container.env.find((x) => x.name === 'CIMIGRAPH_SNAPSHOT_ROOT').value;
+    const mount = container.volumeMounts.find((x) => x.mountPath === root);
+    assert.equal(root, '/snapshots');
+    assert.equal(!!mount.readOnly, obj === deploy);
+    assert.equal(
+      spec.volumes.find((x) => x.name === mount.name).persistentVolumeClaim.claimName,
+      'cimigraph-snapshots',
+    );
+    assert.match(container.image, /cimigraph\/cli:/);
+    assert.ok(container.env.some((x) => x.name === 'DATABASE_URL'));
+  }
 });

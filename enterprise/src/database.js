@@ -1,3 +1,4 @@
+import { createProjection } from './projection.js';
 // The catalogue only needs parameterized statements and one transactional writer.
 // Both drivers return arrays of rows and use '?' for bound values.
 export async function openDatabase(env = process.env) {
@@ -17,7 +18,8 @@ export async function openDatabase(env = process.env) {
     return {
       driver,
       query: (...args) => enqueue(() => run(...args)),
-      transaction: fn => enqueue(() => transaction(run, fn, 'BEGIN IMMEDIATE')),
+      read: (fn) => enqueue(() => transaction(run, fn, 'BEGIN')),
+      transaction: (fn) => enqueue(() => transaction(run, fn, 'BEGIN IMMEDIATE')),
       close: () => enqueue(() => db.close()),
     };
   }
@@ -26,22 +28,38 @@ export async function openDatabase(env = process.env) {
   }
   const { Pool } = await import('pg');
   const pool = new Pool({
-    connectionString: env.DATABASE_URL, max: 10,
-    connectionTimeoutMillis: 4000, statement_timeout: 30000,
+    connectionString: env.DATABASE_URL,
+    max: 10,
+    connectionTimeoutMillis: 4000,
+    statement_timeout: 30000,
     idle_in_transaction_session_timeout: 60000,
     application_name: 'cimigraph',
   });
-  pool.on('error', err => console.error('Idle database connection failed', err.code));
-  const bind = client => async (sql, params = []) => {
-    let i = 0;
-    return (await client.query(sql.replaceAll('?', () => '$' + (++i)), params)).rows;
-  };
+  pool.on('error', (err) => console.error('Idle database connection failed', err.code));
+  const bind =
+    (client) =>
+    async (sql, params = []) => {
+      let i = 0;
+      return (
+        await client.query(
+          sql.replaceAll('?', () => '$' + ++i),
+          params,
+        )
+      ).rows;
+    };
   return {
-    driver, query: bind(pool),
-    async transaction(fn) {
+    driver,
+    query: bind(pool),
+    read(fn) {
+      return this.transaction(fn, 'BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
+    },
+    async transaction(fn, begin = 'BEGIN') {
       const client = await pool.connect();
-      try { return await transaction(bind(client), fn, 'BEGIN'); }
-      finally { client.release(); }
+      try {
+        return await transaction(bind(client), fn, begin);
+      } finally {
+        client.release();
+      }
     },
     close: () => pool.end(),
   };
@@ -60,7 +78,7 @@ async function transaction(query, fn, begin) {
 }
 
 export async function migrate(db) {
-  await db.transaction(async query => {
+  await db.transaction(async (query) => {
     if (db.driver === 'postgres') await query('SELECT pg_advisory_xact_lock(139796711)');
     const collation = db.driver === 'postgres' ? 'COLLATE "C"' : 'COLLATE BINARY';
     await query(`CREATE TABLE IF NOT EXISTS cimigraph_graphs (
@@ -70,6 +88,7 @@ export async function migrate(db) {
       metadata TEXT NOT NULL
     )`);
     await query('CREATE INDEX IF NOT EXISTS cimigraph_kb_graph ON cimigraph_graphs(kb_id,graph_id)');
+    await createProjection(query);
     await query(`CREATE TABLE IF NOT EXISTS cimigraph_pages (
       graph_id TEXT ${collation} NOT NULL REFERENCES cimigraph_graphs(graph_id) ON DELETE CASCADE,
       page INTEGER NOT NULL, payload TEXT NOT NULL,

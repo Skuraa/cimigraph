@@ -158,3 +158,44 @@ docker build --network=host -f Dockerfile.cli --build-arg NODE_IMAGE="$base" -t 
 docker build --network=host -f Dockerfile.web --build-arg NODE_IMAGE="$base" -t cimigraph-web:1.0.0 .
 sh enterprise/test/containers.sh
 ```
+
+## 2026-12-29 企业 HTTP 影响分析
+
+本轮以“修改这个方法会影响哪些代码”为验收问题。先对照原生查询和共享数据库的结果，再验证版本、权限、多副本、浏览器及部署配置。测试在本机完成，未向实际集群发布。
+
+| 验证 | 过程和结果 |
+|---|---|
+| 方法定位 | 临时 Git 仓库内分别实现 PricingService 和 FreightService 的 calculateDiscount。点击 PricingService 后，关系索引与原生工具返回相同的逐层 UID 集合。第一层 priceOrder 和 testDiscount，第二层 checkout，第三层 submitOrder。没有误选 freightQuote。比较的是该用例的节点和层级，未假设两套分析对所有代码等价 |
+| 双后端和版本 | PostgreSQL 和 SQLite 同一套 HTTP 测试，前期 21 项，加入高扇出后两轮各 23 项通过。覆盖跨知识库拒绝、跨图同 UID、环、重复边、条件更新、分页、过期快照、旧数据补建和事务回滚。2,001 条入边时只扩展 2,000 条，partial 和 truncated 都为真 |
+| 跨仓路径 | 人工登记 POST /order 契约。上游分析到达另一个图谱，反向 trace 找到 5 跳路径。拒绝不存在的端点、错误版本和未知目标图，原契约保持有效。清空契约后旧分页快照失效。任一端版本失配时不沿失效边继续 |
+| 原生引擎 | 首次连续发布触发本机注册表重名，改用快照 UUID 后两次发布通过。扩大端到端测试时遇到一次 ECONNRESET，将测试内阻塞 HTTP 事件循环的索引命令改为异步。SQLite 和 PostgreSQL 各两项端到端测试通过，覆盖全部 15 种工具调用、源码被修改后的快照隔离、拒绝写入和旧版本。无路由样例校验了空列表或未匹配响应，未验证所有框架的实际路由提取 |
+| 三副本 | 独立启动三个 HTTP 进程，读取中重启一个进程，并在重启前后对比三个响应。合成链 3,200 个节点、3,199 条边、13 页。真实项目两轮均为 68,592 个节点、217,477 条边、573 页。两组分页计数均匹配，真实方法的直接依赖为 1、间接依赖为 3，partial 为假 |
+| 浏览器 | Chrome 加载构建后的 Web，同源转发至真实 SQLite API，搜索、选择同名实现并检查四个依赖，仅请求 symbols/search 和 impact，未取全图。见[实测截图](impact.png)。前端新增分页和过期版本回归，共 59 个测试文件、630 项通过。独立代理测试两轮遇到启动超时，随后完整重跑 63 项通过，启动时序仍存在波动 |
+| 部署 | Swagger Parser 校验 OpenAPI 3.0.3 的 18 个路径通过。默认部署和快照部署两项 Kustomize、Job 与资源模型检查通过。API、CLI、Web 镜像重复构建成功，断网、只读根文件系统、非 root 容器通过 API 和索引冒烟测试。对快照目录撤销写权限后，原生 impact 仍能查出 bar 调用 foo。未验证真实 RWX 存储、网关或集群调度 |
+
+### 查询耗时
+
+以本仓库提交 `920a1e85912455a4568c1d7c4b7fd3231c10da7b` 作为被分析的代码，使用本轮企业服务，单文件上限 2,048 KiB，跳过 FTS。命中 runGroupImpact，默认上游关系，深度 3，返回 4 个依赖，正文 2,650 字节。每轮单进程串行预热 10 次，再测量 100 次，逐次对比完整响应。计时从本机发起 HTTP 请求到解析 JSON 结束，含本机 PostgreSQL 查询，不含索引、网关、模型生成或页面渲染。
+
+| 轮次 | P50 | P95 | P99 |
+|---|---:|---:|---:|
+| 1 | 1.80 ms | 2.50 ms | 3.17 ms |
+| 2 | 1.55 ms | 2.01 ms | 2.63 ms |
+
+这是一个已知名称、低扇出方法的本机实测，不能外推到高并发、任意符号、原生引擎或整个项目的百倍加速。构图日志还提示部分属性引用未解析、部分流程追踪受预算限制。查询完整性受原始静态图覆盖范围约束。
+
+在仓库根目录使用隔离的 PostgreSQL 测试库和构建后的 CLI 复测。先设置 DATABASE_URL、TEST_DATABASE_URL 指向同一测试库，SOURCE_DIR 指向上述提交的干净检出目录。使用单独的 CIMIGRAPH_HOME。真实图谱验证使用普通关系索引，不设置 CIMIGRAPH_SNAPSHOT_ROOT。
+
+```sh
+export CIMIGRAPH_DRIVER=postgres CIMIGRAPH_MAX_FILE_SIZE=2048
+npm run migrate --prefix enterprise
+npm test --prefix enterprise
+npm run test:e2e --prefix enterprise
+npm run test:replicas --prefix enterprise
+npm run test:k8s --prefix enterprise
+node enterprise/src/index-repository.js review code "$SOURCE_DIR" --skip-fts
+TEST_KB=review TEST_GRAPH=code TEST_TARGET=runGroupImpact npm run test:replicas --prefix enterprise
+node enterprise/bench-impact.js review code runGroupImpact
+npm test --prefix cimigraph-web -- --maxWorkers=3
+sh enterprise/test/containers.sh
+```

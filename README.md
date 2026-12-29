@@ -2,7 +2,7 @@
 
 把代码仓库分析为节点、调用关系、社区和执行流程。知识库平台可以用一个知识库 ID 查询多个图谱，并按版本读取节点和边。企业 HTTP 服务、离线索引任务和本地代码分析工具可以独立运行。
 
-[设计方案](docs/enterprise/design.md) · [OpenAPI 3.0](docs/enterprise/openapi.yaml) · [Kubernetes 部署](docs/enterprise/deployment.md) · [验证记录与基准](docs/enterprise/verification.md)
+[方法影响分析与查询示例](docs/enterprise/query.md) · [设计方案](docs/enterprise/design.md) · [OpenAPI 3.0](docs/enterprise/openapi.yaml) · [Kubernetes 部署](docs/enterprise/deployment.md) · [验证记录与基准](docs/enterprise/verification.md)
 
 ## 接入知识库
 
@@ -16,6 +16,18 @@ curl -fsS -H "Authorization: Bearer $TOKEN" \
 返回 `items` 和 `nextCursor`。每个图谱包含 `graphId`、`name`、`revision`、`lastCommit`、`indexedAt`、`stats` 和 `pages`。空库返回空数组。下一页传入 `cursor`。获取单图时在列表地址后加 `/{graphId}`，读取图数据时再加 `/pages/0?revision={revision}`。
 
 知识库 ID 与图谱 ID 各支持 1 到 128 个 ASCII 字母、数字、下划线和连字符，点号只能出现在非首位。graphId 在整个服务中唯一。小图的更新和删除需先读取单图元数据并传回响应中的 ETag 作为 If-Match。读取数据页期间如返回 409，应重新读取元数据并从第 0 页开始。
+
+## 修改一个方法会影响哪些代码
+
+只读令牌可以查询知识库内的调用关系。已知方法及所属类时可直接调用。
+
+```sh
+curl -fsS "$BASE_URL/api/v1/knowledge-bases/kb-demo/impact" \
+  -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+  -d '{"target":"calculateDiscount","className":"PricingService","maxDepth":3,"includeTests":true}'
+```
+
+结果按层给出调用方、文件、行号和路径证据。同名时先选择候选，再用 graphId、revision 与 targetUid 精确查询。Web 入口为 `/?view=impact&kb=kb-demo`，需配置同源 API 路由。跨仓契约和 15 项原生只读操作见[查询指南](docs/enterprise/query.md)。已有实例先[补建关系索引](docs/enterprise/deployment.md#升级已有图谱)。
 
 ## 本地运行
 

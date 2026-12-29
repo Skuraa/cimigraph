@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: cimigraph 知识库图谱 API
-  version: 1.0.0
+  version: 1.1.0
 security:
   - bearer: []
 paths:
@@ -128,10 +128,326 @@ paths:
                         - { $ref: '#/components/schemas/Relationship' }
         '409': { $ref: '#/components/responses/Error' }
         default: { $ref: '#/components/responses/Error' }
+  /api/v1/knowledge-bases/{knowledgeBaseId}/impact:
+    parameters:
+      - $ref: '#/components/parameters/kb'
+    post:
+      operationId: kbImpact
+      summary: 分析方法被修改后可能影响的代码
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ImpactRequest' }
+      responses:
+        '200':
+          description: 查询结果，同名目标返回 ambiguous 和候选列表
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/QueryResult' }
+        '409': { $ref: '#/components/responses/Error' }
+        default: { $ref: '#/components/responses/Error' }
+
+  /api/v1/knowledge-bases/{knowledgeBaseId}/graphs/{graphId}/impact:
+    parameters:
+      - $ref: '#/components/parameters/kb'
+      - $ref: '#/components/parameters/id'
+    post:
+      operationId: graphImpact
+      summary: 分析方法被修改后可能影响的代码
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ImpactRequest' }
+      responses:
+        '200':
+          description: 查询结果，同名目标返回 ambiguous 和候选列表
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/QueryResult' }
+        '409': { $ref: '#/components/responses/Error' }
+        default: { $ref: '#/components/responses/Error' }
+
+  /api/v1/knowledge-bases/{knowledgeBaseId}/symbols/search:
+    parameters:
+      - $ref: '#/components/parameters/kb'
+    post:
+      operationId: kbSearch
+      summary: 搜索符号并列出候选实现
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SearchRequest' }
+      responses:
+        '200':
+          description: 查询结果，同名目标返回 ambiguous 和候选列表
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/QueryResult' }
+        '409': { $ref: '#/components/responses/Error' }
+        default: { $ref: '#/components/responses/Error' }
+
+  /api/v1/knowledge-bases/{knowledgeBaseId}/graphs/{graphId}/symbols/search:
+    parameters:
+      - $ref: '#/components/parameters/kb'
+      - $ref: '#/components/parameters/id'
+    post:
+      operationId: graphSearch
+      summary: 搜索符号并列出候选实现
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SearchRequest' }
+      responses:
+        '200':
+          description: 查询结果，同名目标返回 ambiguous 和候选列表
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/QueryResult' }
+        '409': { $ref: '#/components/responses/Error' }
+        default: { $ref: '#/components/responses/Error' }
+
+  /api/v1/knowledge-bases/{knowledgeBaseId}/context:
+    parameters:
+      - $ref: '#/components/parameters/kb'
+    post:
+      operationId: kbContext
+      summary: 查看目标入边与出边
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ContextRequest' }
+      responses:
+        '200':
+          description: 查询结果，同名目标返回 ambiguous 和候选列表
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/QueryResult' }
+        '409': { $ref: '#/components/responses/Error' }
+        default: { $ref: '#/components/responses/Error' }
+
+  /api/v1/knowledge-bases/{knowledgeBaseId}/graphs/{graphId}/context:
+    parameters:
+      - $ref: '#/components/parameters/kb'
+      - $ref: '#/components/parameters/id'
+    post:
+      operationId: graphContext
+      summary: 查看目标入边与出边
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ContextRequest' }
+      responses:
+        '200':
+          description: 查询结果，同名目标返回 ambiguous 和候选列表
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/QueryResult' }
+        '409': { $ref: '#/components/responses/Error' }
+        default: { $ref: '#/components/responses/Error' }
+
+  /api/v1/knowledge-bases/{knowledgeBaseId}/callers:
+    parameters:
+      - $ref: '#/components/parameters/kb'
+    post:
+      operationId: kbCallers
+      summary: 直接调用方
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CallersRequest' }
+      responses:
+        '200':
+          description: 查询结果，同名目标返回 ambiguous 和候选列表
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/QueryResult' }
+        '409': { $ref: '#/components/responses/Error' }
+        default: { $ref: '#/components/responses/Error' }
+
+  /api/v1/knowledge-bases/{knowledgeBaseId}/graphs/{graphId}/callers:
+    parameters:
+      - $ref: '#/components/parameters/kb'
+      - $ref: '#/components/parameters/id'
+    post:
+      operationId: graphCallers
+      summary: 直接调用方
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CallersRequest' }
+      responses:
+        '200':
+          description: 查询结果，同名目标返回 ambiguous 和候选列表
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/QueryResult' }
+        '409': { $ref: '#/components/responses/Error' }
+        default: { $ref: '#/components/responses/Error' }
+
+  /api/v1/knowledge-bases/{knowledgeBaseId}/callees:
+    parameters:
+      - $ref: '#/components/parameters/kb'
+    post:
+      operationId: kbCallees
+      summary: 直接被调用方
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CallersRequest' }
+      responses:
+        '200':
+          description: 查询结果，同名目标返回 ambiguous 和候选列表
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/QueryResult' }
+        '409': { $ref: '#/components/responses/Error' }
+        default: { $ref: '#/components/responses/Error' }
+
+  /api/v1/knowledge-bases/{knowledgeBaseId}/graphs/{graphId}/callees:
+    parameters:
+      - $ref: '#/components/parameters/kb'
+      - $ref: '#/components/parameters/id'
+    post:
+      operationId: graphCallees
+      summary: 直接被调用方
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CallersRequest' }
+      responses:
+        '200':
+          description: 查询结果，同名目标返回 ambiguous 和候选列表
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/QueryResult' }
+        '409': { $ref: '#/components/responses/Error' }
+        default: { $ref: '#/components/responses/Error' }
+
+  /api/v1/knowledge-bases/{knowledgeBaseId}/trace:
+    parameters:
+      - $ref: '#/components/parameters/kb'
+    post:
+      operationId: kbTrace
+      summary: 查询两点间最短路径
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/TraceRequest' }
+      responses:
+        '200':
+          description: 查询结果，同名目标返回 ambiguous 和候选列表
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/QueryResult' }
+        '409': { $ref: '#/components/responses/Error' }
+        default: { $ref: '#/components/responses/Error' }
+
+  /api/v1/knowledge-bases/{knowledgeBaseId}/graphs/{graphId}/trace:
+    parameters:
+      - $ref: '#/components/parameters/kb'
+      - $ref: '#/components/parameters/id'
+    post:
+      operationId: graphTrace
+      summary: 查询两点间最短路径
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/TraceRequest' }
+      responses:
+        '200':
+          description: 查询结果，同名目标返回 ambiguous 和候选列表
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/QueryResult' }
+        '409': { $ref: '#/components/responses/Error' }
+        default: { $ref: '#/components/responses/Error' }
+
+  /api/v1/knowledge-bases/{knowledgeBaseId}/tools/{operation}:
+    parameters:
+      - $ref: '#/components/parameters/kb'
+      - $ref: '#/components/parameters/operation'
+    post:
+      operationId: kbNative
+      summary: 在指定图谱快照运行只读引擎工具，需要 engine 权限
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/NativeRequest' }
+      responses:
+        '200':
+          description: 原生引擎结果
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/NativeResult' }
+        '409': { $ref: '#/components/responses/Error' }
+        default: { $ref: '#/components/responses/Error' }
+
+  /api/v1/knowledge-bases/{knowledgeBaseId}/graphs/{graphId}/tools/{operation}:
+    parameters:
+      - $ref: '#/components/parameters/kb'
+      - $ref: '#/components/parameters/id'
+      - $ref: '#/components/parameters/operation'
+    post:
+      operationId: graphNative
+      summary: 在指定图谱快照运行只读引擎工具，需要 engine 权限
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/NativeRequest' }
+      responses:
+        '200':
+          description: 原生引擎结果
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/NativeResult' }
+        '409': { $ref: '#/components/responses/Error' }
+        default: { $ref: '#/components/responses/Error' }
+
+  /api/v1/knowledge-bases/{knowledgeBaseId}/graphs/{graphId}/links:
+    parameters:
+      - $ref: '#/components/parameters/kb'
+      - $ref: '#/components/parameters/id'
+    put:
+      operationId: graphLinks
+      summary: 全量替换使用方图谱的跨仓契约，需要写权限
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/LinksRequest' }
+      responses:
+        '200':
+          description: 已替换
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/LinksResult' }
+        '409': { $ref: '#/components/responses/Error' }
+        default: { $ref: '#/components/responses/Error' }
 components:
   securitySchemes:
     bearer: { type: http, scheme: bearer }
   parameters:
+    operation:
+      name: operation
+      in: path
+      required: true
+      schema:
+        type: string
+        enum: [impact, context, trace, query, explain, pdg_query, api_impact, tool_map, route_map, shape_check, detect_changes, check, read_file, grep, rename_preview]
     kb:
       name: knowledgeBaseId
       in: path
@@ -152,7 +468,7 @@ components:
         application/json:
           schema: { $ref: '#/components/schemas/Graph' }
     Error:
-      description: 400 参数错误，401 未登录，403 无权，404 未找到，409 冲突，412 版本失效，413 超限，415 格式不支持，428 缺少前置条件，503 存储不可用
+      description: 400 参数错误，401 未登录，403 无权，404 未找到，409 冲突，412 版本失效，413 超限，415 格式不支持，428 缺少前置条件，503 存储或引擎不可用，504 分析超时
       content:
         application/json:
           schema:
@@ -193,3 +509,219 @@ components:
         lastCommit: { type: string }
         stats: { $ref: '#/components/schemas/Stats' }
         pages: { type: integer, minimum: 1 }
+        indexVersion: { type: integer }
+        lineBase: { type: integer }
+        snapshotId: { type: string, format: uuid }
+        linkRevision: { type: string, format: uuid }
+    ImpactRequest:
+      type: object
+      additionalProperties: false
+      anyOf: [{ required: [target] }, { required: [targetUid] }, { required: [target_uid] }]
+      properties:
+        graphId: { $ref: '#/components/schemas/Id' }
+        revision: { type: string, format: uuid }
+        snapshot: { type: string }
+        includeTests: { type: boolean }
+        limit: { type: integer, minimum: 1, maximum: 200, default: 30 }
+        offset: { type: integer, minimum: 0, maximum: 100000 }
+        target: { type: string }
+        targetUid: { type: string }
+        target_uid: { type: string }
+        filePath: { type: string }
+        file_path: { type: string }
+        className: { type: string }
+        kind: { type: string }
+        crossRepository: { type: boolean, default: false }
+        relationTypes: { type: array, minItems: 1, maxItems: 32, items: { type: string } }
+        direction: { type: string, enum: [upstream, downstream] }
+        maxDepth: { type: integer, minimum: 1, maximum: 8 }
+        minConfidence: { type: number, minimum: 0, maximum: 1 }
+    SearchRequest:
+      type: object
+      additionalProperties: false
+      required: [query]
+      properties:
+        graphId: { $ref: '#/components/schemas/Id' }
+        revision: { type: string, format: uuid }
+        snapshot: { type: string }
+        includeTests: { type: boolean }
+        limit: { type: integer, minimum: 1, maximum: 200, default: 30 }
+        offset: { type: integer, minimum: 0, maximum: 100000 }
+        query: { type: string, minLength: 1 }
+        filePath: { type: string }
+        kind: { type: string }
+        exact: { type: boolean }
+    ContextRequest:
+      type: object
+      additionalProperties: false
+      anyOf: [{ required: [target] }, { required: [targetUid] }, { required: [target_uid] }]
+      properties:
+        graphId: { $ref: '#/components/schemas/Id' }
+        revision: { type: string, format: uuid }
+        snapshot: { type: string }
+        includeTests: { type: boolean }
+        limit: { type: integer, minimum: 1, maximum: 200, default: 30 }
+        offset: { type: integer, minimum: 0, maximum: 100000 }
+        target: { type: string }
+        targetUid: { type: string }
+        target_uid: { type: string }
+        filePath: { type: string }
+        file_path: { type: string }
+        className: { type: string }
+        kind: { type: string }
+        crossRepository: { type: boolean, default: false }
+        relationTypes: { type: array, minItems: 1, maxItems: 32, items: { type: string } }
+    CallersRequest:
+      type: object
+      additionalProperties: false
+      anyOf: [{ required: [target] }, { required: [targetUid] }, { required: [target_uid] }]
+      properties:
+        graphId: { $ref: '#/components/schemas/Id' }
+        revision: { type: string, format: uuid }
+        snapshot: { type: string }
+        includeTests: { type: boolean }
+        limit: { type: integer, minimum: 1, maximum: 200, default: 30 }
+        offset: { type: integer, minimum: 0, maximum: 100000 }
+        target: { type: string }
+        targetUid: { type: string }
+        target_uid: { type: string }
+        filePath: { type: string }
+        file_path: { type: string }
+        className: { type: string }
+        kind: { type: string }
+        crossRepository: { type: boolean, default: false }
+    TraceRequest:
+      type: object
+      additionalProperties: false
+      allOf:
+        - anyOf: [{ required: [from] }, { required: [fromUid] }]
+        - anyOf: [{ required: [to] }, { required: [toUid] }]
+      properties:
+        graphId: { $ref: '#/components/schemas/Id' }
+        revision: { type: string, format: uuid }
+        snapshot: { type: string }
+        includeTests: { type: boolean }
+        limit: { type: integer, minimum: 1, maximum: 200, default: 30 }
+        offset: { type: integer, minimum: 0, maximum: 100000 }
+        from: { type: string }
+        fromUid: { type: string }
+        fromFile: { type: string }
+        to: { type: string }
+        toUid: { type: string }
+        toFile: { type: string }
+        toGraphId: { type: string }
+        crossRepository: { type: boolean, default: false }
+        relationTypes: { type: array, minItems: 1, maxItems: 32, items: { type: string } }
+        direction: { type: string, enum: [upstream, downstream] }
+        maxDepth: { type: integer, minimum: 1, maximum: 8 }
+        minConfidence: { type: number, minimum: 0, maximum: 1 }
+    NativeRequest:
+      type: object
+      description: 直接传引擎工具参数，路径未包含 graphId 时请求体必须携带 graphId。参数示例见 query.md
+      properties:
+        graphId: { $ref: '#/components/schemas/Id' }
+        revision: { type: string, format: uuid }
+      additionalProperties: true
+    NativeResult:
+      type: object
+      properties:
+        engine: { type: string, enum: [native] }
+        knowledgeBaseId: { type: string }
+        graphId: { type: string }
+        revision: { type: string }
+        result: {}
+    LinksRequest:
+      type: object
+      required: [revision, links]
+      properties:
+        revision: { type: string, format: uuid }
+        links:
+          type: array
+          maxItems: 500
+          items:
+            type: object
+            required: [sourceId, targetGraphId, targetId, targetRevision, contract]
+            properties:
+              sourceId: { type: string }
+              targetGraphId: { type: string }
+              targetId: { type: string }
+              targetRevision: { type: string, format: uuid }
+              contract: { type: string }
+    LinksResult:
+      type: object
+      properties:
+        graphId: { type: string }
+        revision: { type: string }
+        count: { type: integer }
+    Symbol:
+      type: object
+      properties:
+        graphId: { type: string }
+        revision: { type: string }
+        id: { type: string }
+        name: { type: string }
+        kind: { type: string }
+        className: { type: string }
+        filePath: { type: string }
+        startLine: { type: integer }
+        endLine: { type: integer }
+        depth: { type: integer }
+        relationType: { type: string }
+        confidence: { type: number, nullable: true }
+        contract: { type: string }
+        via:
+          type: object
+          properties:
+            graphId: { type: string }
+            id: { type: string }
+    Symbols:
+      type: array
+      items: { $ref: '#/components/schemas/Symbol' }
+    Walk:
+      type: object
+      properties:
+        target: { $ref: '#/components/schemas/Symbol' }
+        direction: { type: string }
+        maxDepth: { type: integer }
+        impactedCount: { type: integer }
+        directCount: { type: integer }
+        indirectCount: { type: integer }
+        byDepth:
+          type: object
+          additionalProperties: { $ref: '#/components/schemas/Symbols' }
+        byDepthCounts:
+          type: object
+          additionalProperties: { type: integer }
+        fileCount: { type: integer }
+        impactedFiles:
+          type: array
+          items:
+            type: object
+            properties:
+              graphId: { type: string }
+              filePath: { type: string }
+        hasMore: { type: boolean }
+        hasMoreFiles: { type: boolean }
+        partial: { type: boolean }
+        truncated: { type: boolean }
+        staleLinks: { type: boolean }
+        crossRepository: { type: string, enum: ['off', explicit-contracts] }
+    QueryResult:
+      allOf:
+        - $ref: '#/components/schemas/Walk'
+        - type: object
+          required: [knowledgeBaseId, engine, snapshot]
+          properties:
+            knowledgeBaseId: { type: string }
+            engine: { type: string, enum: [projection] }
+            snapshot: { type: string }
+            status: { type: string, enum: [ambiguous] }
+            field: { type: string }
+            candidates: { $ref: '#/components/schemas/Symbols' }
+            items: { $ref: '#/components/schemas/Symbols' }
+            upstream: { $ref: '#/components/schemas/Walk' }
+            downstream: { $ref: '#/components/schemas/Walk' }
+            from: { $ref: '#/components/schemas/Symbol' }
+            to: { $ref: '#/components/schemas/Symbol' }
+            found: { type: boolean }
+            path: { $ref: '#/components/schemas/Symbols' }

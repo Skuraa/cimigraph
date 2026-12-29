@@ -1,26 +1,42 @@
+import { nativeQuery } from './native.js';
+import { graphOperations, graphQuery, replaceLinks } from './query.js';
 import { createServer } from 'node:http';
 import { timingSafeEqual } from 'node:crypto';
 import { ApiError, catalog, identifier } from './catalog.js';
 
-function authorize(tokens, req, kb) {
+function authorize(tokens, req, kb, readOnly = false) {
   const provided = Buffer.from(req.headers.authorization || '');
-  for (const { token, knowledgeBases, write } of tokens) {
+  for (const { token, knowledgeBases, write, engine } of tokens) {
     const expected = Buffer.from('Bearer ' + token);
     if (provided.length !== expected.length || !timingSafeEqual(provided, expected)) continue;
     if (knowledgeBases !== '*' && !knowledgeBases.includes(kb)) throw new ApiError(403, 'Forbidden');
-    if (req.method !== 'GET' && !write) throw new ApiError(403, 'Read-only token');
-    return;
+    if (!readOnly && req.method !== 'GET' && !write) throw new ApiError(403, 'Read-only token');
+    return engine === true;
   }
   throw new ApiError(401, 'Authentication required');
 }
 
 export function parseTokens(raw) {
   let tokens;
-  try { tokens = JSON.parse(raw); } catch { /* report no token content */ }
-  if (!Array.isArray(tokens) || !tokens.length || tokens.some(t =>
-    typeof t?.token !== 'string' || !/^[!-~]{32,256}$/.test(t.token) ||
-    (t.knowledgeBases !== '*' && (!Array.isArray(t.knowledgeBases) || !t.knowledgeBases.every(identifier))) ||
-    typeof t.write !== 'boolean') || new Set(tokens.map(t => t.token)).size !== tokens.length) {
+  try {
+    tokens = JSON.parse(raw);
+  } catch {
+    /* report no token content */
+  }
+  if (
+    !Array.isArray(tokens) ||
+    !tokens.length ||
+    tokens.some(
+      (t) =>
+        typeof t?.token !== 'string' ||
+        !/^[!-~]{32,256}$/.test(t.token) ||
+        (t.knowledgeBases !== '*' &&
+          (!Array.isArray(t.knowledgeBases) || !t.knowledgeBases.every(identifier))) ||
+        (t.engine !== undefined && typeof t.engine !== 'boolean') ||
+        typeof t.write !== 'boolean',
+    ) ||
+    new Set(tokens.map((t) => t.token)).size !== tokens.length
+  ) {
     throw new Error('Invalid CIMIGRAPH_TOKENS configuration');
   }
   return tokens;
@@ -31,7 +47,7 @@ function send(res, status, value) {
   res.end(typeof value === 'string' ? value : JSON.stringify(value));
 }
 
-async function readGraph(req) {
+async function readBody(req, max) {
   if (req.headers['content-type']?.split(';')[0].trim() !== 'application/json') {
     throw new ApiError(415, 'Expected application/json');
   }
@@ -39,11 +55,22 @@ async function readGraph(req) {
   let size = 0;
   for await (const chunk of req) {
     size += chunk.length;
-    if (size > 8 * 1024 * 1024) throw new ApiError(413, 'Use the index job for large graphs');
+    if (size > max) throw new ApiError(413, 'Request too large');
     chunks.push(chunk);
   }
   let body;
-  try { body = JSON.parse(Buffer.concat(chunks).toString('utf8')); } catch { /* invalid input */ }
+  try {
+    body = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+  } catch {
+    /* invalid input */
+  }
+  if (!body || typeof body !== 'object' || Array.isArray(body))
+    throw new ApiError(400, 'Expected JSON object');
+  return body;
+}
+
+async function readGraph(req) {
+  const body = await readBody(req, 8 * 1024 * 1024);
   if (!Array.isArray(body?.nodes) || !Array.isArray(body.relationships)) {
     throw new ApiError(400, 'Expected nodes and relationships arrays');
   }
@@ -69,10 +96,34 @@ export function createApi(db, tokens) {
       const url = new URL(req.url, 'http://localhost');
       if (req.method === 'GET' && url.pathname === '/livez') return send(res, 200, { ok: true });
       if (req.method === 'GET' && url.pathname === '/readyz') {
-        await db.query('SELECT graph_id FROM cimigraph_graphs LIMIT 0');
+        await db.query(
+          'SELECT g.graph_id FROM cimigraph_graphs g, cimigraph_nodes, cimigraph_edges, cimigraph_links LIMIT 0',
+        );
         return send(res, 200, { ok: true });
       }
-      const route = /^\/api\/v1\/knowledge-bases\/([^/]+)\/graphs(?:\/([^/]+)(?:\/pages\/(\d+))?)?$/.exec(url.pathname);
+      const action =
+        /^\/api\/v1\/knowledge-bases\/([^/]+)\/(?:graphs\/([^/]+)\/)?(symbols\/search|impact|context|trace|callers|callees|links|tools\/[a-z_]+)$/.exec(
+          url.pathname,
+        );
+      if (action) {
+        const kb = identifier(action[1]),
+          graph = action[2] && identifier(action[2]),
+          op = action[3];
+        const mutation = op === 'links';
+        const engine = authorize(tokens, req, kb, !mutation);
+        if (req.method !== (mutation ? 'PUT' : 'POST')) throw new ApiError(405, 'Method not allowed');
+        const body = await readBody(req, mutation ? 1024 * 1024 : 64 * 1024);
+        if (graph && body.graphId !== undefined && graph !== body.graphId)
+          throw new ApiError(400, 'Conflicting graphId');
+        if (graph) body.graphId = graph;
+        if (mutation) return send(res, 200, await replaceLinks(db, kb, identifier(graph), body));
+        if (graphOperations.has(op)) return send(res, 200, await graphQuery(db, kb, op, body));
+        if (!engine) throw new ApiError(403, 'Engine access required');
+        return send(res, 200, await nativeQuery(store, kb, op.slice(6), body));
+      }
+      const route = /^\/api\/v1\/knowledge-bases\/([^/]+)\/graphs(?:\/([^/]+)(?:\/pages\/(\d+))?)?$/.exec(
+        url.pathname,
+      );
       if (!route) throw new ApiError(404, 'Route not found');
       const kb = identifier(route[1]);
       authorize(tokens, req, kb);

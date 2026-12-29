@@ -12,22 +12,29 @@ const kb = process.env.TEST_KB || 'smoke';
 const existing = process.env.TEST_GRAPH;
 const token = randomUUID();
 const env = {
-  ...process.env, DATABASE_URL: url, CIMIGRAPH_DRIVER: 'postgres',
+  ...process.env,
+  DATABASE_URL: url,
+  CIMIGRAPH_DRIVER: 'postgres',
   CIMIGRAPH_TOKENS: JSON.stringify([{ token, knowledgeBases: [kb], write: !existing }]),
-  HOST: '127.0.0.1', PORT: '0',
+  HOST: '127.0.0.1',
+  PORT: '0',
 };
 async function launch() {
   const child = spawn(process.execPath, ['src/server.js'], { env, stdio: ['ignore', 'pipe', 'inherit'] });
   const [line] = await Promise.race([
     once(child.stdout, 'data'),
-    once(child, 'exit').then(([code]) => { throw new Error('Server did not start, exit ' + code); }),
+    once(child, 'exit').then(([code]) => {
+      throw new Error('Server did not start, exit ' + code);
+    }),
   ]);
   const port = line.toString().match(/port (\d+)/)?.[1];
   assert.ok(port);
   return {
     async call(path, options = {}) {
-      const res = await fetch('http://127.0.0.1:' + port + '/api/v1/knowledge-bases/' + kb + '/graphs' + path,
-        { ...options, headers: { authorization: 'Bearer ' + token, 'content-type': 'application/json' } });
+      const res = await fetch(
+        'http://127.0.0.1:' + port + '/api/v1/knowledge-bases/' + kb + '/graphs' + path,
+        { ...options, headers: { authorization: 'Bearer ' + token, 'content-type': 'application/json' } },
+      );
       assert.ok(res.ok, 'HTTP ' + res.status);
       return res.json();
     },
@@ -40,14 +47,14 @@ async function launch() {
   };
 }
 
-test('three server processes, PostgreSQL, rolling restart and page counts', async t => {
+test('three server processes, PostgreSQL, rolling restart and page counts', async (t) => {
   assert.ok(url, 'Set TEST_DATABASE_URL to an isolated PostgreSQL database');
   const db = await openDatabase(env);
   const servers = [];
   const id = existing || randomUUID();
   const path = '/' + id;
   t.after(async () => {
-    await Promise.all(servers.map(server => server.stop()));
+    await Promise.all(servers.map((server) => server.stop()));
     if (!existing) await db.query('DELETE FROM cimigraph_graphs WHERE kb_id=? AND graph_id=?', [kb, id]);
     await db.close();
   });
@@ -55,10 +62,38 @@ test('three server processes, PostgreSQL, rolling restart and page counts', asyn
   for (let i = 0; i < 3; i++) servers.push(await launch());
   if (!existing) {
     const nodes = Array.from({ length: 3200 }, (_, i) => ({ id: 'n' + i, label: 'Function' }));
-    const relationships = nodes.slice(1).map((n, i) => ({ sourceId: nodes[i].id, targetId: n.id, type: 'CALLS' }));
-    await servers[0].call(path, { method: 'PUT', body: JSON.stringify({ name: 'chain', nodes, relationships }) });
+    const relationships = nodes
+      .slice(1)
+      .map((n, i) => ({ sourceId: nodes[i].id, targetId: n.id, type: 'CALLS' }));
+    await servers[0].call(path, {
+      method: 'PUT',
+      body: JSON.stringify({ name: 'chain', nodes, relationships }),
+    });
   }
   const metadata = await servers[1].call(path);
+  async function verifyImpact() {
+    if (existing && !process.env.TEST_TARGET) return;
+    const body = JSON.stringify({
+      revision: metadata.revision,
+      maxDepth: 3,
+      ...(existing ? { target: process.env.TEST_TARGET } : { targetUid: 'n3199' }),
+    });
+    const results = await Promise.all(
+      servers.map((server) => server.call(path + '/impact', { method: 'POST', body })),
+    );
+    for (const result of results) assert.deepEqual(result, results[0]);
+    assert.ok(results[0].directCount > 0);
+    if (!existing) assert.equal(results[0].impactedCount, 3);
+    t.diagnostic(
+      JSON.stringify({
+        direct: results[0].directCount,
+        indirect: results[0].indirectCount,
+        partial: results[0].partial,
+      }),
+    );
+    return results[0];
+  }
+  const initial = await verifyImpact();
   const counts = { node: 0, relationship: 0 };
   for (let page = 0; page < metadata.pages; page++) {
     if (page === Math.floor(metadata.pages / 2)) {
@@ -70,6 +105,7 @@ test('three server processes, PostgreSQL, rolling restart and page counts', asyn
     const records = await servers[page % 3].call(path + '/pages/' + page + '?revision=' + metadata.revision);
     for (const row of records) counts[row.type]++;
   }
+  assert.deepEqual(await verifyImpact(), initial);
   assert.equal(counts.node, metadata.stats.nodes);
   assert.equal(counts.relationship, metadata.stats.edges);
   t.diagnostic(JSON.stringify({ pages: metadata.pages, ...counts }));

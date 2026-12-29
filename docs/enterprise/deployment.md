@@ -15,7 +15,7 @@ docker push "$REGISTRY/api:$TAG"
 docker push "$REGISTRY/cli:$TAG"
 ```
 
-默认官方 Node 镜像无法访问时，可给两次构建追加 `--build-arg NODE_IMAGE=public.ecr.aws/docker/library/node:24-bookworm-slim`。生产发布应锁定已验证的镜像摘要并为命名空间配置私有仓库拉取权限。企业 API 无需 Node 原生解析器。CLI 镜像含分析引擎，Job 覆盖其默认命令，不会启动本地服务或 MCP。
+默认官方 Node 镜像无法访问时，可给两次构建追加 `--build-arg NODE_IMAGE=public.ecr.aws/docker/library/node:24-bookworm-slim`。生产发布应锁定已验证的镜像摘要并为命名空间配置私有仓库拉取权限。默认企业 API 无需 Node 原生解析器。CLI 镜像含分析引擎，Job 覆盖其默认命令，不会启动本地服务或 MCP。
 
 ## 2. 数据库和凭据
 
@@ -25,7 +25,8 @@ docker push "$REGISTRY/cli:$TAG"
 
 ```sql
 GRANT USAGE ON SCHEMA public TO cimigraph_app;
-GRANT SELECT, INSERT, UPDATE, DELETE ON cimigraph_graphs, cimigraph_pages TO cimigraph_app;
+GRANT SELECT, INSERT, UPDATE, DELETE ON cimigraph_graphs, cimigraph_pages,
+  cimigraph_nodes, cimigraph_edges, cimigraph_links TO cimigraph_app;
 ```
 
 每个副本的 initContainer 也会幂等执行迁移，PostgreSQL 事务级 advisory lock 负责串行化。SQL 执行超时 30 秒，事务空闲超时 60 秒。大批量写入时应监测锁等待。
@@ -91,3 +92,34 @@ curl -fsS -H "Authorization: Bearer $TOKEN" \
 - 观察 5xx、409、412、查询延迟、数据库连接和磁盘、索引时长、Pod 重启及 OOM。409、412 增多时优先检查重复调度与客户端重试。
 - 令牌轮换时先同时配置新旧令牌，更新 Secret 后执行 `kubectl -n cimigraph rollout restart deployment/cimigraph-api`。调用方切换后移除旧令牌并再次滚动重启。
 - 应用回滚用 `kubectl -n cimigraph rollout undo deployment/cimigraph-api`，检查 rollout status。已提交数据不会随镜像回滚。恢复图谱时用已知正确的 Git 快照重新发布，或按备份流程恢复 PostgreSQL。升级前先验证迁移向后兼容和恢复演练。
+
+## 升级已有图谱
+
+1. 备份数据库，暂缓发布，使用迁移账号执行迁移并按第 2 节授予新增表权限。请为节点、边和双向索引及 WAL 预留空间。
+2. 在单独的运维任务中运行以下命令。每张旧图一次事务，从原始页重建索引，保留 revision，可重复执行。未完成时，涉及旧图的关系查询会返回 409，目录和分页可以继续读取。
+3. 更新全部 API 和发布端，再恢复发布。旧 Job 如缺少原始行号基准，补建会保留页内数值，需要精确行号时用新 Job 重发。手动 PUT 按一基行号输入。
+
+```sh
+DATABASE_URL="$MIGRATION_URL" npm run migrate --prefix enterprise -- --backfill
+```
+
+## 原生只读查询
+
+默认部署支持符号、上下文、调用、影响和路径查询，无需共享目录。启用 [15 个原生只读操作](query.md) 时先准备支持多节点读写、文件锁和内存映射的 PVC `cimigraph-snapshots`，验证所选存储支持嵌入式数据库并发只读打开。Job 以 UID 1000 写入，API 仅读。输入为受信任 Git 仓库的已提交 HEAD。快照模式拒绝符号链接、子模块和已提交的根索引目录。索引前确认没有私密历史或凭据。
+
+保持第 1 至 3 节的环境变量。下列覆盖配置让 API 使用 CLI 镜像执行企业 HTTP 入口，迁移容器继续用 API 镜像。按第 4 节替换 Job 中的知识库和图谱 ID 并准备源卷。先检查生成的文件，再按既有部署流程应用。
+
+```sh
+kubectl kustomize deploy/k8s-native | \
+  sed -e "s|registry.example.com/cimigraph/api:1.0.0|$REGISTRY/api:$TAG|g" \
+      -e "s|registry.example.com/cimigraph/cli:1.0.0|$REGISTRY/cli:$TAG|g" > "$RELEASE_DIR/api.yaml"
+kubectl patch --local -f deploy/index-job.yaml --type=strategic \
+  --patch-file deploy/index-job-native.patch.yaml -o yaml | \
+  sed "s|registry.example.com/cimigraph/cli:1.0.0|$REGISTRY/cli:$TAG|g" > "$RELEASE_DIR/job.yaml"
+```
+
+- 只有需要读取原生结果的后端令牌才加入 `"engine":true`。同时限制 knowledgeBases 并设置 `"write":false`。这项权限包含读取源码。令牌更新后滚动重启 API。平台不得把原生令牌发给浏览器。
+- Job 与 API 必须使用同一绝对路径 `CIMIGRAPH_SNAPSHOT_ROOT=/snapshots`。本地运行时先创建目录并构建 CLI。快照为每个版本保存一份 Git 仓库和原生索引。默认保留全文检索，可在索引命令后按需追加 `--pdg` 或 `--embeddings`，后者需准备相应模型。手动 PUT、补建和普通 Job 无法生成原生快照。
+- API 每副本最多并行两个原生查询，单次 30 秒，结果最大 4 MiB。需要可写 /tmp。客户端应对 503 退避重试，按实际大图占用调整 CPU、内存、临时卷和终止宽限期。
+- 服务不会自动删除快照。停发并排空查询后，按数据库所有图谱 metadata.snapshotId 与恢复策略核对保留集合，再清理过期或失败发布残留的 UUID 目录。备份和恢复须同时覆盖数据库和引用的快照卷。
+- Web 部署时将同源 `/api/v1/knowledge-bases/` 在网关优先路由到 Service，避免落入本地 CLI 代理。对外只开放需要的路径，并在网关校验用户的知识库权限。

@@ -141,7 +141,7 @@ function LoadingCard({ message }: { message: string }) {
 // ── DropZone ─────────────────────────────────────────────────────────────────
 
 export const DropZone = ({ onServerConnect }: DropZoneProps) => {
-  const { t } = useTranslation(['common', 'errors']);
+  const { t, i18n } = useTranslation(['common', 'errors']);
   const [error, setError] = useState<string | null>(null);
 
   // Backend polling for server detection
@@ -340,6 +340,9 @@ export const DropZone = ({ onServerConnect }: DropZoneProps) => {
             {displayPhase === 'loading' && <LoadingCard message={loadingMessage} />}
           </Crossfade>
         )}
+        <a className="mt-6 block text-center text-sm text-text-muted hover:text-text-primary" href="?view=impact">
+          {i18n?.language?.startsWith('zh') ? '知识库 · 方法影响分析' : 'Knowledge base · Method impact'}
+        </a>
       </div>
     </div>
   );

@@ -12,7 +12,7 @@
     "migrate": "node src/migrate.js",
     "index": "node src/index-repository.js",
     "bench": "node bench.js",
-    "test:e2e": "node --test test/index.e2e.js",
+    "test:e2e": "node --test test/*.e2e.js",
     "test:k8s": "node --test test/kubernetes.js",
     "test:replicas": "node --test test/replicas.js"
   },

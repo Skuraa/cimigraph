@@ -1,0 +1,13 @@
+spec:
+  template:
+    spec:
+      containers:
+        - name: index
+          env:
+            - {name: CIMIGRAPH_SNAPSHOT_ROOT, value: /snapshots}
+          volumeMounts:
+            - {name: snapshots, mountPath: /snapshots}
+      volumes:
+        - name: snapshots
+          persistentVolumeClaim:
+            claimName: cimigraph-snapshots
