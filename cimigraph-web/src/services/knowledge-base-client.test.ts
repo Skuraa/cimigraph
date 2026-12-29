@@ -173,3 +173,18 @@ it('targets every projection traversal at its own route', async () => {
   );
   expect(fetch.mock.calls.every(([, init]) => init.method === 'POST')).toBe(true);
 });
+
+it('fetches a summary and one-hop neighbourhood from their own routes', async () => {
+  const fetch = vi.fn().mockImplementation(() => Response.json({ snapshot: 's' }));
+  vi.stubGlobal('fetch', fetch);
+  const client = createKnowledgeBaseClient('shop');
+  await client.summary();
+  await client.neighbors({ graphId: 'orders', uid: 'pay', relationTypes: ['CALLS'] });
+  expect(fetch.mock.calls.map(([url, init]) => [url, JSON.parse(String(init.body))])).toEqual([
+    ['/api/v1/knowledge-bases/shop/summary', {}],
+    [
+      '/api/v1/knowledge-bases/shop/neighbors',
+      { graphId: 'orders', uid: 'pay', relationTypes: ['CALLS'] },
+    ],
+  ]);
+});

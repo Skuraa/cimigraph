@@ -129,6 +129,24 @@ export type TraceResult = {
 } & WalkFields &
   Record<string, unknown>;
 export type KnowledgeBaseClient = ReturnType<typeof createKnowledgeBaseClient>;
+export interface GraphSummary {
+  snapshot: string;
+  graphs: { graphId: string; revision: string; nodes: number; edges: number }[];
+  labels: Record<string, number>;
+  relations: Record<string, number>;
+}
+export interface NeighborEdge {
+  type: string;
+  direction: 'in' | 'out';
+  confidence?: number;
+  node: SymbolItem;
+}
+export interface NeighborHood {
+  snapshot: string;
+  anchor: SymbolItem;
+  edges: NeighborEdge[];
+  truncated: boolean;
+}
 
 /** Same-origin, scoped client. Deliberately accepts neither arbitrary routes nor a base URL. */
 export function createKnowledgeBaseClient(knowledgeBaseId: string, token = '') {
@@ -202,6 +220,19 @@ export function createKnowledgeBaseClient(knowledgeBaseId: string, token = '') {
     },
     searchSymbols(body: Scope & ProjectionPage & { query: string }, signal?: AbortSignal) {
       return request<SymbolPage>('/symbols/search', 'POST', signal, body);
+    },
+    summary(signal?: AbortSignal) {
+      return request<GraphSummary>('/summary', 'POST', signal, {});
+    },
+    neighbors(
+      body: Scope & {
+        uid: string;
+        relationTypes?: string[];
+        limit?: number;
+      },
+      signal?: AbortSignal,
+    ) {
+      return request<NeighborHood>('/neighbors', 'POST', signal, body);
     },
     impact(body: ImpactRequest & ProjectionPage, signal?: AbortSignal) {
       return request<ImpactResult | UnresolvedSymbol>('/impact', 'POST', signal, body);

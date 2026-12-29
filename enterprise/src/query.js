@@ -48,6 +48,8 @@ const options = ['direction', 'maxDepth', 'crossRepository', 'relationTypes', 'm
 const traceFields = ['from', 'fromUid', 'fromFile', 'to', 'toUid', 'toFile', 'toGraphId'];
 const fields = {
   'symbols/search': ['query', 'kind', 'filePath', 'exact'],
+  summary: [],
+  neighbors: ['uid', 'relationTypes'],
   impact: [...identity, ...options],
   context: [...identity, 'relationTypes', 'crossRepository'],
   callers: [...identity, 'crossRepository'],
@@ -92,6 +94,7 @@ function validate(op, b) {
   check(!b.targetUid || !b.target_uid, 'Duplicate target UID');
   check(!b.filePath || !b.file_path, 'Duplicate file path');
   if (op === 'trace') check(!b.offset, 'trace does not accept offset');
+  if (op === 'neighbors') check(b.uid, 'uid required');
 }
 
 async function find(query, kb, criteria, limit, offset = 0) {
@@ -421,6 +424,86 @@ export async function graphQuery(db, kb, op, b, resolveOnly = false) {
               b.offset ?? 0,
             )),
           };
+        }
+        // Read-only inventory for graph browsing: label/relation totals (W03 first
+        // screen) and one-hop expansion around a known node id (on-demand loading).
+        if (op === 'summary') {
+          const scope = ['g.kb_id=?'],
+            values = [kb];
+          if (b.graphId) (scope.push('g.graph_id=?'), values.push(b.graphId));
+          const where = scope.join(' AND ');
+          const graphs = await query(
+            `SELECT g.graph_id,g.revision,
+          (SELECT COUNT(*) FROM cimigraph_nodes n WHERE n.graph_id=g.storage_id) AS nodes,
+          (SELECT COUNT(*) FROM cimigraph_edges e WHERE e.graph_id=g.storage_id) AS edges
+        FROM cimigraph_graphs g WHERE ${where} ORDER BY g.graph_id`,
+            values,
+          );
+          const labels = await query(
+            `SELECT n.kind AS k,COUNT(*) AS c FROM cimigraph_nodes n JOIN cimigraph_graphs g ON g.storage_id=n.graph_id
+        WHERE ${where} GROUP BY n.kind ORDER BY c DESC`,
+            values,
+          );
+          const relations = await query(
+            `SELECT e.rel AS r,COUNT(*) AS c FROM cimigraph_edges e JOIN cimigraph_graphs g ON g.storage_id=e.graph_id
+        WHERE ${where} GROUP BY e.rel ORDER BY c DESC`,
+            values,
+          );
+          return {
+            ...base,
+            graphs: graphs.map((g) => ({
+              graphId: g.graph_id,
+              revision: g.revision,
+              nodes: Number(g.nodes),
+              edges: Number(g.edges),
+            })),
+            labels: Object.fromEntries(labels.map((r) => [r.k, Number(r.c)])),
+            relations: Object.fromEntries(relations.map((r) => [r.r, Number(r.c)])),
+          };
+        }
+        if (op === 'neighbors') {
+          const anchor = key(text(b.uid, 'uid'));
+          const scope = ['g.kb_id=?'],
+            values = [kb];
+          if (b.graphId) (scope.push('g.graph_id=?'), values.push(b.graphId));
+          if (b.relationTypes)
+            (scope.push(`e.rel IN (${list(b.relationTypes)})`), values.push(...b.relationTypes));
+          const rows = await query(
+            `SELECT e.rel,e.src,e.dst,e.confidence FROM cimigraph_edges e JOIN cimigraph_graphs g ON g.storage_id=e.graph_id
+        WHERE ${scope.join(' AND ')} AND (e.src=? OR e.dst=?) ORDER BY e.rel,e.src,e.dst LIMIT ?`,
+            [...values, anchor, anchor, (b.limit ?? 50) + 1],
+          );
+          const truncated = rows.length > (b.limit ?? 50);
+          if (truncated) rows.pop();
+          const wanted = new Set([anchor, ...rows.map((r) => (r.src === anchor ? r.dst : r.src))]);
+          // The explicitly requested anchor is always returned; only the expanded
+          // neighbours respect the test filter.
+          const nodes = await query(
+            `SELECT n.data,n.is_test,g.graph_id,g.revision FROM cimigraph_nodes n JOIN cimigraph_graphs g ON g.storage_id=n.graph_id
+        WHERE g.kb_id=?${b.graphId ? ' AND g.graph_id=?' : ''} AND n.nid IN (${list([...wanted])})
+        ORDER BY g.graph_id`,
+            [kb, ...(b.graphId ? [b.graphId] : []), ...[...wanted]],
+          );
+          const byNid = new Map();
+          for (const n of nodes) {
+            const id = key(JSON.parse(n.data).id);
+            if (!byNid.has(id)) byNid.set(id, { node: rowNode(n), isTest: n.is_test === 1 });
+          }
+          const center = byNid.get(anchor)?.node;
+          if (!center) throw new ApiError(404, 'Symbol not found');
+          const edges = [];
+          for (const r of rows) {
+            const outgoing = r.src === anchor;
+            const endpoint = byNid.get(outgoing ? r.dst : r.src);
+            if (!endpoint || (b.includeTests === false && endpoint.isTest)) continue;
+            edges.push({
+              type: r.rel,
+              direction: outgoing ? 'out' : 'in',
+              node: endpoint.node,
+              confidence: r.confidence,
+            });
+          }
+          return { ...base, anchor: center, edges, truncated };
         }
         const trace = op === 'trace';
         const target = await resolve(

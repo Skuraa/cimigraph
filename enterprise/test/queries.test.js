@@ -108,12 +108,51 @@ for (const driver of ['sqlite', 'postgres'])
         await request(path + '/links', {}, 403, 'PUT');
         await request(path + '/impact', target, 401, 'POST', '');
       });
+      await t.test('summary inventories labels and relations for the first screen', async () => {
+        const kbSummary = await request(kb + '/summary', {});
+        assert.deepEqual(
+          Object.fromEntries(kbSummary.graphs.map((g) => [g.graphId, [g.nodes, g.edges]])),
+          { [a]: [6, 6], [b]: [2, 1] },
+        );
+        assert.equal(kbSummary.labels.Method, 8);
+        assert.equal(kbSummary.relations.CALLS, 7);
+        const scoped = await request(path + '/summary', {});
+        assert.equal(scoped.snapshot, first.revision);
+        assert.deepEqual(scoped.graphs, [
+          { graphId: a, revision: first.revision, nodes: 6, edges: 6 },
+        ]);
+        assert.equal(scoped.labels.Method, 6);
+        await request(path + '/summary', { surprise: 1 }, 400);
+      });
+      await t.test('neighbors expand one hop around a known node id', async () => {
+        const both = await request(kb + '/neighbors', { uid: 'price' });
+        assert.ok(['priceOrder', 'cart'].includes(both.anchor.name));
+        const seen = both.edges.map((e) => e.direction + ':' + e.node.graphId + ':' + e.node.name);
+        assert.ok(seen.includes('out:' + a + ':calculateDiscount'));
+        assert.ok(seen.includes('in:' + a + ':checkout'));
+        assert.ok(seen.includes('out:' + b + ':submit'));
+        const filtered = await request(path + '/neighbors', {
+          uid: 'price',
+          relationTypes: ['IMPORTS'],
+        });
+        assert.deepEqual(filtered.edges, []);
+        const hidden = await request(path + '/neighbors', { uid: 'unit', includeTests: false });
+        assert.equal(hidden.anchor.name, 'testDiscount');
+        assert.deepEqual(
+          hidden.edges.filter((e) => e.node.filePath.startsWith('test/')),
+          [],
+        );
+        await request(path + '/neighbors', { uid: 'missing' }, 404);
+        await request(path + '/neighbors', {}, 400);
+      });
       await t.test(
         'reports bounded traversal and distinguishes test paths from production code',
         async () => {
           const hub = kb + '/graphs/' + randomUUID();
           const nodes = Array.from({ length: 2002 }, (_, i) =>
-            node('file' + i, 'fn' + i, { filePath: i === 1 ? 'src/latest.ts' : 'file' + i + '.ts' }),
+            node('file' + i, 'fn' + i, {
+              filePath: i === 1 ? 'src/latest.ts' : 'file' + i + '.ts',
+            }),
           );
           const relationships = nodes.slice(1).map((n) => calls(n.id, nodes[0].id));
           await request(hub, { name: 'fanout', nodes, relationships }, 201, 'PUT', writer);
@@ -151,17 +190,23 @@ for (const driver of ['sqlite', 'postgres'])
         assert.equal(short.impactedCount, 2);
         assert.equal(short.byDepth[2][0].name, 'checkout');
         assert.equal(
-          (await request(path + '/impact', { targetUid: 'discount', minConfidence: 0.9 })).impactedCount,
+          (await request(path + '/impact', { targetUid: 'discount', minConfidence: 0.9 }))
+            .impactedCount,
           0,
         );
         assert.equal(
-          (await request(path + '/context', { targetUid: 'discount' })).downstream.byDepth[1][0].name,
+          (await request(path + '/context', { targetUid: 'discount' })).downstream.byDepth[1][0]
+            .name,
           'submitOrder',
         );
-        assert.equal((await request(path + '/callees', { targetUid: 'price' })).byDepth[1][0].id, 'discount');
+        assert.equal(
+          (await request(path + '/callees', { targetUid: 'price' })).byDepth[1][0].id,
+          'discount',
+        );
         assert.equal((await request(path + '/callers', target)).byDepth[1][0].id, 'price');
         assert.equal(
-          (await request(kb + '/symbols/search', { query: 'discount', kind: 'Method' })).items.length,
+          (await request(kb + '/symbols/search', { query: 'discount', kind: 'Method' })).items
+            .length,
           3,
         );
         assert.equal((await request(path + '/symbols/search', { query: '%' })).items.length, 0);
@@ -200,7 +245,10 @@ for (const driver of ['sqlite', 'postgres'])
           await putLinks([{ ...links[0], targetId: 'absent' }], 400);
           await putLinks([{ ...links[0], targetRevision: randomUUID() }], 409);
           await putLinks([{ ...links[0], targetGraphId: randomUUID() }], 404);
-          assert.deepEqual(await request(path + '/impact', { ...q, snapshot: result.snapshot }), result);
+          assert.deepEqual(
+            await request(path + '/impact', { ...q, snapshot: result.snapshot }),
+            result,
+          );
           await putLinks([], 200);
           await request(path + '/impact', { ...q, snapshot: result.snapshot }, 409);
           assert.equal((await request(path + '/impact', q)).impactedCount, 3);
@@ -224,18 +272,24 @@ for (const driver of ['sqlite', 'postgres'])
           await request(pathB + '/impact', { target: 'cart', revision: second.revision }, 409);
         },
       );
-      await t.test('backfill uses existing pages, avoids changing revision, survives rollback', async () => {
-        const { knowledgeBaseId, graphId, revision, indexVersion, ...old } = first;
-        await db.query('UPDATE cimigraph_graphs SET metadata=? WHERE graph_id=?', [JSON.stringify(old), a]);
-        await db.query('DELETE FROM cimigraph_nodes WHERE graph_id=?', [a]);
-        await request(path + '/impact', target, 409);
-        await backfill(db);
-        await backfill(db);
-        await assert.rejects(store.publish(kb, a, { name: 'bad' }, [], revision));
-        const res = await request(path + '/impact', { ...target, revision });
-        assert.equal(res.impactedCount, 3);
-        await request(path, client, 200, 'PUT', writer, revision);
-        await request(path + '/impact', target, 404);
-      });
+      await t.test(
+        'backfill uses existing pages, avoids changing revision, survives rollback',
+        async () => {
+          const { knowledgeBaseId, graphId, revision, indexVersion, ...old } = first;
+          await db.query('UPDATE cimigraph_graphs SET metadata=? WHERE graph_id=?', [
+            JSON.stringify(old),
+            a,
+          ]);
+          await db.query('DELETE FROM cimigraph_nodes WHERE graph_id=?', [a]);
+          await request(path + '/impact', target, 409);
+          await backfill(db);
+          await backfill(db);
+          await assert.rejects(store.publish(kb, a, { name: 'bad' }, [], revision));
+          const res = await request(path + '/impact', { ...target, revision });
+          assert.equal(res.impactedCount, 3);
+          await request(path, client, 200, 'PUT', writer, revision);
+          await request(path + '/impact', target, 404);
+        },
+      );
     },
   );

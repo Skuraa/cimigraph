@@ -178,7 +178,7 @@ export function createApi(db, tokens, policy, roles = {}) {
         throw new ApiError(405, 'Method not allowed');
       }
       const action =
-        /^\/api\/v1\/knowledge-bases\/([^/]+)\/(?:graphs\/([^/]+)\/)?(symbols\/search|impact|context|trace|callers|callees|links|tools\/[a-z_]+)$/.exec(
+        /^\/api\/v1\/knowledge-bases\/([^/]+)\/(?:graphs\/([^/]+)\/)?(symbols\/search|summary|neighbors|impact|context|trace|callers|callees|links|tools\/[a-z_]+)$/.exec(
           url.pathname,
         );
       if (action) {
