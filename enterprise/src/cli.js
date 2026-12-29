@@ -106,6 +106,7 @@ function queryWindow(args, impact = false) {
     const [flag, raw] = args.slice(i, i + 2);
     requireArg(
       raw !== undefined &&
+        !raw.startsWith('--') &&
         !Object.hasOwn(values, flag) &&
         (['--limit', '--offset', '--snapshot'].includes(flag) || (impact && flag === '--depth')),
       'Invalid query option',

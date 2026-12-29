@@ -134,6 +134,7 @@ test('CLI refuses invalid credentials, endpoints and arguments before any reques
     [...base, 'get', '..'],
     [...base, 'impact', 'repo', 'uid', '--depth', '9'],
     [...base, 'symbols', 'price', '--offset', '20'],
+    [...base, 'symbols', 'price', '--offset', '20', '--snapshot', '--limit'],
     [...base, 'symbols', 'price', '--limit', '201'],
     [...base, 'symbols', 'price', '--limit', '10', '--limit', '20'],
     [...base, 'symbols', 'price', '--depth', '2'],
