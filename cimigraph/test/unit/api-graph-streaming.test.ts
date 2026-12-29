@@ -118,7 +118,9 @@ describe('streamGraphNdjson', () => {
       settled = true;
     });
 
-    await Promise.resolve();
+    // The engine generator adds a few microtask hops before the first record
+    // reaches the socket; flush them without pinning an exact tick count.
+    for (let i = 0; i < 20 && writes.length === 0; i++) await Promise.resolve();
     expect(writes).toHaveLength(1);
     expect(settled).toBe(false);
 

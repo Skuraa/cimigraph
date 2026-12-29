@@ -52,7 +52,6 @@ import {
 import {
   executeQuery,
   executePrepared,
-  streamQuery,
   closeLbug,
   drainAnalysisNativeResources,
   withLbugDb,
@@ -60,7 +59,7 @@ import {
 } from '../core/lbug/lbug-adapter.js';
 import { assertReadOnlyFtsCrashSafe } from '../core/lbug/sidecar-recovery.js';
 import { isValidQueryParams } from '../core/lbug/query-params.js';
-import { NODE_TABLES, type GraphNode, type GraphRelationship } from 'cimigraph-shared';
+import { NODE_TABLES } from 'cimigraph-shared';
 import { searchFTSFromLbug } from '../core/search/bm25-index.js';
 import { hybridSearch } from '../core/search/hybrid-search.js';
 import { ftsDegradedWarning, redactPaths } from '../core/search/fts-indexes.js';
@@ -116,6 +115,14 @@ import {
   createServeUpdateController,
 } from './update-controller.js';
 import { buildOpsSnapshot, serializeOpsJob } from './ops-snapshot.js';
+// The graph projection is engine-owned: this HTTP layer streams it but does
+// not define it, so a service can export a graph without loading this server.
+import {
+  buildGraph,
+  isIgnorableGraphQueryError,
+  streamGraphRecords,
+  type GraphStreamRecord,
+} from '../engine/graph-export.js';
 
 export {
   bindServeUpdateControllerLifecycle,
@@ -180,26 +187,12 @@ export const isAllowedOrigin = (origin: string | undefined): boolean => {
   return isRfc1918PrivateIpv4(parsed.hostname);
 };
 
-type GraphStreamRecord =
-  | { type: 'node'; data: GraphNode }
-  | { type: 'relationship'; data: GraphRelationship }
-  | { type: 'error'; error: string };
-
 export class ClientDisconnectedError extends Error {
   constructor() {
     super('Client disconnected during graph stream');
     this.name = 'ClientDisconnectedError';
   }
 }
-
-export const isIgnorableGraphQueryError = (err: unknown): boolean => {
-  const message = err instanceof Error ? err.message : String(err);
-  return (
-    message.includes('does not exist') ||
-    message.includes('not found') ||
-    message.includes('No table named')
-  );
-};
 
 export const SPA_FALLBACK_REGEX = /^(?!\/api(?:\/|$))(?!.*\.\w{1,10}$).*/;
 
@@ -379,215 +372,19 @@ export const writeNdjsonRecord = async (
   }
 };
 
-const ROUTE_NODE_CORE_PROJECTION =
-  'n.id AS id, n.name AS name, n.filePath AS filePath, ' +
-  'n.responseKeys AS responseKeys, n.errorKeys AS errorKeys, n.middleware AS middleware';
-
-const LEGACY_ROUTE_NODE_QUERY = `MATCH (n:\`Route\`) RETURN ${ROUTE_NODE_CORE_PROJECTION}`;
-
-const isMissingRouteRuntimePropertyError = (err: unknown): boolean => {
-  const message = err instanceof Error ? err.message : String(err);
-  const mentionsRuntimeProperty = ['runtimeConfirmed', 'runtimeSource', 'runtimeStatus'].some(
-    (property) => message.includes(property),
-  );
-
-  return (
-    mentionsRuntimeProperty &&
-    (/cannot find property/i.test(message) ||
-      /property .* does not exist/i.test(message) ||
-      /property .* not found/i.test(message))
-  );
-};
-
-export const buildGraph = async (
-  includeContent = false,
-): Promise<{ nodes: GraphNode[]; relationships: GraphRelationship[] }> => {
-  const nodes: GraphNode[] = [];
-  for (const table of NODE_TABLES) {
-    try {
-      const rows = await executeQuery(getNodeQuery(table, includeContent));
-      for (const row of rows) {
-        nodes.push(mapGraphNodeRow(table, row, includeContent));
-      }
-    } catch (err) {
-      if (table === 'Route' && isMissingRouteRuntimePropertyError(err)) {
-        const rows = await executeQuery(LEGACY_ROUTE_NODE_QUERY);
-        for (const row of rows) {
-          nodes.push(mapGraphNodeRow(table, row, includeContent));
-        }
-        continue;
-      }
-      if (!isIgnorableGraphQueryError(err)) {
-        throw err;
-      }
-    }
-  }
-
-  const relationships: GraphRelationship[] = [];
-  const relRows = await executeQuery(GRAPH_RELATIONSHIP_QUERY);
-  for (const row of relRows) {
-    relationships.push(mapGraphRelationshipRow(row));
-  }
-
-  return { nodes, relationships };
-};
-
-const GRAPH_RELATIONSHIP_QUERY =
-  `MATCH (a)-[r:CodeRelation]->(b) RETURN a.id AS sourceId, b.id AS targetId, ` +
-  `r.type AS type, r.confidence AS confidence, r.reason AS reason, r.step AS step`;
-
-const quoteNodeTable = (table: string): string => `\`${table.replace(/`/g, '``')}\``;
-
-export const getNodeQuery = (table: string, includeContent: boolean): string => {
-  const tableLabel = quoteNodeTable(table);
-
-  if (table === 'BasicBlock') {
-    // Taint/PDG substrate (issue #2080) — BasicBlock has no name/content
-    // columns. Project only its declared columns: a default `n.name`
-    // projection raises a Ladybug "Cannot find property name" binder error
-    // (not matched by isIgnorableGraphQueryError), which would 500 the graph
-    // endpoint the moment BasicBlock joins NODE_TABLES, even on an empty table.
-    return `MATCH (n:${tableLabel}) RETURN n.id AS id, n.filePath AS filePath, n.startLine AS startLine, n.endLine AS endLine, n.text AS text`;
-  }
-  if (table === 'File') {
-    return includeContent
-      ? `MATCH (n:${tableLabel}) RETURN n.id AS id, n.name AS name, n.filePath AS filePath, n.content AS content`
-      : `MATCH (n:${tableLabel}) RETURN n.id AS id, n.name AS name, n.filePath AS filePath`;
-  }
-  if (table === 'Folder') {
-    return `MATCH (n:${tableLabel}) RETURN n.id AS id, n.name AS name, n.filePath AS filePath`;
-  }
-  if (table === 'Community') {
-    return `MATCH (n:${tableLabel}) RETURN n.id AS id, n.label AS label, n.heuristicLabel AS heuristicLabel, n.cohesion AS cohesion, n.symbolCount AS symbolCount`;
-  }
-  if (table === 'Process') {
-    return `MATCH (n:${tableLabel}) RETURN n.id AS id, n.label AS label, n.heuristicLabel AS heuristicLabel, n.processType AS processType, n.stepCount AS stepCount, n.communities AS communities, n.entryPointId AS entryPointId, n.terminalId AS terminalId`;
-  }
-  if (table === 'Route') {
-    return `MATCH (n:${tableLabel}) RETURN ${ROUTE_NODE_CORE_PROJECTION}, n.runtimeConfirmed AS runtimeConfirmed, n.runtimeSource AS runtimeSource, n.runtimeStatus AS runtimeStatus`;
-  }
-  if (table === 'Tool') {
-    return `MATCH (n:${tableLabel}) RETURN n.id AS id, n.name AS name, n.filePath AS filePath, n.description AS description`;
-  }
-  if (table === 'Destination') {
-    return `MATCH (n:${tableLabel}) RETURN n.id AS id, n.name AS name, n.filePath AS filePath, n.startLine AS startLine, n.endLine AS endLine, n.address AS address, n.broker AS broker, n.resolution AS resolution, n.configKey AS configKey, n.configDefault AS configDefault`;
-  }
-  return includeContent
-    ? `MATCH (n:${tableLabel}) RETURN n.id AS id, n.name AS name, n.filePath AS filePath, n.startLine AS startLine, n.endLine AS endLine, n.content AS content`
-    : `MATCH (n:${tableLabel}) RETURN n.id AS id, n.name AS name, n.filePath AS filePath, n.startLine AS startLine, n.endLine AS endLine`;
-};
-
-const mapGraphNodeRow = (table: string, row: any, includeContent: boolean): GraphNode => ({
-  id: row.id ?? row[0],
-  label: table as GraphNode['label'],
-  properties: {
-    // `?? ''` keeps NodeProperties.name a `string` even for label rows that
-    // project no name/label column (BasicBlock — taint/PDG substrate #2080).
-    // Without it, BasicBlock rows carry name:undefined (masked by the cast
-    // below) and the web layer (Header search, circles/tree layout) derefs
-    // `.name` unguarded → TypeError once M1 emits blocks. `row.text` gives a
-    // BasicBlock a sensible fallback name before the empty-string floor.
-    name: row.name ?? row.label ?? row.text ?? row[1] ?? '',
-    filePath: row.filePath ?? row[2],
-    startLine: row.startLine,
-    endLine: row.endLine,
-    text: row.text,
-    content: includeContent ? row.content : undefined,
-    responseKeys: row.responseKeys,
-    errorKeys: row.errorKeys,
-    middleware: row.middleware,
-    // Normalize legacy Route projections to the modern contract. Source is
-    // provenance; only runtimeConfirmed === true is authoritative.
-    runtimeConfirmed: table === 'Route' ? (row.runtimeConfirmed ?? false) : undefined,
-    runtimeSource: table === 'Route' ? row.runtimeSource : undefined,
-    runtimeStatus: table === 'Route' ? row.runtimeStatus : undefined,
-    // The Destination overlay written by `pipeline-phases/spring-destinations.ts`.
-    // Gated on the label for the same reason as the Route columns above: no
-    // other node query projects them, so an ungated read would put a key on
-    // every node in the graph.
-    //
-    // `?? undefined` is not decoration. LadybugDB returns NULL columns as
-    // `null`, and `address` is the cross-repository JOIN KEY that a destination
-    // carries ONLY when it resolved. Passing the `null` straight through would
-    // serialize `"address": null` for every unresolved destination, turning an
-    // ABSENT property — which cannot match anything — into a PRESENT one that
-    // every other unresolved destination shares. That is the false connection
-    // the keying rule exists to prevent, reintroduced at the API boundary, so
-    // the null is normalized back to absent for all five columns alike.
-    address: table === 'Destination' ? (row.address ?? undefined) : undefined,
-    broker: table === 'Destination' ? (row.broker ?? undefined) : undefined,
-    resolution: table === 'Destination' ? (row.resolution ?? undefined) : undefined,
-    configKey: table === 'Destination' ? (row.configKey ?? undefined) : undefined,
-    configDefault: table === 'Destination' ? (row.configDefault ?? undefined) : undefined,
-    heuristicLabel: row.heuristicLabel,
-    cohesion: row.cohesion,
-    symbolCount: row.symbolCount,
-    description: row.description,
-    processType: row.processType,
-    stepCount: row.stepCount,
-    communities: row.communities,
-    entryPointId: row.entryPointId,
-    terminalId: row.terminalId,
-  } as GraphNode['properties'],
-});
-
-const mapGraphRelationshipRow = (row: any): GraphRelationship => ({
-  id: `${row.sourceId}_${row.type}_${row.targetId}`,
-  type: row.type,
-  sourceId: row.sourceId,
-  targetId: row.targetId,
-  confidence: row.confidence,
-  reason: row.reason ?? '',
-  step: row.step,
-});
+export { buildGraph, isIgnorableGraphQueryError };
+export { getNodeQuery } from '../engine/graph-export.js';
 
 export const streamGraphNdjson = async (
   res: express.Response,
   includeContent = false,
   signal?: AbortSignal,
 ): Promise<void> => {
-  for (const table of NODE_TABLES) {
-    try {
-      await streamQuery(getNodeQuery(table, includeContent), async (row) => {
-        await writeNdjsonRecord(
-          res,
-          {
-            type: 'node',
-            data: mapGraphNodeRow(table, row, includeContent),
-          },
-          signal,
-        );
-      });
-    } catch (err) {
-      if (table === 'Route' && isMissingRouteRuntimePropertyError(err)) {
-        await streamQuery(LEGACY_ROUTE_NODE_QUERY, async (row) => {
-          await writeNdjsonRecord(
-            res,
-            {
-              type: 'node',
-              data: mapGraphNodeRow(table, row, includeContent),
-            },
-            signal,
-          );
-        });
-        continue;
-      }
-      if (!isIgnorableGraphQueryError(err)) {
-        throw err;
-      }
-    }
+  // The projection is engine-owned (engine/graph-export.ts). This layer keeps
+  // only the HTTP concerns: backpressure, client disconnects and aborts.
+  for await (const record of streamGraphRecords(includeContent)) {
+    await writeNdjsonRecord(res, record, signal);
   }
-
-  await streamQuery(GRAPH_RELATIONSHIP_QUERY, async (row) => {
-    await writeNdjsonRecord(
-      res,
-      {
-        type: 'relationship',
-        data: mapGraphRelationshipRow(row),
-      },
-      signal,
-    );
-  });
 };
 
 const httpErrorBody = (err: any, fallback: string): { error: string; code?: string } => {
