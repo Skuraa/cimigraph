@@ -176,7 +176,7 @@ export interface GraphSummary {
 export interface NeighborEdge {
   type: string;
   direction: 'in' | 'out';
-  confidence?: number;
+  confidence?: number | null;
   node: SymbolItem;
 }
 export interface NeighborHood {
@@ -184,6 +184,7 @@ export interface NeighborHood {
   anchor: SymbolItem;
   edges: NeighborEdge[];
   truncated: boolean;
+  nextOffset: number | null;
 }
 
 /** Same-origin, scoped client. Deliberately accepts neither arbitrary routes nor a base URL. */
@@ -265,11 +266,11 @@ export function createKnowledgeBaseClient(knowledgeBaseId: string, token = '') {
       return request<GraphSummary>('/summary', 'POST', signal, {});
     },
     neighbors(
-      body: Scope & {
-        uid: string;
-        relationTypes?: string[];
-        limit?: number;
-      },
+      body: Scope &
+        ProjectionPage & {
+          uid: string;
+          relationTypes?: string[];
+        },
       signal?: AbortSignal,
     ) {
       return request<NeighborHood>('/neighbors', 'POST', signal, body);

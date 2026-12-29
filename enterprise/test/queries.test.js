@@ -125,12 +125,24 @@ for (const driver of ['sqlite', 'postgres'])
         await request(path + '/summary', { surprise: 1 }, 400);
       });
       await t.test('neighbors expand one hop around a known node id', async () => {
-        const both = await request(kb + '/neighbors', { uid: 'price' });
-        assert.ok(['priceOrder', 'cart'].includes(both.anchor.name));
-        const seen = both.edges.map((e) => e.direction + ':' + e.node.graphId + ':' + e.node.name);
-        assert.ok(seen.includes('out:' + a + ':calculateDiscount'));
-        assert.ok(seen.includes('in:' + a + ':checkout'));
-        assert.ok(seen.includes('out:' + b + ':submit'));
+        await request(kb + '/neighbors', { uid: 'price' }, 409);
+        const scoped = await request(path + '/neighbors', { uid: 'price' });
+        assert.equal(scoped.anchor.name, 'priceOrder');
+        assert.deepEqual(new Set(scoped.edges.map((e) => e.node.graphId)), new Set([a]));
+        assert.deepEqual(scoped.edges.map((e) => [e.direction, e.node.id]).sort(), [
+          ['in', 'checkout'],
+          ['out', 'discount'],
+          ['out', 'discount'],
+        ]);
+        const cart = await request(kb + '/neighbors', { graphId: b, uid: 'price' });
+        assert.equal(cart.anchor.name, 'cart');
+        assert.deepEqual(
+          cart.edges.map((e) => [e.direction, e.node.graphId, e.node.id]),
+          [['out', b, 'submit']],
+        );
+        const unique = await request(kb + '/neighbors', { uid: 'submit' });
+        assert.equal(unique.anchor.graphId, b);
+        assert.equal(unique.edges[0].node.name, 'cart');
         const filtered = await request(path + '/neighbors', {
           uid: 'price',
           relationTypes: ['IMPORTS'],
@@ -144,6 +156,37 @@ for (const driver of ['sqlite', 'postgres'])
         );
         await request(path + '/neighbors', { uid: 'missing' }, 404);
         await request(path + '/neighbors', {}, 400);
+      });
+      await t.test('filters neighbors before limiting and pins subsequent pages', async () => {
+        const payload = { uid: 'discount', includeTests: false };
+        const filtered = await request(path + '/neighbors', { ...payload, limit: 3 });
+        assert.equal(filtered.edges.length, 3);
+        assert.ok(filtered.edges.every((e) => e.node.id !== 'unit'));
+        assert.equal(filtered.truncated, false);
+        assert.equal(filtered.nextOffset, null);
+        const firstPage = await request(path + '/neighbors', {
+          ...payload,
+          limit: 1,
+          revision: first.revision,
+        });
+        assert.equal(firstPage.snapshot, first.revision);
+        assert.equal(firstPage.nextOffset, 1);
+        assert.equal(firstPage.truncated, true);
+        const remainder = await request(path + '/neighbors', {
+          ...payload,
+          limit: 2,
+          offset: firstPage.nextOffset,
+          snapshot: firstPage.snapshot,
+        });
+        assert.deepEqual([...firstPage.edges, ...remainder.edges], filtered.edges);
+        assert.equal(remainder.nextOffset, null);
+        await request(path + '/neighbors', { ...payload, offset: 1 }, 400);
+        await request(path + '/neighbors', { ...payload, revision: second.revision }, 409);
+        await request(
+          path + '/neighbors',
+          { ...payload, offset: 1, snapshot: second.revision },
+          409,
+        );
       });
       await t.test(
         'reports bounded traversal and distinguishes test paths from production code',

@@ -94,7 +94,10 @@ function validate(op, b) {
   check(!b.targetUid || !b.target_uid, 'Duplicate target UID');
   check(!b.filePath || !b.file_path, 'Duplicate file path');
   if (op === 'trace') check(!b.offset, 'trace does not accept offset');
-  if (op === 'neighbors') check(b.uid, 'uid required');
+  if (op === 'neighbors') {
+    text(b.uid, 'uid');
+    check(!b.offset || b.revision || b.snapshot, 'Neighbor pages require a revision or snapshot');
+  }
 }
 
 async function find(query, kb, criteria, limit, offset = 0) {
@@ -384,6 +387,52 @@ export async function queryScope(query, kb, b) {
   return { verify, snapshot };
 }
 
+async function neighborhood(query, kb, b) {
+  // Resolve one anchor before selecting edges. Raw UIDs only identify a node
+  // within a graph; identical UIDs across a KB must never join each other's edges.
+  const { items, hasMore } = await find(query, kb, { graphId: b.graphId, uid: b.uid }, 1);
+  if (hasMore) throw new ApiError(409, 'UID is ambiguous. Specify graphId.');
+  const [anchor] = items;
+  if (!anchor) throw new ApiError(404, 'Symbol not found');
+  const nid = key(anchor.id);
+  const limit = b.limit ?? 50;
+  const offset = b.offset ?? 0;
+  const rows = await query(
+    `SELECT e.rel,e.src,e.confidence,n.data,g.graph_id,g.revision
+     FROM cimigraph_graphs g
+     JOIN cimigraph_edges e ON e.graph_id=g.storage_id
+     JOIN cimigraph_nodes n ON n.graph_id=e.graph_id AND n.nid=CASE WHEN e.src=? THEN e.dst ELSE e.src END
+     WHERE g.kb_id=? AND g.graph_id=? AND g.revision=? AND (e.src=? OR e.dst=?)
+       ${b.includeTests === false ? 'AND n.is_test=0' : ''}
+       ${b.relationTypes ? `AND e.rel IN (${list(b.relationTypes)})` : ''}
+     ORDER BY e.rel,e.src,e.dst,CASE WHEN e.confidence IS NULL THEN 1 ELSE 0 END,e.confidence
+     LIMIT ? OFFSET ?`,
+    [
+      nid,
+      kb,
+      anchor.graphId,
+      anchor.revision,
+      nid,
+      nid,
+      ...(b.relationTypes ?? []),
+      limit + 1,
+      offset,
+    ],
+  );
+  const truncated = rows.length > limit;
+  return {
+    anchor,
+    edges: rows.slice(0, limit).map((row) => ({
+      type: row.rel,
+      direction: row.src === nid ? 'out' : 'in',
+      node: rowNode(row),
+      confidence: row.confidence,
+    })),
+    truncated,
+    nextOffset: truncated && offset + limit <= 100000 ? offset + limit : null,
+  };
+}
+
 export async function graphQuery(db, kb, op, b, resolveOnly = false) {
   validate(op, b);
   // The snapshot (graph + link revisions across the knowledge base) keys the
@@ -396,7 +445,10 @@ export async function graphQuery(db, kb, op, b, resolveOnly = false) {
     const { snapshot } = await db.read((query) => queryScope(query, kb, b));
     const base = { knowledgeBaseId: kb, engine: 'projection', snapshot };
     const cache = queryCache();
-    const cached = cache && !resolveOnly ? stableKey(kb, op, snapshot, b) : null;
+    const cached =
+      cache && !resolveOnly
+        ? stableKey(kb, op === 'neighbors' ? 'neighbors:v2' : op, snapshot, b)
+        : null;
     if (cached) {
       const hit = await cache.get(cached);
       if (hit) return hit;
@@ -461,50 +513,7 @@ export async function graphQuery(db, kb, op, b, resolveOnly = false) {
             relations: Object.fromEntries(relations.map((r) => [r.r, Number(r.c)])),
           };
         }
-        if (op === 'neighbors') {
-          const anchor = key(text(b.uid, 'uid'));
-          const scope = ['g.kb_id=?'],
-            values = [kb];
-          if (b.graphId) (scope.push('g.graph_id=?'), values.push(b.graphId));
-          if (b.relationTypes)
-            (scope.push(`e.rel IN (${list(b.relationTypes)})`), values.push(...b.relationTypes));
-          const rows = await query(
-            `SELECT e.rel,e.src,e.dst,e.confidence FROM cimigraph_edges e JOIN cimigraph_graphs g ON g.storage_id=e.graph_id
-        WHERE ${scope.join(' AND ')} AND (e.src=? OR e.dst=?) ORDER BY e.rel,e.src,e.dst LIMIT ?`,
-            [...values, anchor, anchor, (b.limit ?? 50) + 1],
-          );
-          const truncated = rows.length > (b.limit ?? 50);
-          if (truncated) rows.pop();
-          const wanted = new Set([anchor, ...rows.map((r) => (r.src === anchor ? r.dst : r.src))]);
-          // The explicitly requested anchor is always returned; only the expanded
-          // neighbours respect the test filter.
-          const nodes = await query(
-            `SELECT n.data,n.is_test,g.graph_id,g.revision FROM cimigraph_nodes n JOIN cimigraph_graphs g ON g.storage_id=n.graph_id
-        WHERE g.kb_id=?${b.graphId ? ' AND g.graph_id=?' : ''} AND n.nid IN (${list([...wanted])})
-        ORDER BY g.graph_id`,
-            [kb, ...(b.graphId ? [b.graphId] : []), ...[...wanted]],
-          );
-          const byNid = new Map();
-          for (const n of nodes) {
-            const id = key(JSON.parse(n.data).id);
-            if (!byNid.has(id)) byNid.set(id, { node: rowNode(n), isTest: n.is_test === 1 });
-          }
-          const center = byNid.get(anchor)?.node;
-          if (!center) throw new ApiError(404, 'Symbol not found');
-          const edges = [];
-          for (const r of rows) {
-            const outgoing = r.src === anchor;
-            const endpoint = byNid.get(outgoing ? r.dst : r.src);
-            if (!endpoint || (b.includeTests === false && endpoint.isTest)) continue;
-            edges.push({
-              type: r.rel,
-              direction: outgoing ? 'out' : 'in',
-              node: endpoint.node,
-              confidence: r.confidence,
-            });
-          }
-          return { ...base, anchor: center, edges, truncated };
-        }
+        if (op === 'neighbors') return { ...base, ...(await neighborhood(query, kb, b)) };
         const trace = op === 'trace';
         const target = await resolve(
           query,

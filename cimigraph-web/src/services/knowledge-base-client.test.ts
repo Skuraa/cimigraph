@@ -182,12 +182,18 @@ it('fetches a summary and one-hop neighbourhood from their own routes', async ()
   vi.stubGlobal('fetch', fetch);
   const client = createKnowledgeBaseClient('shop');
   await client.summary();
-  await client.neighbors({ graphId: 'orders', uid: 'pay', relationTypes: ['CALLS'] });
+  await client.neighbors({
+    graphId: 'orders',
+    uid: 'pay',
+    relationTypes: ['CALLS'],
+    offset: 10,
+    snapshot: 's',
+  });
   expect(fetch.mock.calls.map(([url, init]) => [url, JSON.parse(String(init.body))])).toEqual([
     ['/api/v1/knowledge-bases/shop/summary', {}],
     [
       '/api/v1/knowledge-bases/shop/neighbors',
-      { graphId: 'orders', uid: 'pay', relationTypes: ['CALLS'] },
+      { graphId: 'orders', uid: 'pay', relationTypes: ['CALLS'], offset: 10, snapshot: 's' },
     ],
   ]);
 });

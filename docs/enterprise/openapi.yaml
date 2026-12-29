@@ -254,6 +254,8 @@ paths:
         default: { $ref: '#/components/responses/Error' }
 
   /api/v1/knowledge-bases/{knowledgeBaseId}/summary:
+    parameters:
+      - $ref: '#/components/parameters/kb'
     post:
       operationId: knowledgeBaseSummary
       tags: [Queries]
@@ -287,6 +289,9 @@ paths:
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
   /api/v1/knowledge-bases/{knowledgeBaseId}/graphs/{graphId}/summary:
+    parameters:
+      - $ref: '#/components/parameters/kb'
+      - $ref: '#/components/parameters/id'
     post:
       operationId: graphSummary
       tags: [Queries]
@@ -312,10 +317,12 @@ paths:
                   labels: { type: object, additionalProperties: { type: integer } }
                   relations: { type: object, additionalProperties: { type: integer } }
   /api/v1/knowledge-bases/{knowledgeBaseId}/neighbors:
+    parameters:
+      - $ref: '#/components/parameters/kb'
     post:
       operationId: knowledgeBaseNeighbors
       tags: [Queries]
-      summary: 已知节点的一跳邻域（按需展开）
+      summary: 已知节点的一跳邻域；原始 ID 跨图重复时须指定 graphId
       security: [{ bearerAuth: [] }]
       requestBody:
         required: true
@@ -329,7 +336,11 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/Neighbors' }
         '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Error' }
   /api/v1/knowledge-bases/{knowledgeBaseId}/graphs/{graphId}/neighbors:
+    parameters:
+      - $ref: '#/components/parameters/kb'
+      - $ref: '#/components/parameters/id'
     post:
       operationId: graphNeighbors
       tags: [Queries]
@@ -346,6 +357,8 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Neighbors' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Error' }
   /api/v1/knowledge-bases/{knowledgeBaseId}/graphs/{graphId}/symbols/search:
     parameters:
       - $ref: '#/components/parameters/kb'
@@ -625,7 +638,11 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/IndexJob' }
         '409': { $ref: '#/components/responses/Error' }
-        '412': { description: 来源已解绑或改绑；未创建任务或绑定 }
+        '412':
+          description: 来源已解绑或改绑；未创建任务或绑定
+          content:
+            application/json:
+              schema: { type: object, properties: { error: { type: string } } }
         '429':
           description: 已达排队上限
           headers:
@@ -969,6 +986,8 @@ components:
       type: object
       additionalProperties: false
       properties:
+        graphId: { $ref: '#/components/schemas/Id' }
+        revision: { type: string, format: uuid }
         snapshot: { type: string }
     NeighborsRequest:
       type: object
@@ -976,14 +995,16 @@ components:
       required: [uid]
       properties:
         graphId: { $ref: '#/components/schemas/Id' }
+        revision: { type: string, format: uuid }
         snapshot: { type: string }
-        includeTests: { type: boolean }
+        includeTests: { type: boolean, description: false 仅过滤邻居，不过滤显式请求的锚点 }
         uid: { type: string, minLength: 1, description: 节点原始 ID（发布记录中的 data.id） }
         relationTypes: { type: array, minItems: 1, maxItems: 32, items: { type: string } }
         limit: { type: integer, minimum: 1, maximum: 200, default: 50 }
+        offset: { type: integer, minimum: 0, maximum: 100000, description: 正偏移量必须搭配 revision 或上一页 snapshot }
     Neighbors:
       type: object
-      required: [snapshot, anchor, edges, truncated]
+      required: [snapshot, anchor, edges, truncated, nextOffset]
       properties:
         snapshot: { type: string }
         anchor: { $ref: '#/components/schemas/Symbol' }
@@ -994,9 +1015,10 @@ components:
             properties:
               type: { type: string }
               direction: { type: string, enum: [in, out] }
-              confidence: { type: number }
+              confidence: { type: number, nullable: true }
               node: { $ref: '#/components/schemas/Symbol' }
         truncated: { type: boolean }
+        nextOffset: { type: integer, nullable: true, description: 无下一页或超过最大偏移量时为 null }
     ContextRequest:
       type: object
       additionalProperties: false
