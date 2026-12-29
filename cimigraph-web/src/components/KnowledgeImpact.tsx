@@ -2,35 +2,19 @@ import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ArrowRight, Layers, Network, Search } from '@/lib/lucide-icons';
 
-interface SymbolItem {
-  graphId: string;
-  id: string;
-  name: string;
-  filePath: string;
-  kind: string;
-  startLine?: number;
-  className?: string;
-  revision: string;
-  contract?: string;
-  relationType?: string;
-  via?: { graphId: string; id: string };
-}
-type Page = { snapshot: string; hasMore: boolean };
-type Results = Page & { items: SymbolItem[] };
-type Analysis = Page & {
-  target: SymbolItem;
-  impactedCount: number;
-  directCount: number;
-  indirectCount: number;
-  fileCount: number;
-  partial: boolean;
-  truncated?: boolean;
-  report?: { id: string; cursors: number[]; next: number | null };
-  staleLinks: boolean;
-  byDepth: Record<string, SymbolItem[]>;
-};
+import {
+  createKnowledgeBaseClient,
+  isKnowledgeBaseId,
+  KnowledgeBaseError,
+  type ImpactResult,
+  type PublishedGraph,
+  type SymbolItem,
+  type SymbolPage,
+} from '@/services/knowledge-base-client';
+
+type Analysis = ImpactResult & { report?: { id: string; cursors: number[]; next: number | null } };
 type View =
-  | { type: 'search'; value: Results; offset: number }
+  | { type: 'search'; value: SymbolPage; offset: number }
   | { type: 'analysis'; value: Analysis; offset: number };
 
 const input =
@@ -46,6 +30,9 @@ export function KnowledgeImpact() {
   const [kb, setKb] = useState(() => new URLSearchParams(location.search).get('kb') ?? '');
   const [token, setToken] = useState('');
   const [term, setTerm] = useState('');
+  const [graphs, setGraphs] = useState<PublishedGraph[]>([]);
+  const [graphCursor, setGraphCursor] = useState<string | null>(null);
+  const [graphId, setGraphId] = useState('');
   const [depth, setDepth] = useState(3);
   const [tests, setTests] = useState(true);
   const [cross, setCross] = useState(true);
@@ -58,65 +45,110 @@ export function KnowledgeImpact() {
   useEffect(() => () => pending.current?.abort(), []);
   function reset() {
     pending.current?.abort();
+    pending.current = undefined;
     setProgress(undefined);
     setSearch(undefined);
     setView(undefined);
     setError('');
     setBusy(false);
   }
-  async function load(target?: SymbolItem, offset = 0, snapshot?: string) {
+  function requestError(e: unknown, report = false) {
+    if (e instanceof KnowledgeBaseError) {
+      if (e.status === 409 || (report && e.status === 404)) {
+        return report
+          ? t(
+              '快照已变化或报告已过期，请重新搜索。',
+              'Snapshot changed or report expired. Search again.',
+            )
+          : t(
+              '图谱已更新或尚未建好查询索引，请重新搜索。',
+              'The index changed or is unavailable. Search again.',
+            );
+      }
+      if (e.status === 401 || e.status === 403) {
+        return t(
+          '请检查访问令牌及知识库权限。',
+          'Check the access token and knowledge base permissions.',
+        );
+      }
+      return t(
+        '无法查询，请检查企业 API 的同源路由。',
+        'Check the same-origin enterprise API route.',
+      );
+    }
+    return e instanceof Error ? e.message : String(e);
+  }
+  function begin() {
     pending.current?.abort();
     const ctrl = new AbortController();
     pending.current = ctrl;
     setBusy(true);
     setError('');
+    setProgress(undefined);
+    return ctrl;
+  }
+  function finish(ctrl: AbortController) {
+    if (pending.current !== ctrl) return;
+    pending.current = undefined;
+    setBusy(false);
+    setProgress(undefined);
+  }
+  function clearGraphScope() {
+    reset();
+    setGraphId('');
+    setGraphs([]);
+    setGraphCursor(null);
+  }
+  async function loadGraphs(cursor?: string) {
+    const ctrl = begin();
     try {
-      const endpoint = target ? 'impact' : 'symbols/search';
-      const args = target
-        ? {
+      const client = createKnowledgeBaseClient(kb, token);
+      const page = await client.listGraphs(cursor, ctrl.signal);
+      if (ctrl.signal.aborted) return;
+      setGraphs((prior) => (cursor ? [...prior, ...page.items] : page.items));
+      setGraphCursor(page.nextCursor);
+      if (!cursor && !page.items.some((graph) => graph.graphId === graphId)) {
+        setGraphId('');
+        setSearch(undefined);
+        setView(undefined);
+      }
+    } catch (e) {
+      if (!ctrl.signal.aborted) setError(requestError(e));
+    } finally {
+      finish(ctrl);
+    }
+  }
+  async function load(target?: SymbolItem, offset = 0, snapshot?: string) {
+    const ctrl = begin();
+    try {
+      const client = createKnowledgeBaseClient(kb, token);
+      const scope = { includeTests: tests, limit, offset, snapshot };
+      if (target) {
+        const value = await client.impact(
+          {
+            ...scope,
             graphId: target.graphId,
             targetUid: target.id,
             revision: target.revision,
             maxDepth: depth,
             crossRepository: cross,
             direction: 'upstream',
-          }
-        : { query: term.trim() };
-      const r = await fetch(
-        '/api/v1/knowledge-bases/' + encodeURIComponent(kb.trim()) + '/' + endpoint,
-        {
-          method: 'POST',
-          signal: ctrl.signal,
-          redirect: 'error',
-          headers: {
-            'Content-Type': 'application/json',
-            ...(token.trim() ? { Authorization: 'Bearer ' + token.trim() } : {}),
           },
-          body: JSON.stringify({ ...args, includeTests: tests, limit, offset, snapshot }),
-        },
-      );
-      if (r.status === 409)
-        throw new Error(
-          t(
-            '图谱已更新或尚未建好查询索引，请重新搜索。',
-            'The index changed or is unavailable. Search again.',
-          ),
+          ctrl.signal,
         );
-      if (r.status === 401 || r.status === 403)
-        throw new Error(
-          t(
-            '请检查访问令牌及知识库权限。',
-            'Check the access token and knowledge base permissions.',
-          ),
+        if (ctrl.signal.aborted) return;
+        if (!('target' in value)) throw new Error(t('请重新选择方法。', 'Select a symbol again.'));
+        setView({ type: 'analysis', value, offset });
+      } else {
+        const value = await client.searchSymbols(
+          {
+            ...scope,
+            query: term.trim(),
+            graphId: graphId || undefined,
+          },
+          ctrl.signal,
         );
-      if (!r.ok || !r.headers.get('content-type')?.includes('application/json'))
-        throw new Error(
-          t('无法查询，请检查企业 API 的同源路由。', 'Check the same-origin enterprise API route.'),
-        );
-      const value = await r.json();
-      if (ctrl.signal.aborted) return;
-      if (target) setView({ type: 'analysis', value, offset });
-      else {
+        if (ctrl.signal.aborted) return;
         const page: View = { type: 'search', value, offset };
         setView(page);
         setSearch(page);
@@ -125,74 +157,46 @@ export function KnowledgeImpact() {
       if (!ctrl.signal.aborted) {
         setView(undefined);
         setSearch(undefined);
-        setError(e instanceof Error ? e.message : String(e));
+        setError(requestError(e));
       }
     } finally {
-      if (!ctrl.signal.aborted) setBusy(false);
+      finish(ctrl);
     }
   }
   async function fullReport(analysis: Analysis, cursors = [0]) {
-    pending.current?.abort();
-    const ctrl = new AbortController();
-    pending.current = ctrl;
-    setBusy(true);
-    setError('');
-    const base = '/api/v1/knowledge-bases/' + encodeURIComponent(kb.trim()) + '/impact-jobs';
-    const headers = {
-      'Content-Type': 'application/json',
-      ...(token.trim() ? { Authorization: 'Bearer ' + token.trim() } : {}),
-    };
-    const request = async (url: string, body?: object) => {
-      const response = await fetch(url, {
-        headers,
-        redirect: 'error',
-        signal: ctrl.signal,
-        method: body ? 'POST' : 'GET',
-        body: body ? JSON.stringify(body) : undefined,
-      });
-      if (response.status === 409 || response.status === 404)
-        throw new Error(
-          t(
-            '快照已变化或报告已过期，请重新搜索。',
-            'Snapshot changed or report expired. Search again.',
-          ),
-        );
-      if (!response.ok)
-        throw new Error(t('分析请求失败，请稍后重试。', 'Analysis request failed. Try again.'));
-      return response.json();
-    };
+    const ctrl = begin();
+    let detachCancel: (() => void) | undefined;
     try {
+      const client = createKnowledgeBaseClient(kb, token);
       let id = analysis.report?.id;
       if (!id) {
-        const job = await request(base, {
-          graphId: analysis.target.graphId,
-          targetUid: analysis.target.id,
-          revision: analysis.target.revision,
-          snapshot: analysis.snapshot,
-          direction: 'upstream',
-          includeTests: tests,
-          crossRepository: cross,
-          maxDepth: depth,
-        });
-        id = job.jobId;
-        if (!id) throw new Error(t('请重新选择方法。', 'Select a symbol again.'));
-        const cancelUrl = base + '/' + encodeURIComponent(id);
-        ctrl.signal.addEventListener(
-          'abort',
-          () => {
-            void fetch(cancelUrl, {
-              method: 'DELETE',
-              headers,
-              redirect: 'error',
-            }).catch(() => {});
+        const job = await client.startImpactReport(
+          {
+            graphId: analysis.target.graphId,
+            targetUid: analysis.target.id,
+            revision: analysis.target.revision,
+            snapshot: analysis.snapshot,
+            direction: 'upstream',
+            includeTests: tests,
+            crossRepository: cross,
+            maxDepth: depth,
           },
-          { once: true },
+          ctrl.signal,
         );
+        if (!('jobId' in job)) throw new Error(t('请重新选择方法。', 'Select a symbol again.'));
+        id = job.jobId;
+        const cancel = () => {
+          void client.cancelImpactReport(job.jobId).catch(() => {});
+        };
+        ctrl.signal.addEventListener('abort', cancel, { once: true });
+        detachCancel = () => ctrl.signal.removeEventListener('abort', cancel);
         setProgress(0);
       }
       while (!ctrl.signal.aborted) {
-        const page = await request(
-          base + '/' + encodeURIComponent(id) + '?limit=' + limit + '&cursor=' + cursors.at(-1),
+        const page = await client.readImpactReport(
+          id,
+          { limit, cursor: cursors.at(-1) ?? 0 },
+          ctrl.signal,
         );
         if (ctrl.signal.aborted) return;
         if (page.status === 'succeeded') {
@@ -220,21 +224,18 @@ export function KnowledgeImpact() {
         await new Promise((resolve) => setTimeout(resolve, 700));
       }
     } catch (e) {
-      if (!ctrl.signal.aborted) setError(e instanceof Error ? e.message : String(e));
+      if (!ctrl.signal.aborted) setError(requestError(e, true));
     } finally {
-      if (pending.current === ctrl) {
-        pending.current = undefined;
-        setBusy(false);
-        setProgress(undefined);
-      }
+      detachCancel?.();
+      finish(ctrl);
     }
   }
   function changePage(direction: number) {
     if (!view) return;
     if (view.type === 'analysis' && view.value.report) {
       const { cursors, next } = view.value.report;
-      if (direction < 0) return fullReport(view.value, cursors.slice(0,-1));
-      if (next!==null) return fullReport(view.value, [...cursors,next]);
+      if (direction < 0) return fullReport(view.value, cursors.slice(0, -1));
+      if (next !== null) return fullReport(view.value, [...cursors, next]);
       return;
     }
     return load(target, view.offset + direction * limit, view.value.snapshot);
@@ -272,7 +273,8 @@ export function KnowledgeImpact() {
   }
   const result = view?.type === 'analysis' ? view.value : undefined;
   const target = result?.target;
-  const canSearch = !!term.trim() && /^[A-Za-z0-9_-][A-Za-z0-9_.-]{0,127}$/.test(kb.trim());
+  const validKb = isKnowledgeBaseId(kb.trim());
+  const canSearch = !!term.trim() && validKb;
   return (
     <main className="min-h-screen bg-void px-5 pb-20 text-text-primary">
       <header className="mx-auto flex max-w-5xl items-center justify-between border-b border-border-default py-5">
@@ -311,7 +313,7 @@ export function KnowledgeImpact() {
                 className={input}
                 value={kb}
                 onChange={(e) => {
-                  reset();
+                  clearGraphScope();
                   setKb(e.target.value);
                 }}
               />
@@ -324,11 +326,49 @@ export function KnowledgeImpact() {
                 className={input}
                 value={token}
                 onChange={(e) => {
-                  reset();
+                  clearGraphScope();
                   setToken(e.target.value);
                 }}
               />
             </label>
+          </div>
+          <div className="flex flex-wrap items-end gap-2">
+            <label className="grid gap-2 text-xs text-text-secondary">
+              {t('图谱范围', 'Graph scope')}
+              <select
+                className={input}
+                value={graphId}
+                onChange={(e) => {
+                  reset();
+                  setGraphId(e.target.value);
+                }}
+              >
+                <option value="">{t('全部图谱', 'All graphs')}</option>
+                {graphs.map((graph) => (
+                  <option key={graph.graphId} value={graph.graphId}>
+                    {graph.name} ({graph.graphId})
+                  </option>
+                ))}
+              </select>
+            </label>
+            <button
+              type="button"
+              className={button}
+              disabled={!validKb || busy}
+              onClick={() => void loadGraphs()}
+            >
+              {t('加载图谱', 'Load graphs')}
+            </button>
+            {graphCursor && (
+              <button
+                type="button"
+                className={button}
+                disabled={busy}
+                onClick={() => void loadGraphs(graphCursor)}
+              >
+                {t('更多图谱', 'More graphs')}
+              </button>
+            )}
           </div>
           <div className="flex gap-2">
             <input
