@@ -286,8 +286,8 @@ paths:
                         edges: { type: integer }
                   labels: { type: object, additionalProperties: { type: integer } }
                   relations: { type: object, additionalProperties: { type: integer } }
-        '401': { $ref: '#/components/responses/Unauthorized' }
-        '403': { $ref: '#/components/responses/Forbidden' }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
   /api/v1/knowledge-bases/{knowledgeBaseId}/graphs/{graphId}/summary:
     parameters:
       - $ref: '#/components/parameters/kb'
@@ -335,7 +335,7 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Neighbors' }
-        '404': { $ref: '#/components/responses/NotFound' }
+        '404': { $ref: '#/components/responses/Error' }
         '409': { $ref: '#/components/responses/Error' }
   /api/v1/knowledge-bases/{knowledgeBaseId}/graphs/{graphId}/neighbors:
     parameters:
@@ -357,7 +357,7 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Neighbors' }
-        '404': { $ref: '#/components/responses/NotFound' }
+        '404': { $ref: '#/components/responses/Error' }
         '409': { $ref: '#/components/responses/Error' }
   /api/v1/knowledge-bases/{knowledgeBaseId}/graphs/{graphId}/symbols/search:
     parameters:
