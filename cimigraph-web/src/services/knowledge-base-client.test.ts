@@ -219,6 +219,13 @@ it('drives index tasks through the parser routes with index authority', async ()
   ]);
 });
 
+it('preserves refresh id uniqueness even for a maximum-length graph id', () => {
+  const graphId = 'g'.repeat(128);
+  const ids = Array.from({ length: 20 }, () => refreshRequestId(graphId));
+  expect(ids.every((id) => /^[A-Za-z0-9_-][A-Za-z0-9_.-]{0,127}$/.test(id))).toBe(true);
+  expect(new Set(ids).size).toBe(ids.length);
+});
+
 function eventStream(chunks: string[]): ReadableStream<Uint8Array> {
   const encoder = new TextEncoder();
   return new ReadableStream({

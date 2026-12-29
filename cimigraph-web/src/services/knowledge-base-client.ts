@@ -162,8 +162,10 @@ export const TERMINAL_JOB_STATUS: readonly IndexJob['status'][] = [
 ];
 /** Derived request ids stay public identifiers (charset + length limits). */
 export function refreshRequestId(graphId: string): string {
-  const random = Math.random().toString(36).slice(2, 10);
-  return `web-${graphId}-${Date.now().toString(36)}-${random}`.slice(0, 128);
+  const suffix = Array.from(crypto.getRandomValues(new Uint8Array(12)), (byte) =>
+    byte.toString(16).padStart(2, '0'),
+  ).join('');
+  return `web-${graphId.slice(0, 128 - 5 - suffix.length)}-${suffix}`;
 }
 export interface GraphSummary {
   snapshot: string;
@@ -336,18 +338,20 @@ export function createKnowledgeBaseClient(knowledgeBaseId: string, token = '') {
     getIndexSource(graphId: string, signal?: AbortSignal) {
       return request<IndexSource>(graphPath(graphId) + '/index-source', 'GET', signal);
     },
-    cancelIndexJob(id: string) {
+    cancelIndexJob(id: string, signal?: AbortSignal) {
+      const timeout = AbortSignal.timeout(5000);
       return request<IndexJob>(
         '/index-jobs/' + segment(id) + '/cancel',
         'POST',
-        AbortSignal.timeout(5000),
+        signal ? AbortSignal.any([signal, timeout]) : timeout,
       );
     },
-    retryIndexJob(id: string) {
+    retryIndexJob(id: string, signal?: AbortSignal) {
+      const timeout = AbortSignal.timeout(5000);
       return request<IndexJob>(
         '/index-jobs/' + segment(id) + '/retry',
         'POST',
-        AbortSignal.timeout(5000),
+        signal ? AbortSignal.any([signal, timeout]) : timeout,
       );
     },
   };

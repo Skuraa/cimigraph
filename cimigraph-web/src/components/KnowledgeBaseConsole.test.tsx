@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { KnowledgeBaseConsole } from './KnowledgeBaseConsole';
 
 vi.mock('react-i18next', () => ({ useTranslation: () => ({ i18n: { language: 'zh-CN' } }) }));
@@ -74,18 +74,20 @@ it('submits refreshes through the unified contract using the stored source', asy
   expect(screen.getByText(/running · 40%/)).toBeTruthy();
 });
 
-it('marks graphs read-only when the token lacks index authority', async () => {
+it('keeps graphs visible when the gateway denies the index task list', async () => {
   const fetch = vi.fn().mockImplementation((url: string) => {
     if (url.includes('/graphs?')) return Response.json({ items: [graph], nextCursor: null });
     if (url.endsWith('/index-jobs?limit=50'))
-      return Response.json({ items: [running], maxRunning: 2, maxQueued: 100 });
-    if (url.endsWith('/index-source'))
-      return Response.json({ error: 'forbidden' }, { status: 403 });
+      return Response.json({ error: 'Index access required' }, { status: 403 });
     throw new Error('unexpected ' + url);
   });
   boot(fetch);
   expect(await screen.findByText('只读')).toBeTruthy();
+  expect(screen.getByText('orders')).toBeTruthy();
   expect(screen.queryByText('刷新')).toBeNull();
+  expect(fetch.mock.calls.map(([url]) => url).some((url) => url.endsWith('/index-source'))).toBe(
+    false,
+  );
 });
 
 it('cancels a running task and streams its terminal state', async () => {
@@ -117,4 +119,57 @@ it('cancels a running task and streams its terminal state', async () => {
     const call = fetch.mock.calls.find(([url]) => url.endsWith('/events'));
     expect((call?.[1] as RequestInit | undefined)?.signal?.aborted).toBe(true);
   });
+});
+
+it('clears the old scope and ignores an in-flight mutation on token change', async () => {
+  let finishCancel!: (response: Response) => void;
+  const pending = new Promise<Response>((resolve) => {
+    finishCancel = resolve;
+  });
+  const fetch = vi.fn().mockImplementation((url: string) => {
+    if (url.includes('/graphs?')) return Response.json({ items: [graph], nextCursor: null });
+    if (url.endsWith('/index-jobs?limit=50')) return Response.json({ items: [running] });
+    if (url.endsWith('/index-source')) return Response.json({}, { status: 404 });
+    if (url.endsWith('/cancel')) return pending;
+    throw new Error('unexpected ' + url);
+  });
+  boot(fetch);
+  fireEvent.click(await screen.findByText('取消'));
+  const cancel = fetch.mock.calls.find(([url]) => url.endsWith('/cancel'));
+  fireEvent.change(screen.getByLabelText('访问令牌（平台签发）'), { target: { value: 'new' } });
+  await act(async () => finishCancel(Response.json({ ...running, status: 'cancelled' })));
+  expect((cancel?.[1] as RequestInit | undefined)?.signal?.aborted).toBe(true);
+  expect(screen.queryByText('orders')).toBeNull();
+  expect(screen.queryByText(/j1/)).toBeNull();
+});
+
+it('retries transient polling failures without letting an old poll overwrite cancellation', async () => {
+  vi.useFakeTimers();
+  let finishPoll!: (response: Response) => void;
+  const pending = new Promise<Response>((resolve) => {
+    finishPoll = resolve;
+  });
+  let lists = 0;
+  const fetch = vi.fn().mockImplementation((url: string) => {
+    if (url.includes('/graphs?')) return Response.json({ items: [graph], nextCursor: null });
+    if (url.endsWith('/index-jobs?limit=50')) {
+      lists++;
+      if (lists === 2) return Response.json({}, { status: 503 });
+      if (lists === 3) return pending;
+      return Response.json({ items: [running] });
+    }
+    if (url.endsWith('/index-source')) return Response.json({}, { status: 404 });
+    if (url.endsWith('/cancel')) return Response.json({ ...running, status: 'cancelled' });
+    throw new Error('unexpected ' + url);
+  });
+  boot(fetch);
+  await act(async () => {});
+  await act(async () => vi.advanceTimersByTimeAsync(3000));
+  await act(async () => vi.advanceTimersByTimeAsync(3000));
+  expect(lists).toBe(3);
+  await act(async () => fireEvent.click(screen.getByText('取消')));
+  expect(screen.getByText(/cancelled · 40%/)).toBeTruthy();
+  await act(async () => finishPoll(Response.json({ items: [running] })));
+  expect(screen.getByText(/cancelled · 40%/)).toBeTruthy();
+  expect(screen.queryByText(/running · 40%/)).toBeNull();
 });

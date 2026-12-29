@@ -35,12 +35,29 @@ export function KnowledgeBaseConsole() {
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
+  const [indexDenied, setIndexDenied] = useState(false);
+  const [loadVersion, setLoadVersion] = useState(0);
   const controller = useRef(new Set<AbortController>());
-  const stop = () => {
+  const scopeVersion = useRef(0);
+  const jobVersion = useRef(0);
+  const stop = useCallback(() => {
+    scopeVersion.current++;
     for (const ctrl of controller.current) ctrl.abort();
     controller.current.clear();
+  }, []);
+  useEffect(() => stop, [stop]);
+  const reset = () => {
+    stop();
+    setGraphs([]);
+    setJobs([]);
+    setSources({});
+    setSelected(null);
+    setNotice('');
+    setError('');
+    setIndexDenied(false);
+    setBusy(false);
+    setLoadVersion(scopeVersion.current);
   };
-  useEffect(() => stop, []);
   const client = useMemo(
     () => (isKnowledgeBaseId(kb.trim()) ? createKnowledgeBaseClient(kb, token) : null),
     [kb, token],
@@ -54,35 +71,37 @@ export function KnowledgeBaseConsole() {
   }, []);
   const end = (ctrl: AbortController) => {
     controller.current.delete(ctrl);
-    if (!controller.current.size) setBusy(false);
+    if (!ctrl.signal.aborted && !controller.current.size) setBusy(false);
   };
-  const fail = (e: unknown) => {
-    if (e instanceof KnowledgeBaseError && (e.status === 401 || e.status === 403)) {
-      setNotice(
-        t(
-          '刷新与任务操作需要平台签发的 index 令牌；当前令牌仅可查看。',
-          'Refreshing needs a platform-issued index token; the current one is read-only.',
-        ),
-      );
-      return;
-    }
-    setError(e instanceof Error ? e.message : String(e));
+  const fail = (e: unknown) => setError(e instanceof Error ? e.message : String(e));
+  const upsertJob = (job: IndexJob) => {
+    jobVersion.current++;
+    setJobs((prev) => [job, ...prev.filter((j) => j.jobId !== job.jobId)]);
   };
 
   async function loadAll() {
     if (!client) return;
     const ctrl = begin();
+    const signal = AbortSignal.any([ctrl.signal, AbortSignal.timeout(15000)]);
     try {
-      const [list, taskList] = await Promise.all([
-        client.listGraphs(undefined, ctrl.signal),
-        client.listIndexJobs({ limit: 50 }, ctrl.signal),
-      ]);
+      const list = await client.listGraphs(undefined, signal);
       setGraphs(list.items);
-      setJobs(taskList.items);
-      setSources({});
+      try {
+        const taskList = await client.listIndexJobs({ limit: 50 }, signal);
+        setJobs(taskList.items);
+      } catch (e) {
+        if (e instanceof KnowledgeBaseError && e.status === 403) {
+          setIndexDenied(true);
+          setNotice(
+            t('任务需要平台签发的 index 令牌。', 'Tasks require a platform-issued index token.'),
+          );
+          return;
+        }
+        throw e;
+      }
       for (const graph of list.items.slice(0, 10)) {
         try {
-          const source = await client.getIndexSource(graph.graphId, ctrl.signal);
+          const source = await client.getIndexSource(graph.graphId, signal);
           setSources((prev) => ({ ...prev, [graph.graphId]: source }));
         } catch (e) {
           if (e instanceof KnowledgeBaseError && e.status === 403)
@@ -97,24 +116,23 @@ export function KnowledgeBaseConsole() {
     }
   }
 
-  async function refresh(graph: PublishedGraph, full: boolean) {
+  async function refresh(graphId: string, source: IndexSource, full: boolean) {
     if (!client) return;
     const ctrl = begin();
     try {
-      const source = await client.getIndexSource(graph.graphId, ctrl.signal);
       const job = await client.submitIndexJob(
         {
-          graphId: graph.graphId,
-          requestId: refreshRequestId(graph.graphId),
+          graphId,
+          requestId: refreshRequestId(graphId),
           gitUrl: source.gitUrl,
           branch: source.branch,
           full,
         },
-        ctrl.signal,
+        AbortSignal.any([ctrl.signal, AbortSignal.timeout(10000)]),
       );
       setNotice(t('已提交任务 ' + job.jobId, 'Submitted task ' + job.jobId));
       setSelected(job.jobId);
-      setJobs((prev) => [job, ...prev.filter((j) => j.jobId !== job.jobId)]);
+      upsertJob(job);
     } catch (e) {
       if (!ctrl.signal.aborted) fail(e);
     } finally {
@@ -128,9 +146,9 @@ export function KnowledgeBaseConsole() {
     try {
       const next =
         action === 'cancel'
-          ? await client.cancelIndexJob(job.jobId)
-          : await client.retryIndexJob(job.jobId);
-      setJobs((prev) => [next, ...prev.filter((j) => j.jobId !== next.jobId)]);
+          ? await client.cancelIndexJob(job.jobId, ctrl.signal)
+          : await client.retryIndexJob(job.jobId, ctrl.signal);
+      upsertJob(next);
     } catch (e) {
       if (!ctrl.signal.aborted) fail(e);
     } finally {
@@ -138,43 +156,67 @@ export function KnowledgeBaseConsole() {
     }
   }
 
-  // Poll the durable list while anything is in flight — replicas may progress
-  // the task even when the streamed connection drops.
+  // Poll independently of SSE and retry transient failures. A snapshot that
+  // started before a newer mutation or stream event cannot overwrite it.
+  const hasActiveJobs = jobs.some((j) => !TERMINAL_JOB_STATUS.includes(j.status));
   useEffect(() => {
-    if (!client || !jobs.some((j) => !TERMINAL_JOB_STATUS.includes(j.status))) return;
-    const timer = setTimeout(() => {
-      client
-        .listIndexJobs({ limit: 50 })
-        .then((page) => setJobs(page.items))
-        .catch(() => {});
-    }, POLL_MS);
-    return () => clearTimeout(timer);
-  }, [client, jobs]);
-
-  // Live progress for the selected task via SSE; the controller is torn down
-  // whenever the selection (or the page) goes away.
-  const selectedJob = jobs.find((j) => j.jobId === selected) ?? null;
-  const selectedId = selectedJob?.jobId;
-  const selectedStatus = selectedJob?.status;
-  useEffect(() => {
-    if (!client || !selectedId || (selectedStatus && TERMINAL_JOB_STATUS.includes(selectedStatus)))
-      return;
-    let stream: AbortController | undefined;
-    let alive = true;
-    streamIndexJobEvents(kb, selectedId, token, (event) => {
-      if (!alive) return;
-      setJobs((prev) => prev.map((j) => (j.jobId === event.jobId ? event : j)));
-    })
-      .then((c) => {
-        if (alive) stream = c;
-        else c.abort();
-      })
-      .catch(() => {});
-    return () => {
-      alive = false;
-      stream?.abort();
+    if (!client || !hasActiveJobs) return;
+    const ctrl = new AbortController();
+    const scope = loadVersion;
+    let timer: ReturnType<typeof setTimeout>;
+    const poll = async () => {
+      const startedAt = jobVersion.current;
+      try {
+        const { items } = await client.listIndexJobs(
+          { limit: 50 },
+          AbortSignal.any([ctrl.signal, AbortSignal.timeout(10000)]),
+        );
+        if (scope === scopeVersion.current && startedAt === jobVersion.current) setJobs(items);
+      } catch {
+        // The periodic read is a fallback, not a replacement for the task error.
+      } finally {
+        if (!ctrl.signal.aborted && scope === scopeVersion.current)
+          timer = setTimeout(poll, POLL_MS);
+      }
     };
-  }, [client, kb, token, selectedId, selectedStatus]);
+    timer = setTimeout(poll, POLL_MS);
+    return () => {
+      ctrl.abort();
+      clearTimeout(timer);
+    };
+  }, [client, hasActiveJobs, loadVersion]);
+
+  const selectedJob = jobs.find((j) => j.jobId === selected);
+  const activeSelection =
+    selectedJob && !TERMINAL_JOB_STATUS.includes(selectedJob.status)
+      ? selectedJob.jobId
+      : undefined;
+  useEffect(() => {
+    if (!client || !activeSelection) return;
+    const ctrl = new AbortController();
+    const scope = loadVersion;
+    void streamIndexJobEvents(
+      kb.trim(),
+      activeSelection,
+      token,
+      (event) => {
+        if (
+          ctrl.signal.aborted ||
+          scope !== scopeVersion.current ||
+          event.jobId !== activeSelection
+        )
+          return;
+        jobVersion.current++;
+        setJobs((prev) =>
+          prev.map((j) =>
+            j.jobId === event.jobId && !TERMINAL_JOB_STATUS.includes(j.status) ? event : j,
+          ),
+        );
+      },
+      { signal: ctrl.signal },
+    ).catch(() => {});
+    return () => ctrl.abort();
+  }, [client, kb, token, activeSelection, loadVersion]);
 
   const input =
     'min-w-0 rounded-lg border border-border-default bg-void px-3 py-2.5 text-sm text-text-primary focus:border-accent focus:outline-none';
@@ -198,11 +240,7 @@ export function KnowledgeBaseConsole() {
         <form
           onSubmit={(e) => {
             e.preventDefault();
-            stop();
-            setJobs([]);
-            setGraphs([]);
-            setSelected(null);
-            setNotice('');
+            reset();
             void loadAll();
           }}
           className="grid gap-4 rounded-xl border border-border-default bg-elevated p-5 sm:grid-cols-[1fr_1fr_auto]"
@@ -214,9 +252,7 @@ export function KnowledgeBaseConsole() {
               className={input}
               value={kb}
               onChange={(e) => {
-                stop();
-                setGraphs([]);
-                setJobs([]);
+                reset();
                 setKb(e.target.value);
               }}
             />
@@ -229,7 +265,7 @@ export function KnowledgeBaseConsole() {
               className={input}
               value={token}
               onChange={(e) => {
-                stop();
+                reset();
                 setToken(e.target.value);
               }}
             />
@@ -257,7 +293,7 @@ export function KnowledgeBaseConsole() {
         {graphs.length > 0 && (
           <section className="mt-6 grid gap-3 sm:grid-cols-2">
             {graphs.map((g) => {
-              const source = sources[g.graphId];
+              const source = indexDenied ? 'forbidden' : sources[g.graphId];
               return (
                 <div key={g.graphId} className="rounded-xl border border-border-default p-4">
                   <div className="flex items-center justify-between gap-3">
@@ -273,7 +309,7 @@ export function KnowledgeBaseConsole() {
                           type="button"
                           className={button}
                           disabled={busy}
-                          onClick={() => void refresh(g, false)}
+                          onClick={() => void refresh(g.graphId, source, false)}
                         >
                           {t('刷新', 'Refresh')}
                         </button>
@@ -281,7 +317,7 @@ export function KnowledgeBaseConsole() {
                           type="button"
                           className={button}
                           disabled={busy}
-                          onClick={() => void refresh(g, true)}
+                          onClick={() => void refresh(g.graphId, source, true)}
                         >
                           {t('全量重建', 'Full rebuild')}
                         </button>
@@ -342,6 +378,7 @@ export function KnowledgeBaseConsole() {
                       <button
                         type="button"
                         className={button}
+                        disabled={busy}
                         onClick={(e) => {
                           e.stopPropagation();
                           void act(job, 'cancel');
@@ -355,6 +392,7 @@ export function KnowledgeBaseConsole() {
                       <button
                         type="button"
                         className={button}
+                        disabled={busy}
                         onClick={(e) => {
                           e.stopPropagation();
                           void act(job, 'retry');
