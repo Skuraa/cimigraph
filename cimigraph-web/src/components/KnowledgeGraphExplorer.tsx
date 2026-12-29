@@ -1,0 +1,522 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import { Layers, Network, Search, X } from '@/lib/lucide-icons';
+import {
+  createKnowledgeBaseClient,
+  isKnowledgeBaseId,
+  KnowledgeBaseError,
+  loadPublishedGraph,
+  type GraphSummary,
+  type NeighborEdge,
+  type PublishedGraph,
+  type SymbolItem,
+} from '@/services/knowledge-base-client';
+import { createKnowledgeGraph } from '@/core/graph/graph';
+
+/**
+ * W01/W03: browse a knowledge base through the unified API only. Small graphs
+ * load whole (pinned to one published revision); large graphs start from the
+ * summary and expand one hop at a time from a searched symbol, with a hard cap
+ * on active nodes. Every switch aborts in-flight requests and drops stale
+ * responses — an older graph can never paint over a newer selection.
+ */
+
+// SVG layout budget: above this, only summary + on-demand expansion is served.
+const CANVAS_NODE_BUDGET = 2000;
+// Hard cap on the incremental graph even while expanding (W03 canvas budget).
+const EXPANSION_NODE_CAP = 500;
+const SEARCH_LIMIT = 20;
+
+type Mode = { kind: 'pick' } | { kind: 'loading' } | { kind: 'full' } | { kind: 'incremental' };
+
+interface Placed {
+  id: string;
+  label: string;
+  name: string;
+  depth: number;
+  x: number;
+  y: number;
+}
+
+export function KnowledgeGraphExplorer() {
+  const { i18n } = useTranslation();
+  const zh = i18n.language.startsWith('zh');
+  const t = (cn: string, en: string) => (zh ? cn : en);
+  const [kb, setKb] = useState(() => new URLSearchParams(location.search).get('kb') ?? '');
+  const [token, setToken] = useState('');
+  const [graphs, setGraphs] = useState<PublishedGraph[]>([]);
+  const [summary, setSummary] = useState<GraphSummary | null>(null);
+  const [graph, setGraph] = useState<PublishedGraph | null>(null);
+  const [mode, setMode] = useState<Mode>({ kind: 'pick' });
+  const [term, setTerm] = useState('');
+  const [matches, setMatches] = useState<SymbolItem[]>([]);
+  const [anchor, setAnchor] = useState<SymbolItem | null>(null);
+  const [edges, setEdges] = useState<NeighborEdge[]>([]);
+  const [active, setActive] = useState(0);
+  const [full, setFull] = useState<ReturnType<typeof createKnowledgeGraph> | null>(null);
+  const [notice, setNotice] = useState('');
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const seq = useRef(0);
+  const pending = useRef(new Set<AbortController>());
+  const stop = () => {
+    seq.current++; // every in-flight callback compares against this
+    for (const ctrl of pending.current) ctrl.abort();
+    pending.current.clear();
+  };
+  useEffect(() => stop, []);
+  const client = useMemo(
+    () => (isKnowledgeBaseId(kb.trim()) ? createKnowledgeBaseClient(kb, token) : null),
+    [kb, token],
+  );
+  const begin = useCallback(() => {
+    const ctrl = new AbortController();
+    pending.current.add(ctrl);
+    setBusy(true);
+    setError('');
+    return ctrl;
+  }, []);
+  const end = (ctrl: AbortController) => {
+    pending.current.delete(ctrl);
+    if (!pending.current.size) setBusy(false);
+  };
+  const failure = (e: unknown) =>
+    setError(
+      e instanceof KnowledgeBaseError
+        ? e.status === 401 || e.status === 403
+          ? t(
+              '请检查访问令牌及知识库权限。',
+              'Check the access token and knowledge base permissions.',
+            )
+          : e.status === 409
+            ? t('图谱已更新，请重新加载。', 'The graph changed. Reload it.')
+            : t('请求失败，请稍后重试。', 'Request failed. Try again.')
+        : e instanceof Error
+          ? e.message
+          : String(e),
+    );
+
+  async function loadGraphs() {
+    if (!client) return;
+    const ctrl = begin();
+    const run = seq.current;
+    try {
+      const [list, sum] = await Promise.all([
+        client.listGraphs(undefined, ctrl.signal),
+        client.summary(ctrl.signal),
+      ]);
+      if (run !== seq.current) return; // a newer selection already took over
+      setGraphs(list.items);
+      setSummary(sum);
+    } catch (e) {
+      if (run === seq.current && !ctrl.signal.aborted) failure(e);
+    } finally {
+      end(ctrl);
+    }
+  }
+
+  function resetBrowse() {
+    stop();
+    setGraph(null);
+    setFull(null);
+    setAnchor(null);
+    setEdges([]);
+    setMatches([]);
+    setActive(0);
+    setNotice('');
+    setError('');
+    setMode({ kind: 'pick' });
+  }
+
+  async function openGraph(next: PublishedGraph) {
+    if (!client) return;
+    resetBrowse();
+    const ctrl = begin();
+    const run = seq.current;
+    setGraph(next);
+    try {
+      const sum = await client.summary(ctrl.signal);
+      if (run !== seq.current) return;
+      setSummary(sum);
+      const total = sum.graphs.find((g) => g.graphId === next.graphId)?.nodes ?? 0;
+      if (total <= CANVAS_NODE_BUDGET) {
+        setMode({ kind: 'loading' });
+        const data = await loadPublishedGraph(client, next, { signal: ctrl.signal });
+        if (run !== seq.current) return;
+        const whole = createKnowledgeGraph();
+        for (const n of data.nodes) whole.addNode(n);
+        for (const r of data.relationships) whole.addRelationship(r);
+        setFull(whole);
+        setActive(whole.nodeCount);
+        setMode({ kind: 'full' });
+      } else {
+        setMode({ kind: 'incremental' });
+        setNotice(
+          t(
+            `大图（${total} 节点）：先搜索符号，再按需展开邻域。`,
+            `Large graph (${total} nodes): search a symbol, then expand on demand.`,
+          ),
+        );
+      }
+    } catch (e) {
+      if (run === seq.current && !ctrl.signal.aborted) {
+        setMode({ kind: 'pick' });
+        failure(e);
+      }
+    } finally {
+      end(ctrl);
+    }
+  }
+
+  async function search() {
+    if (!client || !term.trim()) return;
+    const ctrl = begin();
+    const run = seq.current;
+    try {
+      const page = await client.searchSymbols(
+        { graphId: graph?.graphId, query: term.trim(), limit: SEARCH_LIMIT },
+        ctrl.signal,
+      );
+      if (run !== seq.current) return;
+      if ('status' in page) throw new KnowledgeBaseError(409, 'ambiguous');
+      setMatches(page.items);
+    } catch (e) {
+      if (run === seq.current && !ctrl.signal.aborted) failure(e);
+    } finally {
+      end(ctrl);
+    }
+  }
+
+  async function expand(symbol: SymbolItem) {
+    if (!client) return;
+    const ctrl = begin();
+    const run = seq.current;
+    try {
+      const hood = await client.neighbors(
+        { graphId: symbol.graphId, uid: symbol.id, limit: 50 },
+        ctrl.signal,
+      );
+      if (run !== seq.current) return;
+      setEdges((prev) => {
+        const seen = new Set(prev.map((e) => `${e.direction}:${e.type}:${e.node.id}`));
+        const merged = [
+          ...prev,
+          ...hood.edges.filter((e) => !seen.has(`${e.direction}:${e.type}:${e.node.id}`)),
+        ];
+        const ids = new Set([symbol.id, ...merged.map((e) => e.node.id)]);
+        if (ids.size > EXPANSION_NODE_CAP) {
+          setNotice(
+            t(
+              `已达到画布节点上限（${EXPANSION_NODE_CAP}），先关闭图谱再重新选择。`,
+              `Canvas node cap reached (${EXPANSION_NODE_CAP}). Close and reselect.`,
+            ),
+          );
+          return prev;
+        }
+        setActive(ids.size);
+        return merged;
+      });
+      setAnchor((prev) => prev ?? symbol);
+    } catch (e) {
+      if (run === seq.current && !ctrl.signal.aborted) failure(e);
+    } finally {
+      end(ctrl);
+    }
+  }
+
+  const placed = useMemo<Placed[]>(() => {
+    if (mode.kind === 'full' && full) {
+      const rings = new Map<string, string[]>();
+      for (const n of full.nodes) {
+        const list = rings.get(n.label) ?? [];
+        list.push(n.id);
+        rings.set(n.label, list);
+      }
+      const out: Placed[] = [];
+      let ring = 0;
+      for (const [label, ids] of rings) {
+        const radius = 120 + ring * 110;
+        ids.forEach((id, i) => {
+          const angle = (i / ids.length) * Math.PI * 2;
+          out.push({
+            id,
+            label,
+            name: id,
+            depth: ring,
+            x: 480 + Math.cos(angle) * radius,
+            y: 360 + Math.sin(angle) * radius,
+          });
+        });
+        ring++;
+      }
+      return out;
+    }
+    if (anchor) {
+      const out: Placed[] = [
+        { id: anchor.id, label: anchor.kind, name: anchor.name, depth: 0, x: 480, y: 360 },
+      ];
+      const ringNodes: SymbolItem[] = [];
+      for (const e of edges) if (!ringNodes.some((n) => n.id === e.node.id)) ringNodes.push(e.node);
+      ringNodes.forEach((n, i) => {
+        const angle = (i / Math.max(ringNodes.length, 1)) * Math.PI * 2;
+        out.push({
+          id: n.id,
+          label: n.kind,
+          name: n.name,
+          depth: 1,
+          x: 480 + Math.cos(angle) * 180,
+          y: 360 + Math.sin(angle) * 180,
+        });
+      });
+      return out;
+    }
+    return [];
+  }, [mode, full, anchor, edges]);
+  const position = new Map(placed.map((p) => [p.id, p]));
+
+  const input =
+    'min-w-0 rounded-lg border border-border-default bg-void px-3 py-2.5 text-sm text-text-primary focus:border-accent focus:outline-none';
+  const button =
+    'rounded-lg border border-border-default px-4 py-2 text-sm text-text-primary hover:bg-hover disabled:opacity-50';
+
+  return (
+    <main className="min-h-screen bg-void px-5 pb-20 text-text-primary">
+      <header className="mx-auto flex max-w-6xl items-center justify-between border-b border-border-default py-5">
+        <a href="./" className="flex items-center gap-3 font-semibold">
+          <span className="rounded-lg bg-violet-600 p-2">
+            <Network size={18} />
+          </span>
+          cimigraph
+        </a>
+        <span className="text-sm text-text-secondary">
+          {t('知识库 / 图谱浏览', 'Knowledge base / Graph browser')}
+        </span>
+      </header>
+      <div className="mx-auto max-w-6xl pt-8">
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            resetBrowse();
+            void loadGraphs();
+          }}
+          className="grid gap-4 rounded-xl border border-border-default bg-elevated p-5 sm:grid-cols-[1fr_1fr_auto]"
+        >
+          <label className="grid gap-2 text-xs text-text-secondary">
+            {t('知识库 ID', 'Knowledge base ID')}
+            <input
+              required
+              className={input}
+              value={kb}
+              onChange={(e) => {
+                resetBrowse();
+                setGraphs([]);
+                setSummary(null);
+                setKb(e.target.value);
+              }}
+            />
+          </label>
+          <label className="grid gap-2 text-xs text-text-secondary">
+            {t('访问令牌（网关代鉴权时留空）', 'Access token (optional with gateway)')}
+            <input
+              type="password"
+              autoComplete="off"
+              className={input}
+              value={token}
+              onChange={(e) => {
+                resetBrowse();
+                setToken(e.target.value);
+              }}
+            />
+          </label>
+          <button
+            className="self-end rounded-lg bg-violet-600 px-5 py-2.5 text-sm font-medium text-white hover:bg-violet-500 disabled:opacity-50"
+            disabled={!client}
+          >
+            <Search size={16} className="mr-1 inline" />
+            {t('加载图谱', 'Load graphs')}
+          </button>
+        </form>
+
+        {error && (
+          <p role="alert" className="mt-4 text-amber-300">
+            {error}
+          </p>
+        )}
+        {notice && (
+          <p role="status" className="mt-4 text-sm text-text-secondary">
+            {notice}
+          </p>
+        )}
+        {graphs.length > 0 && (
+          <section className="mt-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            {graphs.map((g) => {
+              const s = summary?.graphs.find((x) => x.graphId === g.graphId);
+              return (
+                <button
+                  key={g.graphId}
+                  type="button"
+                  disabled={!client}
+                  onClick={() => void openGraph(g)}
+                  className={`rounded-xl border p-4 text-left hover:bg-hover disabled:opacity-50 ${
+                    graph?.graphId === g.graphId ? 'border-accent' : 'border-border-default'
+                  }`}
+                >
+                  <span className="block font-medium">{g.name}</span>
+                  <span className="mt-1 block text-xs break-all text-text-secondary">
+                    {g.graphId} ·{' '}
+                    {s
+                      ? `${s.nodes} ${t('节点', 'nodes')} · ${s.edges} ${t('边', 'edges')}`
+                      : g.revision.slice(0, 8)}
+                  </span>
+                </button>
+              );
+            })}
+          </section>
+        )}
+
+        {mode.kind === 'incremental' && (
+          <section className="mt-6">
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                void search();
+              }}
+              className="flex gap-2"
+            >
+              <input
+                className={input + ' flex-1'}
+                placeholder={t('符号名', 'Symbol name')}
+                value={term}
+                onChange={(e) => setTerm(e.target.value)}
+              />
+              <button className={button} disabled={busy || !term.trim()}>
+                {t('搜索符号', 'Search symbols')}
+              </button>
+            </form>
+            {matches.length > 0 && (
+              <div className="mt-3 overflow-hidden rounded-xl border border-border-default">
+                {matches.map((m) => (
+                  <button
+                    key={m.graphId + ':' + m.id}
+                    type="button"
+                    className="flex w-full items-center justify-between border-b border-border-default px-4 py-3 text-left text-sm last:border-0 hover:bg-hover"
+                    onClick={() => {
+                      setEdges([]);
+                      setAnchor(null);
+                      setActive(0);
+                      void expand(m);
+                    }}
+                  >
+                    <span className="min-w-0">
+                      <span className="block font-mono break-all">{m.name}</span>
+                      <span className="block text-xs break-all text-text-secondary">
+                        {m.filePath} · {m.kind}
+                      </span>
+                    </span>
+                    <Layers size={14} />
+                  </button>
+                ))}
+              </div>
+            )}
+          </section>
+        )}
+
+        {(mode.kind === 'full' || mode.kind === 'incremental') && placed.length > 0 && (
+          <section className="mt-6" data-testid="canvas">
+            <div className="mb-2 flex items-center justify-between text-xs text-text-secondary">
+              <span>
+                {mode.kind === 'full'
+                  ? t(`整图 · ${active} 节点`, `Full graph · ${active} nodes`)
+                  : t(
+                      `邻域 · ${active}/${EXPANSION_NODE_CAP} 节点`,
+                      `Neighbourhood · ${active}/${EXPANSION_NODE_CAP} nodes`,
+                    )}
+                {graph ? ` · ${graph.revision.slice(0, 8)}` : ''}
+              </span>
+              <button type="button" className={button} onClick={resetBrowse}>
+                <X size={12} className="mr-1 inline" />
+                {t('关闭图谱', 'Close graph')}
+              </button>
+            </div>
+            <svg
+              viewBox="0 0 960 720"
+              className="w-full rounded-xl border border-border-default bg-void"
+              role="img"
+              aria-label={t('图谱画布', 'Graph canvas')}
+            >
+              {mode.kind === 'incremental' &&
+                anchor &&
+                edges.map((e, i) => {
+                  const to = position.get(e.node.id);
+                  return to ? (
+                    <line
+                      key={i}
+                      x1={480}
+                      y1={360}
+                      x2={to.x}
+                      y2={to.y}
+                      stroke={e.direction === 'out' ? '#8b5cf6' : '#64748b'}
+                      strokeWidth={1.2}
+                    />
+                  ) : null;
+                })}
+              {mode.kind === 'full' &&
+                full &&
+                full.relationships.slice(0, 8000).map((r, i) => {
+                  const a = position.get(r.sourceId),
+                    b = position.get(r.targetId);
+                  return a && b ? (
+                    <line
+                      key={i}
+                      x1={a.x}
+                      y1={a.y}
+                      x2={b.x}
+                      y2={b.y}
+                      stroke="#334155"
+                      strokeWidth={0.4}
+                    />
+                  ) : null;
+                })}
+              {placed.map((p) => (
+                <g key={p.id}>
+                  <circle
+                    cx={p.x}
+                    cy={p.y}
+                    r={p.depth === 0 ? 9 : 5}
+                    fill={p.depth === 0 ? '#8b5cf6' : '#475569'}
+                  >
+                    <title>{`${p.label}:${p.name}`}</title>
+                  </circle>
+                  {placed.length <= 120 && (
+                    <text x={p.x + 8} y={p.y - 6} fontSize={10} fill="#94a3b8">
+                      {p.name.slice(0, 24)}
+                    </text>
+                  )}
+                </g>
+              ))}
+            </svg>
+            {mode.kind === 'incremental' && edges.length > 0 && (
+              <div className="mt-3 overflow-hidden rounded-xl border border-border-default">
+                {edges.slice(0, 100).map((e, i) => (
+                  <button
+                    key={i}
+                    type="button"
+                    className="flex w-full items-center justify-between border-b border-border-default px-4 py-2 text-left text-sm last:border-0 hover:bg-hover"
+                    onClick={() => void expand(e.node)}
+                  >
+                    <span className="min-w-0 font-mono break-all">
+                      {e.direction === 'out' ? '→' : '←'} {e.type} · {e.node.name}
+                    </span>
+                    <span className="ml-2 shrink-0 text-xs text-text-secondary">
+                      {e.node.filePath}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            )}
+          </section>
+        )}
+      </div>
+    </main>
+  );
+}

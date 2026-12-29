@@ -1,4 +1,5 @@
 import { KnowledgeImpact } from './components/KnowledgeImpact';
+import { KnowledgeGraphExplorer } from './components/KnowledgeGraphExplorer';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AppStateProvider, useAppState } from './hooks/useAppState';
 import { DropZone } from './components/DropZone';
@@ -473,8 +474,17 @@ const AppContent = () => {
 };
 
 function App() {
-  if (typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('view') === 'impact') {
+  if (
+    typeof window !== 'undefined' &&
+    new URLSearchParams(window.location.search).get('view') === 'impact'
+  ) {
     return <KnowledgeImpact />;
+  }
+  if (
+    typeof window !== 'undefined' &&
+    new URLSearchParams(window.location.search).get('view') === 'graph'
+  ) {
+    return <KnowledgeGraphExplorer />;
   }
   if (isOpsView()) {
     return <ExecutionDashboard />;
