@@ -1,6 +1,6 @@
 # Kubernetes 部署与验收
 
-集群内提供 HTTP 服务和按需索引 Job。生产用共享 PostgreSQL。每个 API 副本只保存连接池，可独立替换。SQLite 适用于本地演示。部署前确认集群上下文、镜像仓库和数据驻留要求。
+知识库统一调度使用 [HTTP 任务队列和 Worker 部署](indexing.md)，准备好本页第 1 至 3 节的环境后使用 Worker 清单。第 4 节的独立 Job 适合未绑定的离线导入。生产用共享 PostgreSQL。每个 API 副本只保存连接池，可独立替换。SQLite 适用于本地演示。部署前确认集群上下文、镜像仓库和数据驻留要求。
 
 ## 1. 构建和发布
 
@@ -26,7 +26,9 @@ docker push "$REGISTRY/cli:$TAG"
 ```sql
 GRANT USAGE ON SCHEMA public TO cimigraph_app;
 GRANT SELECT, INSERT, UPDATE, DELETE ON cimigraph_graphs, cimigraph_pages,
-  cimigraph_nodes, cimigraph_edges, cimigraph_links TO cimigraph_app;
+  cimigraph_nodes, cimigraph_edges, cimigraph_links, cimigraph_sources,
+  cimigraph_index_jobs, cimigraph_retired_indexes TO cimigraph_app;
+GRANT SELECT, UPDATE ON cimigraph_index_limits TO cimigraph_app;
 ```
 
 每个副本的 initContainer 也会幂等执行迁移，PostgreSQL 事务级 advisory lock 负责串行化。SQL 执行超时 30 秒，事务空闲超时 60 秒。大批量写入时应监测锁等待。
@@ -121,5 +123,5 @@ kubectl patch --local -f deploy/index-job.yaml --type=strategic \
 - 只有需要读取原生结果的后端令牌才加入 `"engine":true`。同时限制 knowledgeBases 并设置 `"write":false`。这项权限包含读取源码。令牌更新后滚动重启 API。平台不得把原生令牌发给浏览器。
 - Job 与 API 必须使用同一绝对路径 `CIMIGRAPH_SNAPSHOT_ROOT=/snapshots`。本地运行时先创建目录并构建 CLI。快照为每个版本保存一份 Git 仓库和原生索引。默认保留全文检索，可在索引命令后按需追加 `--pdg` 或 `--embeddings`，后者需准备相应模型。手动 PUT、补建和普通 Job 无法生成原生快照。
 - API 每副本最多并行两个原生查询，单次 30 秒，结果最大 4 MiB。需要可写 /tmp。客户端应对 503 退避重试，按实际大图占用调整 CPU、内存、临时卷和终止宽限期。
-- 服务不会自动删除快照。停发并排空查询后，按数据库所有图谱 metadata.snapshotId 与恢复策略核对保留集合，再清理过期或失败发布残留的 UUID 目录。备份和恢复须同时覆盖数据库和引用的快照卷。
+- 旧独立 Job 的快照由运维管理。Worker 模式会自动清理退役的受管快照。停发并排空查询后，按数据库所有图谱 metadata.snapshotId 与恢复策略核对保留集合，再清理过期或失败发布残留的 UUID 目录。备份和恢复须同时覆盖数据库和引用的快照卷。
 - Web 部署时将同源 `/api/v1/knowledge-bases/` 在网关优先路由到 Service，避免落入本地 CLI 代理。对外只开放需要的路径，并在网关校验用户的知识库权限。

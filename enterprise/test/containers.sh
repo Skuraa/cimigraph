@@ -53,6 +53,19 @@ git -c user.email=test@example.invalid -c user.name=Test commit -qm demo
 cd /app/enterprise
 node src/migrate.js
 node src/index-repository.js kb-demo billing /work/repo
+mkdir /work/queue
+export CIMIGRAPH_INDEX_ROOT=/work/queue
+export CIMIGRAPH_INDEX_SOURCES='[{"knowledgeBaseId":"kb-demo","gitUrl":"https://code.example.org/billing.git","branch":"main"}]'
+export CIMIGRAPH_INDEX_MIRRORS='{"https://code.example.org/billing.git":"/work/repo"}'
+git -C /work/repo branch -M main
+node --input-type=module <<'JS'
+import { openDatabase } from './src/database.js';
+import { indexQueue } from './src/index-queue.js';
+const db=await openDatabase();
+await indexQueue(db).submit('kb-demo','managed',{trigger:'bind',requestId:'sample',gitUrl:'https://code.example.org/billing.git',branch:'main'});
+await db.close();
+JS
+node src/index-worker.js --once
 chmod -R a-w /work/snapshots
 node --input-type=module <<'JS'
 import assert from 'node:assert/strict';
@@ -62,6 +75,10 @@ import { catalog } from './src/catalog.js';
 const db = await openDatabase();
 const store = catalog(db);
 const item = await store.get('kb-demo', 'billing');
+const managed = await store.get('kb-demo', 'managed');
+assert.equal(managed.lastCommit, item.lastCommit);
+assert.equal(managed.stats.nodes, item.stats.nodes);
+console.log('Indexer worker container passed');
 assert.equal(item.name, 'billing');
 const page = JSON.parse(await store.page('kb-demo', 'billing', item.revision, 0));
 assert.equal(page.length, item.stats.nodes + item.stats.edges);

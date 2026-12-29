@@ -61,6 +61,12 @@ spec:
                 secretKeyRef:
                   name: cimigraph-db
                   key: database-url
+            - name: CIMIGRAPH_INDEX_SOURCES
+              valueFrom:
+                secretKeyRef:
+                  name: cimigraph-index-sources
+                  key: sources
+                  optional: true
             - name: CIMIGRAPH_TOKENS
               valueFrom:
                 secretKeyRef:

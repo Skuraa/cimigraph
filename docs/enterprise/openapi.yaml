@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: cimigraph 知识库图谱 API
-  version: 1.1.0
+  version: 1.2.0
 security:
   - bearer: []
 paths:
@@ -437,10 +437,131 @@ paths:
               schema: { $ref: '#/components/schemas/LinksResult' }
         '409': { $ref: '#/components/responses/Error' }
         default: { $ref: '#/components/responses/Error' }
+  /api/v1/knowledge-bases/{knowledgeBaseId}/graphs/{graphId}/index-jobs:
+    parameters:
+      - $ref: '#/components/parameters/kb'
+      - $ref: '#/components/parameters/id'
+    post:
+      operationId: submitIndexJob
+      summary: 绑定或更新图谱，需知识库 index 权限
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/IndexRequest' }
+            example:
+              trigger: bind
+              requestId: orders-init-1
+              gitUrl: https://code.example.org/acme/orders.git
+              branch: main
+      responses:
+        '202':
+          description: 已入队或重放同一请求的现有任务
+          headers:
+            Location: { schema: { type: string } }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/IndexJob' }
+        '409': { $ref: '#/components/responses/Error' }
+        '429':
+          description: 已达排队上限
+          headers:
+            Retry-After: { schema: { type: integer } }
+        default: { $ref: '#/components/responses/Error' }
+    get:
+      operationId: listGraphIndexJobs
+      summary: 最近的单图索引任务
+      parameters:
+        - $ref: '#/components/parameters/jobLimit'
+      responses:
+        '200': { $ref: '#/components/responses/IndexJobs' }
+        default: { $ref: '#/components/responses/Error' }
+  /api/v1/knowledge-bases/{knowledgeBaseId}/index-jobs:
+    parameters:
+      - $ref: '#/components/parameters/kb'
+    get:
+      operationId: listKnowledgeBaseIndexJobs
+      summary: 最近的知识库索引任务
+      parameters:
+        - $ref: '#/components/parameters/jobLimit'
+      responses:
+        '200': { $ref: '#/components/responses/IndexJobs' }
+        default: { $ref: '#/components/responses/Error' }
+  /api/v1/knowledge-bases/{knowledgeBaseId}/index-jobs/{jobId}:
+    parameters:
+      - $ref: '#/components/parameters/kb'
+      - name: jobId
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    get:
+      operationId: getIndexJob
+      summary: 查看阶段、进度、执行次数、发布版本和错误
+      responses:
+        '200':
+          description: 知识库内的任务
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/IndexJob' }
+        default: { $ref: '#/components/responses/Error' }
+  /api/v1/knowledge-bases/{knowledgeBaseId}/graphs/{graphId}/index-source:
+    parameters:
+      - $ref: '#/components/parameters/kb'
+      - $ref: '#/components/parameters/id'
+    get:
+      operationId: getIndexSource
+      summary: 查看图谱与仓库分支的绑定
+      responses:
+        '200':
+          description: 当前绑定
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  sourceId: { type: string, format: uuid }
+                  knowledgeBaseId: { type: string }
+                  graphId: { type: string }
+                  gitUrl: { type: string, format: uri }
+                  branch: { type: string }
+        default: { $ref: '#/components/responses/Error' }
+    delete:
+      operationId: unbindIndexSource
+      summary: 解除绑定并保留已发布图谱。有任务排队或执行时拒绝
+      parameters:
+        - name: sourceId
+          in: query
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '204': { description: 已解除绑定 }
+        default: { $ref: '#/components/responses/Error' }
+  /api/v1/index-limits:
+    get:
+      operationId: getIndexLimits
+      summary: 查看全局限额和使用量，需 indexAdmin 权限
+      responses:
+        '200': { $ref: '#/components/responses/Capacity' }
+        default: { $ref: '#/components/responses/Error' }
+    put:
+      operationId: setIndexLimits
+      summary: 设置全局并行和排队上限，需 indexAdmin 权限
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/IndexLimits' }
+      responses:
+        '200': { $ref: '#/components/responses/Capacity' }
+        default: { $ref: '#/components/responses/Error' }
 components:
   securitySchemes:
     bearer: { type: http, scheme: bearer }
   parameters:
+    jobLimit:
+      name: limit
+      in: query
+      schema: { type: integer, minimum: 1, maximum: 200, default: 50 }
     operation:
       name: operation
       in: path
@@ -459,6 +580,29 @@ components:
       required: true
       schema: { $ref: '#/components/schemas/Id' }
   responses:
+    Capacity:
+      description: 全局并发及排队配置和当前数量
+      content:
+        application/json:
+          schema:
+            allOf:
+              - $ref: '#/components/schemas/IndexLimits'
+              - type: object
+                properties:
+                  running: { type: integer }
+                  queued: { type: integer }
+    IndexJobs:
+      description: 创建时间倒序，含全局配置上限
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              maxRunning: { type: integer }
+              maxQueued: { type: integer }
+              items:
+                type: array
+                items: { $ref: '#/components/schemas/IndexJob' }
     Metadata:
       description: 图谱详情
       headers:
@@ -512,6 +656,7 @@ components:
         indexVersion: { type: integer }
         lineBase: { type: integer }
         snapshotId: { type: string, format: uuid }
+        sourceId: { type: string, format: uuid }
         linkRevision: { type: string, format: uuid }
     ImpactRequest:
       type: object
@@ -725,3 +870,49 @@ components:
             to: { $ref: '#/components/schemas/Symbol' }
             found: { type: boolean }
             path: { $ref: '#/components/schemas/Symbols' }
+
+    IndexLimits:
+      type: object
+      required: [maxRunning, maxQueued]
+      properties:
+        maxRunning: { type: integer, minimum: 1, maximum: 256, default: 2 }
+        maxQueued: { type: integer, minimum: 1, maximum: 100000, default: 100 }
+    IndexRequest:
+      type: object
+      additionalProperties: false
+      required: [trigger, requestId]
+      properties:
+        requestId: { $ref: '#/components/schemas/Id' }
+        trigger: { type: string, enum: [bind, push, manual, scheduled] }
+        gitUrl: { type: string, format: uri, maxLength: 1024, description: 仅 bind 必传，使用预先批准的 HTTPS URL }
+        branch: { type: string, maxLength: 200, description: 仅 bind 必传 }
+        full: { type: boolean, default: false }
+      oneOf:
+        - required: [gitUrl, branch]
+          properties:
+            trigger: { type: string, enum: [bind] }
+        - properties:
+            trigger: { type: string, enum: [push, manual, scheduled] }
+          not:
+            anyOf: [{ required: [gitUrl] }, { required: [branch] }]
+    IndexJob:
+      type: object
+      required: [jobId, knowledgeBaseId, graphId, requestId, trigger, status, progress, stage, attempts]
+      properties:
+        jobId: { type: string, format: uuid }
+        knowledgeBaseId: { type: string }
+        graphId: { type: string }
+        requestId: { type: string }
+        trigger: { type: string, enum: [bind, manual, scheduled, push] }
+        full: { type: boolean }
+        status: { type: string, enum: [queued, running, succeeded, failed, skipped] }
+        stage: { type: string }
+        progress: { type: integer, minimum: 0, maximum: 100 }
+        attempts: { type: integer }
+        createdAt: { type: string, format: date-time }
+        startedAt: { type: string, format: date-time, nullable: true }
+        finishedAt: { type: string, format: date-time, nullable: true }
+        commit: { type: string, nullable: true }
+        revision: { type: string, format: uuid, nullable: true }
+        strategy: { type: string, nullable: true }
+        error: { type: string, nullable: true }

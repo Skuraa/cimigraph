@@ -70,3 +70,23 @@ test('native API mounts the same snapshots as the writer Job, read-only', () => 
     assert.ok(container.env.some((x) => x.name === 'DATABASE_URL'));
   }
 });
+
+test('bounded indexer pool shares source policy with the API and has no Kubernetes credentials', () => {
+  const data = parse(readFileSync('../deploy/index-workers.yaml', 'utf8'));
+  new Deployment(data).validate();
+  assert.equal(data.spec.replicas, 2);
+  assert.equal(data.spec.strategy.rollingUpdate.maxSurge, 0);
+  const pod = data.spec.template.spec;
+  const worker = pod.containers[0];
+  assert.equal(pod.automountServiceAccountToken, false);
+  assert.equal(worker.resources.limits.memory, '4Gi');
+  assert.equal(worker.resources.limits.cpu, '2');
+  assert.equal(worker.command[1], '/app/enterprise/src/index-worker.js');
+  const api = parse(readFileSync('../deploy/k8s/api.yaml', 'utf8')).spec.template.spec.containers[0];
+  const source = (c) => c.env.find((x) => x.name === 'CIMIGRAPH_INDEX_SOURCES').valueFrom.secretKeyRef.name;
+  assert.equal(source(api), source(worker));
+  assert.equal(
+    pod.volumes.find((v) => v.name === 'snapshots').persistentVolumeClaim.claimName,
+    'cimigraph-snapshots',
+  );
+});

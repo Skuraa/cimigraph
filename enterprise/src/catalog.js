@@ -1,19 +1,9 @@
+import { lockGraph, retireSnapshot } from './index-queue.js';
 import { clearProjection, project } from './projection.js';
 import { randomUUID } from 'node:crypto';
 
-export class ApiError extends Error {
-  constructor(status, message) {
-    super(message);
-    this.status = status;
-  }
-}
-
-export function identifier(value) {
-  if (typeof value !== 'string' || !/^[A-Za-z0-9_-][A-Za-z0-9_.-]{0,127}$/.test(value)) {
-    throw new ApiError(400, 'Invalid identifier');
-  }
-  return value;
-}
+import { ApiError, identifier } from './api-error.js';
+export { ApiError, identifier };
 
 function describe(row) {
   return {
@@ -53,13 +43,30 @@ export function catalog(db) {
       return row.payload;
     },
     async remove(kb, id, revision) {
-      const rows = await db.query(
-        'DELETE FROM cimigraph_graphs WHERE kb_id=? AND graph_id=? AND revision=? RETURNING graph_id',
-        [kb, id, revision],
-      );
-      if (!rows.length) throw new ApiError(412, 'Graph missing or revision changed');
+      return db.transaction(async (query) => {
+        await lockGraph(db, query, id);
+        if (
+          (await query('SELECT graph_id FROM cimigraph_sources WHERE graph_id=? AND kb_id=?', [id, kb]))
+            .length
+        )
+          throw new ApiError(409, 'Unbind the source before deleting the graph');
+        const rows = await query(
+          'DELETE FROM cimigraph_graphs WHERE kb_id=? AND graph_id=? AND revision=? RETURNING metadata',
+          [kb, id, revision],
+        );
+        if (!rows.length) throw new ApiError(412, 'Graph missing or revision changed');
+        const meta = JSON.parse(rows[0].metadata);
+        if (meta.sourceId && meta.snapshotId) await retireSnapshot(db, query, meta.snapshotId);
+      });
     },
-    async publish(kb, id, info, records, expectedRevision, { snapshotId, fromIndex = false } = {}) {
+    async publish(
+      kb,
+      id,
+      info,
+      records,
+      expectedRevision,
+      { snapshotId, fromIndex = false, sourceId, onPublish } = {},
+    ) {
       identifier(kb);
       identifier(id);
       const { name, lastCommit = '', indexedAt = new Date().toISOString() } = info;
@@ -76,12 +83,16 @@ export function catalog(db) {
       }
       const revision = randomUUID();
       return db.transaction(async (query) => {
+        await lockGraph(db, query, id);
+        const [binding] = await query('SELECT kb_id,source_id FROM cimigraph_sources WHERE graph_id=?', [id]);
+        if (binding?.source_id !== sourceId || (binding && binding.kb_id !== kb))
+          throw new ApiError(409, 'Source binding conflict');
         // New IDs are globally unique. The conditional update checks ownership
         // and serializes concurrent publishers before touching the old graph.
         const rows = expectedRevision
           ? await query(
               `UPDATE cimigraph_graphs SET revision=?
-            WHERE graph_id=? AND kb_id=? AND revision=? RETURNING graph_id`,
+            WHERE graph_id=? AND kb_id=? AND revision=? RETURNING graph_id,metadata`,
               [revision, id, kb, expectedRevision],
             )
           : await query(
@@ -90,7 +101,11 @@ export function catalog(db) {
               [id, kb, revision, '{}'],
             );
         if (!rows.length) throw new ApiError(expectedRevision ? 412 : 409, 'Graph ID or revision conflict');
-        if (expectedRevision) await clearProjection(query, id);
+        if (expectedRevision) {
+          const meta = JSON.parse(rows[0].metadata);
+          if (meta.sourceId && meta.snapshotId) await retireSnapshot(db, query, meta.snapshotId);
+          await clearProjection(query, id);
+        }
         if (expectedRevision) await query('DELETE FROM cimigraph_pages WHERE graph_id=?', [id]);
 
         const stats = { nodes: 0, edges: 0 };
@@ -154,6 +169,7 @@ export function catalog(db) {
           pages,
           indexVersion: 1,
           lineBase: fromIndex ? 0 : 1,
+          ...(sourceId ? { sourceId } : {}),
           ...(snapshotId ? { snapshotId } : {}),
         };
         await query('UPDATE cimigraph_graphs SET metadata=? WHERE graph_id=? AND kb_id=?', [
@@ -161,6 +177,7 @@ export function catalog(db) {
           id,
           kb,
         ]);
+        if (onPublish) await onPublish(query, revision);
         return { knowledgeBaseId: kb, graphId: id, revision, ...metadata };
       });
     },

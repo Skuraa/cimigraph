@@ -1,3 +1,4 @@
+import { migrateQueue } from './index-queue.js';
 import { createProjection } from './projection.js';
 // The catalogue only needs parameterized statements and one transactional writer.
 // Both drivers return arrays of rows and use '?' for bound values.
@@ -89,6 +90,7 @@ export async function migrate(db) {
     )`);
     await query('CREATE INDEX IF NOT EXISTS cimigraph_kb_graph ON cimigraph_graphs(kb_id,graph_id)');
     await createProjection(query);
+    await migrateQueue(query);
     await query(`CREATE TABLE IF NOT EXISTS cimigraph_pages (
       graph_id TEXT ${collation} NOT NULL REFERENCES cimigraph_graphs(graph_id) ON DELETE CASCADE,
       page INTEGER NOT NULL, payload TEXT NOT NULL,

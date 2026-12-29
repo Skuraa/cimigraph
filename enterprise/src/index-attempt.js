@@ -1,0 +1,189 @@
+// One disposable process per attempt. Only the parent renews the lease during CLI execution.
+import { execFileSync, spawn } from 'node:child_process';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:fs';
+import { once } from 'node:events';
+import { join, isAbsolute } from 'node:path';
+import { tmpdir } from 'node:os';
+import { fileURLToPath } from 'node:url';
+import { openDatabase } from './database.js';
+import { catalog } from './catalog.js';
+import { indexQueue, sourcePolicy } from './index-queue.js';
+import { exportRecords } from './export-records.js';
+
+async function execute(db, job, home) {
+  const policy = sourcePolicy(process.env.CIMIGRAPH_INDEX_SOURCES);
+  const queue = indexQueue(db, policy);
+  const { kb_id: kb, graph_id: id, git_url: url, branch } = job;
+  policy(kb, url, branch);
+  const store = catalog(db);
+  const old = await store.get(kb, id).catch((e) => {
+    if (e.status !== 404) throw e;
+  });
+  const root = realpathSync(process.env.CIMIGRAPH_INDEX_ROOT);
+  const repo = join(root, job.owner);
+  const previous =
+    old?.sourceId === job.source_id && /^[a-f0-9-]{36}$/.test(old.snapshotId)
+      ? join(root, old.snapshotId)
+      : undefined;
+  const reuse =
+    !job.force_full &&
+    previous &&
+    existsSync(join(previous, '.git', 'objects')) &&
+    existsSync(join(previous, '.cimigraph', 'lbug'));
+  const env = {
+    PATH: process.env.PATH,
+    HOME: home,
+    CIMIGRAPH_HOME: home,
+    CIMIGRAPH_NO_UPDATE_NOTIFIER: '1',
+    CIMIGRAPH_SHARED_STORE: 'off',
+    GIT_CONFIG_NOSYSTEM: '1',
+    GIT_TERMINAL_PROMPT: '0',
+  };
+  for (const k of ['CIMIGRAPH_LBUG_MAX_DB_SIZE', 'CIMIGRAPH_MAX_FILE_SIZE', 'CIMIGRAPH_SKIP_FTS'])
+    if (process.env[k]) env[k] = process.env[k];
+  mkdirSync(repo);
+  // Optional administrator-controlled local mirror for disconnected networks.
+  const mirror = JSON.parse(process.env.CIMIGRAPH_INDEX_MIRRORS || '{}')[url];
+  if (mirror !== undefined && !isAbsolute(mirror)) throw new Error('Invalid mirror');
+  const gitEnv = { ...env, GIT_ALLOW_PROTOCOL: mirror ? 'file' : 'https' };
+  if (!mirror && process.env.GIT_ASKPASS) gitEnv.GIT_ASKPASS = process.env.GIT_ASKPASS;
+  if (!mirror && process.env.GIT_SSL_CAINFO) gitEnv.GIT_SSL_CAINFO = process.env.GIT_SSL_CAINFO;
+  const git = (...args) =>
+    execFileSync(
+      'git',
+      [
+        '-c',
+        'http.followRedirects=false',
+        '-c',
+        'core.hooksPath=/dev/null',
+        '-c',
+        'fetch.recurseSubmodules=false',
+        ...args,
+      ],
+      {
+        cwd: repo,
+        env: gitEnv,
+        encoding: 'utf8',
+        timeout: 600000,
+        maxBuffer: 64 * 1024 * 1024,
+        stdio: ['ignore', 'pipe', 'pipe'],
+      },
+    ).trim();
+  const { getStoragePaths, loadMeta, saveMeta } =
+    await import('../../cimigraph/dist/storage/repo-manager.js');
+  const { getIndexIncompleteReasons } = await import('../../cimigraph/dist/core/index-freshness.js');
+  const { storagePath, lbugPath } = getStoragePaths(repo);
+  const priorDir = previous && join(previous, '.cimigraph');
+  const base = reuse && (await loadMeta(priorDir));
+  const verified =
+    base &&
+    base.lastCommit === old.lastCommit &&
+    base.repoPath === previous &&
+    base.storagePath === priorDir &&
+    !getIndexIncompleteReasons(base).length;
+  const ref = 'refs/heads/' + branch;
+  if (verified && git('ls-remote', '--refs', '--', mirror || url, ref).split('\t')[0] === old.lastCommit) {
+    const commit = old.lastCommit;
+    await queue.heartbeat(job, 'unchanged', 95, commit, 'unchanged');
+    rmSync(repo, { force: true, recursive: true });
+    await queue.complete(db.query, job, 'skipped', old.revision);
+    return;
+  }
+  git('init', '-q');
+  if (verified) {
+    cpSync(join(previous, '.git', 'objects'), join(repo, '.git', 'objects'), { recursive: true });
+    git('update-ref', 'refs/heads/prior', old.lastCommit);
+  }
+  // Always resolve the branch tip, even for delayed or out-of-order push notifications.
+  git('fetch', '--quiet', '--no-tags', '--', mirror || url, ref);
+  const commit = git('rev-parse', '--verify', 'FETCH_HEAD^{commit}');
+  const entries = git('ls-tree', '-r', '-z', commit).split('\0');
+  if (
+    entries.some((r) => r.startsWith('120000 ') || r.startsWith('160000 ') || /\t\.cimigraph(\/|$)/i.test(r))
+  )
+    throw new Error('Unsupported Git tree');
+  git('checkout', '--quiet', '--detach', commit);
+  let incremental = false;
+  if (verified) {
+    try {
+      git('merge-base', '--is-ancestor', old.lastCommit, commit);
+      incremental = true;
+    } catch (e) {
+      if (e.status !== 1) throw e;
+    }
+    git('update-ref', '-d', 'refs/heads/prior');
+  }
+  if (incremental) {
+    cpSync(priorDir, storagePath, { recursive: true });
+    await saveMeta(storagePath, { ...base, repoPath: repo, storagePath });
+  }
+  await queue.heartbeat(job, 'analyze', 30, commit, incremental ? 'incremental' : 'full');
+  const flags = incremental ? [] : ['--force'];
+  if (process.env.CIMIGRAPH_INDEX_PDG === '1') flags.push('--pdg');
+  const cli = spawn(
+    process.execPath,
+    [
+      fileURLToPath(new URL('../../cimigraph/dist/cli/index.js', import.meta.url)),
+      'analyze',
+      repo,
+      '--name',
+      job.owner,
+      '--index-only',
+      ...flags,
+    ],
+    { env, cwd: repo, stdio: ['ignore', 'ignore', 'pipe'] },
+  );
+  // Persist monotonic milestones only. Raw CLI output can contain repository data.
+  let progress = 30;
+  let writes = Promise.resolve(),
+    failed = false;
+  cli.stderr.setEncoding('utf8');
+  cli.stderr.on('data', (chunk) => {
+    for (const match of chunk.matchAll(/(\d{1,3})%\s*\|/g)) {
+      const next = Math.min(84, 30 + Math.floor(Number(match[1]) * 0.54));
+      if (next <= progress) continue;
+      progress = next;
+      writes = writes
+        .then(() => queue.heartbeat(job, 'analyze', next))
+        .catch(() => {
+          failed = true;
+        });
+    }
+  });
+  const [code] = await once(cli, 'close');
+  await writes;
+  if (code !== 0 || failed) throw new Error('Analysis failed or lease lost');
+  const meta = await loadMeta(storagePath);
+  if (!meta || meta.lastCommit !== commit || getIndexIncompleteReasons(meta).length)
+    throw new Error('Incomplete index');
+  await queue.heartbeat(job, 'publish', 85);
+  await store.publish(
+    kb,
+    id,
+    { name: old?.name || id, lastCommit: commit, indexedAt: meta.indexedAt, stats: meta.stats },
+    exportRecords(lbugPath),
+    old?.revision,
+    {
+      snapshotId: job.owner,
+      sourceId: job.source_id,
+      fromIndex: true,
+      async onPublish(q, revision) {
+        // If another worker reclaimed this job, roll back the graph and every page.
+        await queue.complete(q, job, 'succeeded', revision);
+      },
+    },
+  );
+}
+process.once('message', async (job) => {
+  const home = mkdtempSync(join(tmpdir(), 'cimigraph-index-'));
+  const db = await openDatabase();
+  try {
+    await execute(db, job, home);
+  } catch (e) {
+    console.error('Index attempt failed', job.job_id, e.code || e.name);
+    process.exitCode = 1;
+  } finally {
+    await db.close();
+    rmSync(home, { recursive: true, force: true });
+  }
+});

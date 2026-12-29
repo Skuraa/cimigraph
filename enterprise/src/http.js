@@ -1,15 +1,21 @@
+import { indexQueue } from './index-queue.js';
 import { nativeQuery } from './native.js';
 import { graphOperations, graphQuery, replaceLinks } from './query.js';
 import { createServer } from 'node:http';
 import { timingSafeEqual } from 'node:crypto';
 import { ApiError, catalog, identifier } from './catalog.js';
 
-function authorize(tokens, req, kb, readOnly = false) {
+function authorize(tokens, req, kb, readOnly = false, indexing = false) {
   const provided = Buffer.from(req.headers.authorization || '');
-  for (const { token, knowledgeBases, write, engine } of tokens) {
+  for (const { token, knowledgeBases, write, engine, index, indexAdmin } of tokens) {
     const expected = Buffer.from('Bearer ' + token);
     if (provided.length !== expected.length || !timingSafeEqual(provided, expected)) continue;
+    if (kb === null) {
+      if (indexAdmin !== true) throw new ApiError(403, 'Index administrator required');
+      return;
+    }
     if (knowledgeBases !== '*' && !knowledgeBases.includes(kb)) throw new ApiError(403, 'Forbidden');
+    if (indexing && index !== true) throw new ApiError(403, 'Index access required');
     if (!readOnly && req.method !== 'GET' && !write) throw new ApiError(403, 'Read-only token');
     return engine === true;
   }
@@ -32,6 +38,8 @@ export function parseTokens(raw) {
         !/^[!-~]{32,256}$/.test(t.token) ||
         (t.knowledgeBases !== '*' &&
           (!Array.isArray(t.knowledgeBases) || !t.knowledgeBases.every(identifier))) ||
+        (t.indexAdmin !== undefined && typeof t.indexAdmin !== 'boolean') ||
+        (t.index !== undefined && typeof t.index !== 'boolean') ||
         (t.engine !== undefined && typeof t.engine !== 'boolean') ||
         typeof t.write !== 'boolean',
     ) ||
@@ -89,7 +97,8 @@ async function readGraph(req) {
   return { info: body, records: records() };
 }
 
-export function createApi(db, tokens) {
+export function createApi(db, tokens, policy) {
+  const jobs = indexQueue(db, policy);
   const store = catalog(db);
   const server = createServer(async (req, res) => {
     try {
@@ -97,9 +106,39 @@ export function createApi(db, tokens) {
       if (req.method === 'GET' && url.pathname === '/livez') return send(res, 200, { ok: true });
       if (req.method === 'GET' && url.pathname === '/readyz') {
         await db.query(
-          'SELECT g.graph_id FROM cimigraph_graphs g, cimigraph_nodes, cimigraph_edges, cimigraph_links LIMIT 0',
+          'SELECT g.graph_id FROM cimigraph_graphs g, cimigraph_nodes, cimigraph_edges, cimigraph_links, cimigraph_index_jobs, cimigraph_sources, cimigraph_index_limits LIMIT 0',
         );
         return send(res, 200, { ok: true });
+      }
+      if (url.pathname === '/api/v1/index-limits') {
+        authorize(tokens, req, null);
+        if (req.method === 'GET') return send(res, 200, await jobs.capacity());
+        if (req.method === 'PUT') return send(res, 200, await jobs.capacity(await readBody(req, 1024)));
+        throw new ApiError(405, 'Method not allowed');
+      }
+      const task =
+        /^\/api\/v1\/knowledge-bases\/([^/]+)\/(?:graphs\/([^/]+)\/(index-jobs|index-source)|index-jobs(?:\/([^/]+))?)$/.exec(
+          url.pathname,
+        );
+      if (task) {
+        const kb = identifier(task[1]),
+          graph = task[2] && identifier(task[2]);
+        authorize(tokens, req, kb, true, true);
+        if (task[3] === 'index-source') {
+          if (req.method === 'GET') return send(res, 200, await jobs.binding(kb, graph));
+          if (req.method === 'DELETE') {
+            await jobs.unbind(kb, graph, identifier(url.searchParams.get('sourceId')));
+            return send(res, 204);
+          }
+        } else if (req.method === 'GET') {
+          if (task[4]) return send(res, 200, await jobs.get(kb, identifier(task[4])));
+          return send(res, 200, await jobs.list(kb, graph, Number(url.searchParams.get('limit') ?? 50)));
+        } else if (graph && req.method === 'POST') {
+          const job = await jobs.submit(kb, graph, await readBody(req, 8192));
+          res.setHeader('Location', '/api/v1/knowledge-bases/' + kb + '/index-jobs/' + job.jobId);
+          return send(res, 202, job);
+        }
+        throw new ApiError(405, 'Method not allowed');
       }
       const action =
         /^\/api\/v1\/knowledge-bases\/([^/]+)\/(?:graphs\/([^/]+)\/)?(symbols\/search|impact|context|trace|callers|callees|links|tools\/[a-z_]+)$/.exec(
@@ -163,6 +202,7 @@ export function createApi(db, tokens) {
       throw new ApiError(405, 'Method not allowed');
     } catch (err) {
       if (err instanceof ApiError) {
+        if (err.status === 429) res.setHeader('Retry-After', '10');
         if (err.status === 401) res.setHeader('WWW-Authenticate', 'Bearer');
         return send(res, err.status, { error: err.message });
       }

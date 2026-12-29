@@ -2,7 +2,7 @@
 
 把代码仓库分析为节点、调用关系、社区和执行流程。知识库平台可以用一个知识库 ID 查询多个图谱，并按版本读取节点和边。企业 HTTP 服务、离线索引任务和本地代码分析工具可以独立运行。
 
-[方法影响分析与查询示例](docs/enterprise/query.md) · [设计方案](docs/enterprise/design.md) · [OpenAPI 3.0](docs/enterprise/openapi.yaml) · [Kubernetes 部署](docs/enterprise/deployment.md) · [验证记录与基准](docs/enterprise/verification.md)
+[统一索引任务 API](docs/enterprise/indexing.md) · [方法影响分析与查询示例](docs/enterprise/query.md) · [设计方案](docs/enterprise/design.md) · [OpenAPI 3.0](docs/enterprise/openapi.yaml) · [Kubernetes 部署](docs/enterprise/deployment.md) · [验证记录与基准](docs/enterprise/verification.md)
 
 ## 接入知识库
 
@@ -16,6 +16,10 @@ curl -fsS -H "Authorization: Bearer $TOKEN" \
 返回 `items` 和 `nextCursor`。每个图谱包含 `graphId`、`name`、`revision`、`lastCommit`、`indexedAt`、`stats` 和 `pages`。空库返回空数组。下一页传入 `cursor`。获取单图时在列表地址后加 `/{graphId}`，读取图数据时再加 `/pages/0?revision={revision}`。
 
 知识库 ID 与图谱 ID 各支持 1 到 128 个 ASCII 字母、数字、下划线和连字符，点号只能出现在非首位。graphId 在整个服务中唯一。小图的更新和删除需先读取单图元数据并传回响应中的 ETag 作为 If-Match。读取数据页期间如返回 409，应重新读取元数据并从第 0 页开始。
+
+## 通过知识库服务发起索引
+
+首次绑定、Git 推送、手动刷新和定时检查统一调用 `POST /api/v1/knowledge-bases/{knowledgeBaseId}/graphs/{graphId}/index-jobs`。任务由受限 Worker 池执行，默认最多并行 2 个，同一图谱串行，按 jobId 查看进度。需要预先注册可信来源、开通 index 权限并启动 Worker。详见[接入和部署操作](docs/enterprise/indexing.md)。
 
 ## 修改一个方法会影响哪些代码
 

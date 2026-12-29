@@ -199,3 +199,31 @@ node enterprise/bench-impact.js review code runGroupImpact
 npm test --prefix cimigraph-web -- --maxWorkers=3
 sh enterprise/test/containers.sh
 ```
+
+## 2026-12-29 统一索引调度验证
+
+改造步骤为分离图谱绑定与单次任务、接入 HTTP 队列、运行独立 Worker、对接知识库侧触发器、检查部署及失败恢复。接口和配置见[索引接入手册](indexing.md)。
+
+| 检查 | 观察和复测 |
+|---|---|
+| API 权限和幂等 | 在同一知识库中并发提交相同请求，返回同一个 jobId。参数不同返回 409，非授权库与未经批准的来源返回 403。普通写令牌不能触发索引，普通索引令牌不能改全局配额 |
+| 资源限制 | 两个数据库客户端并发领取四次，上限 2 时恰好两个不同图谱运行。降到 1 时没有新任务获准执行。测试排队上限 4，超限返回 429。在独立 Worker 子进程测试中上限为 1，第二张图排队，在第一张完成后发布 |
+| 任务失败 | 将测试租约置为过期，确认任务可由新执行者接手，原执行者写入在事务中完整回滚。连续三次租约过期后转为 failed。临时断开本地 Git 镜像产生 fetch_failed，旧图仍可查询 |
+| 增量更新 | 首次复制旧快照时引擎拒绝了目录归属不匹配的索引。改为检查相同来源、路径、提交与完整性，并调用引擎 saveMeta 重新登记新副本。真实 TypeScript Git 仓库的调用方从 oldPrice 改为 newPrice，原生 graphCompaction.incrementalWrites 增加，旧快照保留旧代码。重复同步跳过，强制刷新生成新版本 |
+| 远程 Git | 本机临时 HTTPS 服务连接 git http-backend，使用独立测试证书和受信 CA，未启用本地镜像映射。首次构图、推送增量更新、无变化跳过均成功，逐次核对 HEAD。未向外部代码托管服务发送事件或凭据 |
+| 知识库触发 | 用本机 HTTP 服务接入 GitHub 回调模块。检查签名错误、其他分支、重复投递、匹配的 push、定时调度和同一时间段重复调用。手动 refresh 和首次 bind 均经企业 API 进入队列。未连接实际知识库平台 |
+| 保留与删除 | 在隔离数据库中调整记录时间模拟到期。验证过期任务清理后绑定存在，过期快照删除后当前版本可读。开发中图谱删除语句遗漏返回 metadata 导致 503，修复后重新跑通原有删除和版本回归 |
+| 测试汇总 | PostgreSQL 与 SQLite 的第一轮组合测试 31 项通过，扩充租约与保留策略后 33 项全部通过。PostgreSQL、SQLite 各 3 项端到端通过，三进程滚动重启通过。Kubernetes 3 项渲染与模型测试通过。OpenAPI 3.0.3 共 23 个路径，Swagger Parser 校验通过 |
+| 容器 | 重建 API 和 CLI 镜像，在断网、非 root、只读根文件系统中运行 API、原生分析和独立 Worker。使用同一 Git 提交比较 Worker 与独立索引的提交号和节点数。两次容器复测通过。没有配置 Kubernetes 上下文，未进行真实集群或共享卷压力测试 |
+
+复测时务必使用独立测试库，队列测试会调整全局限额和模拟租约过期。构建 CLI 和镜像后，在项目根目录运行。
+
+```sh
+# TEST_DATABASE_URL 只指向隔离的临时 PostgreSQL
+npm test --prefix enterprise
+npm run test:e2e --prefix enterprise
+npm run test:replicas --prefix enterprise
+env -u TEST_DATABASE_URL npm run test:e2e --prefix enterprise
+npm run test:k8s --prefix enterprise
+sh enterprise/test/containers.sh
+```
