@@ -196,11 +196,13 @@ export function createKnowledgeBaseClient(knowledgeBaseId: string, token = '') {
     method: 'GET' | 'POST' | 'DELETE',
     signal?: AbortSignal,
     body?: object,
+    ifMatch?: string,
   ): Promise<T> {
     signal?.throwIfAborted();
     const headers = new Headers({ Accept: 'application/json' });
     if (authorization) headers.set('Authorization', authorization);
     if (body) headers.set('Content-Type', 'application/json');
+    if (ifMatch !== undefined) headers.set('If-Match', `"${segment(ifMatch)}"`);
     const response = await fetch(base + path, {
       method,
       headers,
@@ -331,9 +333,16 @@ export function createKnowledgeBaseClient(knowledgeBaseId: string, token = '') {
     submitIndexJob(
       body: { graphId: string; requestId: string; gitUrl: string; branch: string; full?: boolean },
       signal?: AbortSignal,
+      expectedSourceId?: string,
     ) {
       const { graphId, ...payload } = body;
-      return request<IndexJob>(graphPath(graphId) + '/index-jobs', 'POST', signal, payload);
+      return request<IndexJob>(
+        graphPath(graphId) + '/index-jobs',
+        'POST',
+        signal,
+        payload,
+        expectedSourceId,
+      );
     },
     getIndexSource(graphId: string, signal?: AbortSignal) {
       return request<IndexSource>(graphPath(graphId) + '/index-source', 'GET', signal);

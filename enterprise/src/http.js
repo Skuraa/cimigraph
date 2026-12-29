@@ -156,7 +156,7 @@ export function createGateway(tokens, { parser, query, internal, maxActive = 128
         authorization: req.headers.authorization,
       };
       for (const name of ['if-match', 'last-event-id'])
-        if (req.headers[name]) headers[name] = req.headers[name];
+        if (req.headers[name] !== undefined) headers[name] = req.headers[name];
       let body;
       if (['POST', 'PUT'].includes(req.method) && !empty) {
         if (Number(req.headers['content-length']) > max)

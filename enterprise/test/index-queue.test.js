@@ -217,5 +217,30 @@ for (const driver of ['sqlite', 'postgres'])
           );
         },
       );
+      await t.test('a conditional refresh cannot recreate a removed binding', async () => {
+        const id = randomUUID();
+        const first = await jobs.submit(kb, id, build('initial-binding'));
+        const { sourceId } = await jobs.binding(kb, id);
+        await jobs.cancel(kb, first.jobId);
+        await jobs.unbind(kb, id, sourceId);
+        await assert.rejects(other.submit(kb, id, build('late-refresh'), sourceId), {
+          status: 412,
+        });
+        await assert.rejects(jobs.binding(kb, id), { status: 404 });
+        assert.deepEqual(
+          (await jobs.list(kb, id, 10)).items.map((j) => j.jobId),
+          [first.jobId],
+        );
+        const fresh = await jobs.submit(kb, id, build('new-binding'));
+        const next = await jobs.binding(kb, id);
+        assert.notEqual(next.sourceId, sourceId);
+        await assert.rejects(other.submit(kb, id, build('old-tag'), sourceId), { status: 412 });
+        const refresh = await other.submit(kb, id, build('current-tag'), next.sourceId);
+        assert.notEqual(refresh.jobId, fresh.jobId);
+        assert.equal(
+          (await jobs.submit(kb, id, build('current-tag'), next.sourceId)).jobId,
+          refresh.jobId,
+        );
+      });
     },
   );

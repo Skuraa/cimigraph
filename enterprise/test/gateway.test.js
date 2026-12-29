@@ -90,6 +90,36 @@ test('public API relays only authorized operations; parser outage does not affec
   const events = await call(api, location + '/events');
   assert.match(events.headers.get('content-type'), /text\/event-stream/);
   assert.match(await events.text(), /"status":"cancelled"/);
+
+  const sourcePath = graph + '/index-source';
+  const taskPath = graph + '/index-jobs';
+  const source = await call(api, sourcePath);
+  const { sourceId } = await source.json();
+  const sourceTag = source.headers.get('etag');
+  assert.equal(sourceTag, `"${sourceId}"`);
+  const submit = (requestId, tag) =>
+    call(
+      api,
+      taskPath,
+      'POST',
+      { requestId, gitUrl, branch },
+      writer,
+      tag === undefined ? {} : { 'if-match': tag },
+    );
+  assert.equal((await submit('malformed-condition', '*')).status, 400);
+  assert.equal((await submit('empty-condition', '')).status, 400);
+  const refresh = await submit('conditional-refresh', sourceTag);
+  assert.equal(refresh.status, 202);
+  assert.equal((await call(api, refresh.headers.get('location') + '/cancel', 'POST')).status, 200);
+  assert.equal((await call(api, sourcePath + '?sourceId=' + sourceId, 'DELETE')).status, 204);
+  assert.equal((await submit('stale-refresh', sourceTag)).status, 412);
+  assert.equal((await call(api, sourcePath)).status, 404);
+  assert.deepEqual(
+    (await (await call(api, taskPath)).json()).items.map((job) => job.requestId).sort(),
+    ['conditional-refresh', 'demo'],
+  );
+  assert.equal((await submit('new-binding')).status, 202);
+  assert.equal((await submit('stale-after-rebind', sourceTag)).status, 412);
   await new Promise((resolve) => parserServer.close(resolve));
   assert.equal((await call(api, location)).status, 503);
   assert.equal((await call(api, location, 'GET', undefined, reader)).status, 403);

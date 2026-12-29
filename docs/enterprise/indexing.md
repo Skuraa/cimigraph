@@ -70,6 +70,8 @@ curl -fsS -N -H "Authorization: Bearer $INDEX_TOKEN" "$KB/index-jobs/$JOB_ID/eve
 
 需要改绑时先停止该来源的回调和定时任务，等运行中与排队中的任务结束，从 index-source 获取 sourceId，调用 `DELETE $GRAPH/index-source?sourceId=<当前值>`，成功返回 204。随后用新的 requestId 和新来源重新提交。期间旧图仍可读。
 
+只允许刷新现有绑定的客户端，应将 `GET $GRAPH/index-source` 返回的强 ETag 原样用于索引提交的 `If-Match` 请求头。解析服务在与解绑共用的事务锁下核对当前绑定；变更或解绑后，旧条件返回 412，不创建新任务或绑定。同一已接受请求的幂等重放仍返回原任务。首次提交或平台明确改绑后不带该请求头。先完成所有网关和解析副本升级，再启用依赖该条件的客户端；旧解析副本不保证此语义。
+
 ## 知识库侧接入
 
 以下代码运行在知识库服务进程中。挂载 Webhook 时保留原始请求字节，路由放在 JSON 解析中间件之前。以服务端配置选择绑定，禁止通过外部回调直接指定知识库、令牌或 URL。绑定随第一次提交自动完成，再启用定时任务。示例为 Node.js HTTP 处理器，使用 Express 时可直接接到对应 POST 路由。

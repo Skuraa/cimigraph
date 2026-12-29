@@ -10,6 +10,14 @@ import { ApiError, catalog, identifier } from './catalog.js';
 import { authorize, parseTokens, send, readBody } from './http.js';
 export { parseTokens };
 
+function ifMatch(req) {
+  const condition = req.headers['if-match'];
+  if (condition === undefined) return undefined;
+  const id = /^"([a-f0-9-]{36})"$/.exec(condition)?.[1];
+  if (!id) throw new ApiError(400, 'Invalid If-Match');
+  return id;
+}
+
 async function readGraph(req) {
   const body = await readBody(req, 8 * 1024 * 1024);
   if (!Array.isArray(body?.nodes) || !Array.isArray(body.relationships)) {
@@ -110,7 +118,11 @@ export function createApi(db, tokens, policy, roles = {}) {
           graph = task[2] && identifier(task[2]);
         authorize(tokens, req, kb, true, true);
         if (task[3] === 'index-source') {
-          if (req.method === 'GET') return send(res, 200, await jobs.binding(kb, graph));
+          if (req.method === 'GET') {
+            const binding = await jobs.binding(kb, graph);
+            res.setHeader('ETag', `"${binding.sourceId}"`);
+            return send(res, 200, binding);
+          }
           if (req.method === 'DELETE') {
             await jobs.unbind(kb, graph, identifier(url.searchParams.get('sourceId')));
             return send(res, 204);
@@ -171,7 +183,8 @@ export function createApi(db, tokens, policy, roles = {}) {
             await jobs.list(kb, graph, Number(url.searchParams.get('limit') ?? 50)),
           );
         } else if (graph && req.method === 'POST' && !task[4]) {
-          const job = await jobs.submit(kb, graph, await readBody(req, 8192));
+          const expectedSourceId = ifMatch(req);
+          const job = await jobs.submit(kb, graph, await readBody(req, 8192), expectedSourceId);
           res.setHeader('Location', '/api/v1/knowledge-bases/' + kb + '/index-jobs/' + job.jobId);
           return send(res, 202, job);
         }
@@ -241,9 +254,7 @@ export function createApi(db, tokens, policy, roles = {}) {
         return send(res, 200, graph);
       }
       if (!id || route[3]) throw new ApiError(405, 'Method not allowed');
-      const condition = req.headers['if-match'];
-      const revision = condition?.match(/^"([a-f0-9-]{36})"$/)?.[1];
-      if (condition !== undefined && !revision) throw new ApiError(400, 'Invalid If-Match');
+      const revision = ifMatch(req);
       if (req.method === 'PUT') {
         const { info, records } = await readGraph(req);
         const result = await store.publish(kb, id, info, records, revision);

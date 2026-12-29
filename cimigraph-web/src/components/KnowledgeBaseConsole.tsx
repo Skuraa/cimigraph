@@ -210,12 +210,22 @@ export function KnowledgeBaseConsole() {
           full,
         },
         signal,
+        source.sourceId,
       );
       setNotice(t('已提交任务 ' + job.jobId, 'Submitted task ' + job.jobId));
       setSelected(job.jobId);
       upsertJob(job);
     } catch (e) {
-      if (!ctrl.signal.aborted) fail(e);
+      if (ctrl.signal.aborted) return;
+      if (e instanceof KnowledgeBaseError && e.status === 412) {
+        saveSource(graphId);
+        setError(
+          t(
+            '平台已更换或解除来源，请重新加载。',
+            'The source changed or was disconnected. Reload to continue.',
+          ),
+        );
+      } else fail(e);
     } finally {
       end(ctrl);
     }

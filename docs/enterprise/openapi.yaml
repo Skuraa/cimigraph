@@ -601,6 +601,12 @@ paths:
     post:
       operationId: submitIndexJob
       summary: 提交一次图谱构建。首次请求绑定来源，后续请求刷新；需知识库 index 权限
+      parameters:
+        - name: If-Match
+          in: header
+          description: 可选；使用 index-source 返回的强 ETag，限制本次提交只能刷新当前绑定，不能创建新绑定
+          schema: { type: string }
+          example: '"11111111-1111-4111-8111-111111111111"'
       requestBody:
         required: true
         content:
@@ -619,6 +625,7 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/IndexJob' }
         '409': { $ref: '#/components/responses/Error' }
+        '412': { description: 来源已解绑或改绑；未创建任务或绑定 }
         '429':
           description: 已达排队上限
           headers:
@@ -729,6 +736,10 @@ paths:
       responses:
         '200':
           description: 当前绑定
+          headers:
+            ETag:
+              description: 带双引号的 sourceId，用于条件刷新
+              schema: { type: string }
           content:
             application/json:
               schema:

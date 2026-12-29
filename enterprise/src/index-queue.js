@@ -182,7 +182,7 @@ export function indexQueue(db, policy = sourcePolicy(process.env.CIMIGRAPH_INDEX
         };
       });
     },
-    async submit(kb, id, b) {
+    async submit(kb, id, b, expectedSourceId) {
       identifier(kb);
       identifier(id);
       const { requestId, gitUrl, branch, full = false } = b;
@@ -211,6 +211,13 @@ export function indexQueue(db, policy = sourcePolicy(process.env.CIMIGRAPH_INDEX
         }
         await lockGraph(db, q, id);
         const [bound] = await q('SELECT * FROM cimigraph_sources WHERE graph_id=?', [id]);
+        // An optional source ETag turns this into a refresh-only request. Check
+        // under the same graph lock as unbind, before creating either row.
+        if (
+          expectedSourceId !== undefined &&
+          (bound?.kb_id !== kb || bound.source_id !== expectedSourceId)
+        )
+          throw new ApiError(412, 'Source changed. Reload the current binding.');
         if (bound) {
           // A graph never silently changes repository; the platform allocates
           // a new graphId (or explicitly unbinds first).

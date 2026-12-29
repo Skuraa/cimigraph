@@ -59,6 +59,7 @@ it('submits refreshes through the unified contract using the stored source', asy
         gitUrl: 'https://code.example.org/orders.git',
         branch: 'main',
       });
+      expect(new Headers(init.headers).get('If-Match')).toBe('"s1"');
       expect(body.requestId).toMatch(/^web-orders-/);
       return Response.json({ ...running, jobId: 'j2', status: 'queued', progress: 0 });
     }
