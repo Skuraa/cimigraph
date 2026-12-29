@@ -1,3 +1,5 @@
+import type { GraphNode, GraphRelationship } from 'cimigraph-shared';
+
 const ID = /^[A-Za-z0-9_-][A-Za-z0-9_.-]{0,127}$/;
 
 export function isKnowledgeBaseId(value: string): boolean {
@@ -32,7 +34,10 @@ export interface PublishedGraph {
 
 export type PublishedGraphRecord =
   | { type: 'node'; data: { id: string; label: string; properties?: Record<string, unknown> } }
-  | { type: 'relationship'; data: { type: string; sourceId: string; targetId: string } };
+  | {
+      type: 'relationship';
+      data: { type: string; sourceId: string; targetId: string } & Record<string, unknown>;
+    };
 
 export interface SymbolItem {
   graphId: string;
@@ -90,6 +95,40 @@ type ImpactRequest = Scope & {
   maxDepth?: number;
   crossRepository?: boolean;
 };
+type SymbolRequest = Scope &
+  ProjectionPage & {
+    targetUid: string;
+    filePath?: string;
+    kind?: string;
+    className?: string;
+  };
+/** Fields every traversal (impact, callers, callees, trace) shares. */
+export interface WalkFields {
+  truncated: boolean;
+  stale: boolean;
+  hasMore: boolean;
+  impactedCount: number;
+  directCount: number;
+  indirectCount: number;
+  byDepth: Record<string, SymbolItem[]>;
+  byDepthCounts: Record<string, number>;
+}
+export type CallersResult = { snapshot: string; target: SymbolItem } & WalkFields;
+export type ContextResult = {
+  snapshot: string;
+  target: SymbolItem;
+  upstream: WalkFields;
+  downstream: WalkFields;
+};
+export type TraceResult = {
+  snapshot: string;
+  from: SymbolItem;
+  to: SymbolItem;
+  found?: boolean;
+  path?: unknown[];
+} & WalkFields &
+  Record<string, unknown>;
+export type KnowledgeBaseClient = ReturnType<typeof createKnowledgeBaseClient>;
 
 /** Same-origin, scoped client. Deliberately accepts neither arbitrary routes nor a base URL. */
 export function createKnowledgeBaseClient(knowledgeBaseId: string, token = '') {
@@ -167,6 +206,28 @@ export function createKnowledgeBaseClient(knowledgeBaseId: string, token = '') {
     impact(body: ImpactRequest & ProjectionPage, signal?: AbortSignal) {
       return request<ImpactResult | UnresolvedSymbol>('/impact', 'POST', signal, body);
     },
+    callers(body: SymbolRequest, signal?: AbortSignal) {
+      return request<CallersResult | UnresolvedSymbol>('/callers', 'POST', signal, body);
+    },
+    callees(body: SymbolRequest, signal?: AbortSignal) {
+      return request<CallersResult | UnresolvedSymbol>('/callees', 'POST', signal, body);
+    },
+    context(body: SymbolRequest, signal?: AbortSignal) {
+      return request<ContextResult | UnresolvedSymbol>('/context', 'POST', signal, body);
+    },
+    trace(
+      body: Scope &
+        ProjectionPage & {
+          fromUid: string;
+          to?: string;
+          toUid?: string;
+          toFile?: string;
+          crossRepository?: boolean;
+        },
+      signal?: AbortSignal,
+    ) {
+      return request<TraceResult | UnresolvedSymbol>('/trace', 'POST', signal, body);
+    },
     startImpactReport(body: ImpactRequest, signal?: AbortSignal) {
       return request<ReportStatus | UnresolvedSymbol>(reportPath(), 'POST', signal, body);
     },
@@ -182,4 +243,87 @@ export function createKnowledgeBaseClient(knowledgeBaseId: string, token = '') {
       return request<ReportStatus>(reportPath(id), 'DELETE', AbortSignal.timeout(5000));
     },
   };
+}
+
+export interface PublishedGraphData {
+  nodes: GraphNode[];
+  relationships: GraphRelationship[];
+}
+
+const DEFAULT_MAX_RECORDS = 600_000;
+
+/**
+ * Assemble a published graph into the same node/relationship shapes the local
+ * graph store uses, so full-graph views work unchanged against either source.
+ * Iteration stops at the first conflict (409) — a refreshed graph is never
+ * assembled from mixed revisions.
+ */
+export async function loadPublishedGraph(
+  client: KnowledgeBaseClient,
+  graph: PublishedGraph,
+  {
+    signal,
+    onProgress,
+    maxRecords = DEFAULT_MAX_RECORDS,
+  }: {
+    signal?: AbortSignal;
+    onProgress?: (loaded: number, total: number | null) => void;
+    maxRecords?: number;
+  } = {},
+): Promise<PublishedGraphData> {
+  const nodes: GraphNode[] = [];
+  const relationships: GraphRelationship[] = [];
+  const stats = graph.stats ?? { nodes: 0, edges: 0 };
+  const total =
+    Number.isSafeInteger(stats.nodes) && Number.isSafeInteger(stats.edges)
+      ? stats.nodes + stats.edges
+      : null;
+  let loaded = 0;
+  for await (const page of client.graphPages(graph, signal)) {
+    for (const record of page) {
+      if (++loaded > maxRecords) throw new KnowledgeBaseError(413, 'Graph too large');
+      if (record.type === 'node') {
+        nodes.push({
+          id: record.data.id,
+          // Published labels come from the engine's node tables; the wire type
+          // is string, the store's is the narrowed label union.
+          label: record.data.label as GraphNode['label'],
+          properties: (record.data.properties ?? {}) as GraphNode['properties'],
+        });
+      } else {
+        const data = record.data;
+        // Published relationships carry no stable row id; derive one so the
+        // graph store's dedup key survives parallel edges between the same pair.
+        const id =
+          typeof data.id === 'string' && data.id
+            ? data.id
+            : `${data.type}:${data.sourceId}:${data.targetId}:${relationships.length}`;
+        relationships.push({
+          ...data,
+          id,
+          type: data.type as GraphRelationship['type'],
+          confidence: typeof data.confidence === 'number' ? data.confidence : 1,
+          reason: typeof data.reason === 'string' ? data.reason : '',
+        } as unknown as GraphRelationship);
+      }
+    }
+    onProgress?.(loaded, total);
+  }
+  return { nodes, relationships };
+}
+
+/** Export a published graph as the same NDJSON record stream the local API emits. */
+export async function exportPublishedGraphNdjson(
+  client: KnowledgeBaseClient,
+  graph: PublishedGraph,
+  { signal, maxRecords = DEFAULT_MAX_RECORDS }: { signal?: AbortSignal; maxRecords?: number } = {},
+): Promise<string> {
+  const lines: string[] = [];
+  for await (const page of client.graphPages(graph, signal)) {
+    for (const record of page) {
+      if (lines.length >= maxRecords) throw new KnowledgeBaseError(413, 'Graph too large');
+      lines.push(JSON.stringify(record));
+    }
+  }
+  return lines.join('\n');
 }

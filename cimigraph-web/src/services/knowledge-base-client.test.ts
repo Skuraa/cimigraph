@@ -1,5 +1,10 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { createKnowledgeBaseClient } from './knowledge-base-client';
+import {
+  createKnowledgeBaseClient,
+  exportPublishedGraphNdjson,
+  loadPublishedGraph,
+  type PublishedGraph,
+} from './knowledge-base-client';
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -68,4 +73,103 @@ it('drops a delayed result even if the transport ignores abort', async () => {
   complete(Response.json({ items: [] }));
   await expect(request).rejects.toMatchObject({ name: 'AbortError' });
   expect(fetch.mock.calls[0][1].signal).toBe(controller.signal);
+});
+
+const graph: PublishedGraph = {
+  knowledgeBaseId: 'shop',
+  graphId: 'orders',
+  revision: 'r1',
+  name: 'orders',
+  lastCommit: 'abc123',
+  indexedAt: '2026-12-29T00:00:00.000Z',
+  stats: { nodes: 2, edges: 2 },
+  pages: 2,
+};
+
+function graphPagesFetch() {
+  return vi
+    .fn()
+    .mockResolvedValueOnce(
+      Response.json([
+        { type: 'node', data: { id: 'pay', label: 'Method', properties: { name: 'pay' } } },
+        { type: 'node', data: { id: 'send', label: 'Method' } },
+        { type: 'relationship', data: { type: 'CALLS', sourceId: 'pay', targetId: 'send' } },
+      ]),
+    )
+    .mockResolvedValueOnce(
+      Response.json([
+        {
+          type: 'relationship',
+          data: {
+            type: 'CALLS',
+            sourceId: 'pay',
+            targetId: 'send',
+            confidence: 0.5,
+            reason: 'static',
+          },
+        },
+      ]),
+    );
+}
+
+it('assembles published pages into store-shaped nodes and relationships', async () => {
+  vi.stubGlobal('fetch', graphPagesFetch());
+  const progress: Array<[number, number | null]> = [];
+  const data = await loadPublishedGraph(createKnowledgeBaseClient('shop'), graph, {
+    onProgress: (loaded, total) => progress.push([loaded, total]),
+  });
+  expect(data.nodes).toEqual([
+    { id: 'pay', label: 'Method', properties: { name: 'pay' } },
+    { id: 'send', label: 'Method', properties: {} },
+  ]);
+  expect(data.relationships.map((r) => [r.id, r.confidence, r.reason])).toEqual([
+    ['CALLS:pay:send:0', 1, ''],
+    ['CALLS:pay:send:1', 0.5, 'static'],
+  ]);
+  expect(progress).toEqual([
+    [3, 4],
+    [4, 4],
+  ]);
+});
+
+it('aborts assembly between pages and enforces the record ceiling', async () => {
+  vi.stubGlobal('fetch', graphPagesFetch());
+  const controller = new AbortController();
+  const pending = loadPublishedGraph(createKnowledgeBaseClient('shop'), graph, {
+    signal: controller.signal,
+  });
+  controller.abort();
+  await expect(pending).rejects.toMatchObject({ name: 'AbortError' });
+
+  vi.stubGlobal('fetch', graphPagesFetch());
+  await expect(
+    loadPublishedGraph(createKnowledgeBaseClient('shop'), graph, { maxRecords: 2 }),
+  ).rejects.toMatchObject({ status: 413 });
+});
+
+it('exports the same NDJSON record stream the local API emits', async () => {
+  vi.stubGlobal('fetch', graphPagesFetch());
+  const text = await exportPublishedGraphNdjson(createKnowledgeBaseClient('shop'), graph);
+  expect(text.split('\n')).toEqual([
+    '{"type":"node","data":{"id":"pay","label":"Method","properties":{"name":"pay"}}}',
+    '{"type":"node","data":{"id":"send","label":"Method"}}',
+    '{"type":"relationship","data":{"type":"CALLS","sourceId":"pay","targetId":"send"}}',
+    '{"type":"relationship","data":{"type":"CALLS","sourceId":"pay","targetId":"send","confidence":0.5,"reason":"static"}}',
+  ]);
+});
+
+it('targets every projection traversal at its own route', async () => {
+  const fetch = vi
+    .fn()
+    .mockImplementation(() => Response.json({ snapshot: 's', target: {}, byDepth: {} }));
+  vi.stubGlobal('fetch', fetch);
+  const client = createKnowledgeBaseClient('shop');
+  await client.callers({ graphId: 'orders', targetUid: 'pay' });
+  await client.callees({ graphId: 'orders', targetUid: 'pay' });
+  await client.context({ graphId: 'orders', targetUid: 'pay' });
+  await client.trace({ graphId: 'orders', fromUid: 'pay', to: 'send' });
+  expect(fetch.mock.calls.map(([url]) => url)).toEqual(
+    ['/callers', '/callees', '/context', '/trace'].map((op) => '/api/v1/knowledge-bases/shop' + op),
+  );
+  expect(fetch.mock.calls.every(([, init]) => init.method === 'POST')).toBe(true);
 });
