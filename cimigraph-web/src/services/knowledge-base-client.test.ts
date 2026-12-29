@@ -3,6 +3,9 @@ import {
   createKnowledgeBaseClient,
   exportPublishedGraphNdjson,
   loadPublishedGraph,
+  refreshRequestId,
+  streamIndexJobEvents,
+  type IndexJob,
   type PublishedGraph,
 } from './knowledge-base-client';
 
@@ -187,4 +190,80 @@ it('fetches a summary and one-hop neighbourhood from their own routes', async ()
       { graphId: 'orders', uid: 'pay', relationTypes: ['CALLS'] },
     ],
   ]);
+});
+
+it('drives index tasks through the parser routes with index authority', async () => {
+  const fetch = vi.fn().mockImplementation(() => Response.json({ jobId: 'j1', status: 'queued' }));
+  vi.stubGlobal('fetch', fetch);
+  const client = createKnowledgeBaseClient('shop');
+  await client.listIndexJobs({ graphId: 'orders' });
+  await client.getIndexJob('j1');
+  const id = refreshRequestId('orders');
+  expect(id).toMatch(/^[A-Za-z0-9_-][A-Za-z0-9_.-]{0,127}$/);
+  await client.submitIndexJob({
+    graphId: 'orders',
+    requestId: id,
+    gitUrl: 'https://code.example.org/orders.git',
+    branch: 'main',
+  });
+  await client.getIndexSource('orders');
+  await client.cancelIndexJob('j1');
+  await client.retryIndexJob('j1');
+  expect(fetch.mock.calls.map(([url, init]) => [url, init.method])).toEqual([
+    ['/api/v1/knowledge-bases/shop/graphs/orders/index-jobs?limit=50', 'GET'],
+    ['/api/v1/knowledge-bases/shop/index-jobs/j1', 'GET'],
+    ['/api/v1/knowledge-bases/shop/graphs/orders/index-jobs', 'POST'],
+    ['/api/v1/knowledge-bases/shop/graphs/orders/index-source', 'GET'],
+    ['/api/v1/knowledge-bases/shop/index-jobs/j1/cancel', 'POST'],
+    ['/api/v1/knowledge-bases/shop/index-jobs/j1/retry', 'POST'],
+  ]);
+});
+
+function eventStream(chunks: string[]): ReadableStream<Uint8Array> {
+  const encoder = new TextEncoder();
+  return new ReadableStream({
+    start(controller) {
+      for (const chunk of chunks) controller.enqueue(encoder.encode(chunk));
+      controller.close();
+    },
+  });
+}
+
+it('streams task progress events and resumes from the last event id', async () => {
+  const queued = {
+    jobId: 'j1',
+    status: 'queued',
+    progress: 0,
+  } satisfies Partial<IndexJob> as IndexJob;
+  const done = {
+    jobId: 'j1',
+    status: 'succeeded',
+    progress: 100,
+  } satisfies Partial<IndexJob> as IndexJob;
+  const fetch = vi.fn().mockImplementation(
+    (_url: string, init?: RequestInit) =>
+      new Response(
+        eventStream([
+          `id: 0\ndata: ${JSON.stringify(queued)}\n\n`,
+          `id: 100\ndata: ${JSON.stringify(done)}\n\n`,
+        ]),
+        {
+          headers: { 'content-type': 'text/event-stream' },
+          signal: init?.signal,
+        },
+      ),
+  );
+  vi.stubGlobal('fetch', fetch);
+  const seen: IndexJob[] = [];
+  const controller = await streamIndexJobEvents('shop', 'j1', 'tok', (job) => seen.push(job), {
+    lastEventId: '0',
+  });
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  expect(seen.map((j) => j.status)).toEqual(['queued', 'succeeded']);
+  expect(fetch.mock.calls[0][1].headers['Last-Event-ID']).toBe('0');
+  expect(fetch.mock.calls[0][1].headers.Authorization).toBe('Bearer tok');
+  controller.abort();
+  await expect(
+    streamIndexJobEvents('shop', 'j1', '', () => {}, { signal: AbortSignal.abort() }),
+  ).rejects.toMatchObject({ name: 'AbortError' });
 });

@@ -129,6 +129,42 @@ export type TraceResult = {
 } & WalkFields &
   Record<string, unknown>;
 export type KnowledgeBaseClient = ReturnType<typeof createKnowledgeBaseClient>;
+export interface IndexJob {
+  jobId: string;
+  knowledgeBaseId: string;
+  graphId: string;
+  requestId: string;
+  full: boolean;
+  status: 'queued' | 'running' | 'succeeded' | 'skipped' | 'failed' | 'cancelled';
+  stage: string;
+  progress: number;
+  attempts: number;
+  createdAt: string;
+  startedAt?: string;
+  finishedAt?: string;
+  commit?: string;
+  revision?: string;
+  strategy?: string;
+  error?: string;
+}
+export interface IndexSource {
+  knowledgeBaseId: string;
+  graphId: string;
+  gitUrl: string;
+  branch: string;
+  sourceId: string;
+}
+export const TERMINAL_JOB_STATUS: readonly IndexJob['status'][] = [
+  'succeeded',
+  'skipped',
+  'failed',
+  'cancelled',
+];
+/** Derived request ids stay public identifiers (charset + length limits). */
+export function refreshRequestId(graphId: string): string {
+  const random = Math.random().toString(36).slice(2, 10);
+  return `web-${graphId}-${Date.now().toString(36)}-${random}`.slice(0, 128);
+}
 export interface GraphSummary {
   snapshot: string;
   graphs: { graphId: string; revision: string; nodes: number; edges: number }[];
@@ -273,7 +309,111 @@ export function createKnowledgeBaseClient(knowledgeBaseId: string, token = '') {
     cancelImpactReport(id: string) {
       return request<ReportStatus>(reportPath(id), 'DELETE', AbortSignal.timeout(5000));
     },
+    // Index tasks belong to the parser role; every call needs an index-scoped
+    // token provisioned by the platform (never an administrator credential).
+    listIndexJobs(
+      { graphId, limit = 50 }: { graphId?: string; limit?: number },
+      signal?: AbortSignal,
+    ) {
+      const params = new URLSearchParams({ limit: String(limit) });
+      const path = (graphId ? graphPath(graphId) : '') + '/index-jobs';
+      return request<{ items: IndexJob[]; maxRunning: number; maxQueued: number }>(
+        path + '?' + params,
+        'GET',
+        signal,
+      );
+    },
+    getIndexJob(id: string, signal?: AbortSignal) {
+      return request<IndexJob>('/index-jobs/' + segment(id), 'GET', signal);
+    },
+    submitIndexJob(
+      body: { graphId: string; requestId: string; gitUrl: string; branch: string; full?: boolean },
+      signal?: AbortSignal,
+    ) {
+      const { graphId, ...payload } = body;
+      return request<IndexJob>(graphPath(graphId) + '/index-jobs', 'POST', signal, payload);
+    },
+    getIndexSource(graphId: string, signal?: AbortSignal) {
+      return request<IndexSource>(graphPath(graphId) + '/index-source', 'GET', signal);
+    },
+    cancelIndexJob(id: string) {
+      return request<IndexJob>(
+        '/index-jobs/' + segment(id) + '/cancel',
+        'POST',
+        AbortSignal.timeout(5000),
+      );
+    },
+    retryIndexJob(id: string) {
+      return request<IndexJob>(
+        '/index-jobs/' + segment(id) + '/retry',
+        'POST',
+        AbortSignal.timeout(5000),
+      );
+    },
   };
+}
+
+/**
+ * Server-sent progress for one index task. Any replica can serve the stream;
+ * `lastEventId` resumes after a dropped connection. Returns the request's
+ * AbortController so a view switch tears the stream down immediately.
+ */
+export async function streamIndexJobEvents(
+  knowledgeBaseId: string,
+  jobId: string,
+  token: string,
+  onEvent: (job: IndexJob) => void,
+  { lastEventId, signal }: { lastEventId?: string; signal?: AbortSignal } = {},
+): Promise<AbortController> {
+  signal?.throwIfAborted();
+  const controller = new AbortController();
+  signal?.addEventListener('abort', () => controller.abort(), { once: true });
+  const response = await fetch(
+    `/api/v1/knowledge-bases/${segment(knowledgeBaseId)}/index-jobs/${segment(jobId)}/events`,
+    {
+      headers: {
+        Accept: 'text/event-stream',
+        ...(token.trim() ? { Authorization: 'Bearer ' + token.trim() } : {}),
+        ...(lastEventId ? { 'Last-Event-ID': lastEventId } : {}),
+      },
+      redirect: 'error',
+      signal: controller.signal,
+    },
+  );
+  if (!response.ok || !response.headers.get('content-type')?.includes('text/event-stream')) {
+    controller.abort();
+    throw new KnowledgeBaseError(response.ok ? 502 : response.status, 'Progress stream failed');
+  }
+  if (!response.body) {
+    controller.abort();
+    throw new KnowledgeBaseError(502, 'Progress stream failed');
+  }
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = '';
+  (async () => {
+    try {
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        let boundary;
+        while ((boundary = buffer.indexOf('\n\n')) !== -1) {
+          const frame = buffer.slice(0, boundary);
+          buffer = buffer.slice(boundary + 2);
+          const data = frame
+            .split('\n')
+            .filter((line) => line.startsWith('data:'))
+            .map((line) => line.slice(5).trim())
+            .join('\n');
+          if (data) onEvent(JSON.parse(data) as IndexJob);
+        }
+      }
+    } catch {
+      /* the controller aborts on teardown; a dropped stream is not an error */
+    }
+  })();
+  return controller;
 }
 
 export interface PublishedGraphData {

@@ -1,5 +1,6 @@
 import { KnowledgeImpact } from './components/KnowledgeImpact';
 import { KnowledgeGraphExplorer } from './components/KnowledgeGraphExplorer';
+import { KnowledgeBaseConsole } from './components/KnowledgeBaseConsole';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AppStateProvider, useAppState } from './hooks/useAppState';
 import { DropZone } from './components/DropZone';
@@ -485,6 +486,12 @@ function App() {
     new URLSearchParams(window.location.search).get('view') === 'graph'
   ) {
     return <KnowledgeGraphExplorer />;
+  }
+  if (
+    typeof window !== 'undefined' &&
+    new URLSearchParams(window.location.search).get('view') === 'kb'
+  ) {
+    return <KnowledgeBaseConsole />;
   }
   if (isOpsView()) {
     return <ExecutionDashboard />;
