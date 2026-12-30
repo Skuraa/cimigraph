@@ -80,6 +80,42 @@ test('role split: public API, internal query and parser with disjoint credential
   assert.equal(deployments.filter((d) => d.spec.template.spec.initContainers?.length).length, 1);
 });
 
+test('the role split renders an execution pool without a separate apply', () => {
+  const resources = render('../deploy/k8s-roles');
+  const pools = resources.filter(
+    (r) =>
+      r.kind === 'Deployment' &&
+      r.spec.template.spec.containers.some((c) =>
+        c.command?.includes('/app/enterprise/src/index-worker.js'),
+      ),
+  );
+  assert.equal(pools.length, 1, 'one indexer pool must ship in the same render');
+  assert.equal(pools[0].spec.replicas, 2);
+  assert.ok(
+    !resources.some((r) => r.kind === 'Service' && r.metadata.name === pools[0].metadata.name),
+  );
+});
+
+test('the role split provides native queries with a read-only snapshot and writable tmp', () => {
+  const resources = render('../deploy/k8s-roles');
+  const workloads = resources.filter((r) => r.kind === 'Deployment');
+  const query = workloads.find((r) => r.metadata.name === 'cimigraph-query').spec.template.spec;
+  const container = query.containers[0];
+  assert.match(container.image, /cimigraph\/cli:/);
+  assert.ok(container.command.includes('/app/enterprise/src/server.js'));
+  const root = container.env.find((e) => e.name === 'CIMIGRAPH_SNAPSHOT_ROOT')?.value;
+  assert.equal(root, '/snapshots');
+  const snapshots = container.volumeMounts.find((v) => v.mountPath === root);
+  assert.equal(snapshots.readOnly, true);
+  assert.deepEqual(query.volumes.find((v) => v.name === snapshots.name).persistentVolumeClaim, {
+    claimName: 'cimigraph-snapshots',
+    readOnly: true,
+  });
+  const tmp = container.volumeMounts.find((v) => v.mountPath === '/tmp');
+  assert.notEqual(tmp.readOnly, true);
+  assert.ok(query.volumes.find((v) => v.name === tmp.name).emptyDir);
+});
+
 test('native overlay mounts the shared snapshots volume read-only on the API', () => {
   const resources = render('../deploy/k8s-native');
   const deploy = resources.find((x) => x.kind === 'Deployment');
