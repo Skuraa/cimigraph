@@ -420,6 +420,49 @@ const hoodEdge = (name: string) => ({
   },
 });
 
+it('continues the directory and pinned search without mixing edited terms', async () => {
+  const queries: Record<string, unknown>[] = [];
+  boot(vi.fn().mockImplementation((url: string, init?: RequestInit) => {
+    if (url.includes('/graphs?')) {
+      const cursor = new URL(url, location.href).searchParams.get('cursor');
+      if (!cursor) return Response.json({ items: [small], nextCursor: 'small' });
+      expect(cursor).toBe('small');
+      return Response.json({ items: [big], nextCursor: null });
+    }
+    if (url.endsWith('/summary')) return summary();
+    if (url.endsWith('/communities'))
+      return Response.json({ snapshot: big.revision, items: [], hasMore: false });
+    if (url.endsWith('/symbols/search')) {
+      const body = JSON.parse(String(init?.body));
+      queries.push(body);
+      const id = body.offset ? 'payment' : 'pay';
+      return Response.json({
+        snapshot: big.revision,
+        items: [{ ...symbol, id, name: id, graphId: 'big', revision: big.revision }],
+        hasMore: !body.offset,
+      });
+    }
+    throw new Error('unexpected ' + url);
+  }));
+  fireEvent.click(await screen.findByText('加载更多图谱'));
+  fireEvent.click(await screen.findByText('big'));
+  expect(screen.getByText('small')).toBeTruthy();
+  expect(screen.queryByText('加载更多图谱')).toBeNull();
+  const input = await screen.findByPlaceholderText('符号名');
+  fireEvent.change(input, { target: { value: 'pay' } });
+  fireEvent.click(screen.getByText('搜索符号'));
+  fireEvent.click(await screen.findByText('加载更多符号'));
+  expect(await screen.findByText('payment')).toBeTruthy();
+  expect(screen.getByText('pay')).toBeTruthy();
+  expect(queries[1]).toMatchObject({ graphId: 'big', revision: big.revision, query: 'pay', offset: 1 });
+  expect(screen.queryByText('加载更多符号')).toBeNull();
+  fireEvent.click(screen.getByText('搜索符号'));
+  await screen.findByText('加载更多符号');
+  fireEvent.change(input, { target: { value: 'ship' } });
+  expect(screen.queryByText('加载更多符号')).toBeNull();
+  expect(screen.queryByText('pay')).toBeNull();
+});
+
 it('pages neighbors with nextOffset when the first page is truncated', async () => {
   const bodies: Record<string, unknown>[] = [];
   const fetch = vi.fn().mockImplementation((url: string, init?: RequestInit) => {
@@ -544,6 +587,13 @@ it('stops paging when the next page would exceed the canvas cap', async () => {
   expect(screen.queryByText('加载更多邻域')).toBeNull(); // rejected page: no continuation
   expect(screen.queryByText(/→ CALLS · over/)).toBeNull();
   expect(screen.getByTestId('canvas').textContent).toContain('500/500');
+  fireEvent.click(screen.getByText('显示更多已加载的边'));
+  expect(screen.getByText('→ CALLS · n100')).toBeTruthy();
+  fireEvent.click(screen.getByText('在新画布打开此页'));
+  expect(await screen.findByText('→ CALLS · over')).toBeTruthy();
+  expect(screen.getByTestId('canvas').textContent).toContain('2/500');
+  expect(screen.getByText('加载更多邻域')).toBeTruthy();
+  expect(screen.queryByText(/已达到画布节点上限/)).toBeNull();
 });
 
 it('treats a missing nextOffset as terminal and warns about truncation', async () => {
