@@ -5,6 +5,7 @@ import { migrate, openDatabase } from '../src/database.js';
 import { graphQuery } from '../src/query.js';
 import { backfill } from '../src/projection.js';
 import { catalog } from '../src/catalog.js';
+import { indexQueue, migrateQueue } from '../src/index-queue.js';
 
 for (const driver of ['sqlite', 'postgres'])
   test(
@@ -44,8 +45,23 @@ for (const driver of ['sqlite', 'postgres'])
         0,
         JSON.stringify([record]),
       ]);
+      await db.transaction(migrateQueue); // historical queue structure, without retry ancestry
+      const jobs = indexQueue(db, () => {});
+      const historical = await jobs.submit('kb', 'retry-graph', {
+        requestId: 'historical',
+        gitUrl: 'https://code.example.org/migration.git',
+        branch: 'main',
+      });
+      await jobs.cancel('kb', historical.jobId);
       await migrate(db);
+      const retried = await jobs.retry('kb', historical.jobId);
       await migrate(db);
+      assert.equal((await jobs.get('kb', historical.jobId)).status, 'cancelled');
+      assert.equal((await jobs.retry('kb', historical.jobId)).jobId, retried.jobId);
+      assert.equal(
+        (await db.query('SELECT version FROM cimigraph_schema WHERE version=5')).length,
+        1,
+      );
       await backfill(db);
       const old = await graphQuery(db, 'kb', 'impact', { graphId: 'graph', targetUid: 'legacy' });
       assert.equal(old.snapshot, 'v1');

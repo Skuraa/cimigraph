@@ -61,7 +61,7 @@ export function createApi(db, tokens, policy, roles = {}) {
         await db.query('SELECT storage_id FROM cimigraph_graphs LIMIT 0');
         if (indexRole)
           await db.query(
-            'SELECT cancel_requested, max_per_kb FROM cimigraph_index_jobs, cimigraph_index_limits LIMIT 0',
+            'SELECT cancel_requested, retry_of, max_per_kb FROM cimigraph_index_jobs, cimigraph_index_limits LIMIT 0',
           );
         if (queryRole)
           await db.query(

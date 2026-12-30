@@ -751,10 +751,11 @@ paths:
         schema: { type: string, format: uuid }
     post:
       operationId: retryIndexJob
-      summary: 以原参数重试失败或已取消的任务，派生新的 requestId
+      summary: 以原参数重试失败或已取消的任务
+      description: 同一原任务的请求返回同一个重试任务。若重试任务也失败或取消，可用其 jobId 发起下一次重试。必须仍绑定到原来源。
       responses:
         '202':
-          description: 新任务已入队
+          description: 新建或重放的重试任务
           headers:
             Location: { schema: { type: string } }
           content:
@@ -1038,11 +1039,18 @@ components:
         graphId: { $ref: '#/components/schemas/Id' }
         revision: { type: string, format: uuid }
         snapshot: { type: string }
-        includeTests: { type: boolean, description: 默认排除测试代码；false 仅过滤邻居，不过滤显式请求的锚点 }
+        includeTests:
+          { type: boolean, description: 默认排除测试代码；false 仅过滤邻居，不过滤显式请求的锚点 }
         uid: { type: string, minLength: 1, description: 节点原始 ID（发布记录中的 data.id） }
         relationTypes: { type: array, minItems: 1, maxItems: 32, items: { type: string } }
         limit: { type: integer, minimum: 1, maximum: 200, default: 50 }
-        offset: { type: integer, minimum: 0, maximum: 100000, description: 正偏移量必须搭配 revision 或上一页 snapshot }
+        offset:
+          {
+            type: integer,
+            minimum: 0,
+            maximum: 100000,
+            description: 正偏移量必须搭配 revision 或上一页 snapshot,
+          }
     Neighbors:
       type: object
       required: [snapshot, anchor, edges, truncated, nextOffset]
@@ -1059,7 +1067,8 @@ components:
               confidence: { type: number, nullable: true }
               node: { $ref: '#/components/schemas/Symbol' }
         truncated: { type: boolean }
-        nextOffset: { type: integer, nullable: true, description: 无下一页或超过最大偏移量时为 null }
+        nextOffset:
+          { type: integer, nullable: true, description: 无下一页或超过最大偏移量时为 null }
     CommunitiesRequest:
       type: object
       additionalProperties: false

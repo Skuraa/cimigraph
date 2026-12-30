@@ -60,7 +60,7 @@ curl -fsS -H "Authorization: Bearer $INDEX_TOKEN" "$KB/index-jobs?limit=50"
 curl -fsS -H "Authorization: Bearer $INDEX_TOKEN" "$GRAPH/index-source"
 # 取消排队或执行中的任务（执行中的在持有者下一次续租时终止，不发布结果）
 curl -fsS -X POST -H "Authorization: Bearer $INDEX_TOKEN" "$KB/index-jobs/$JOB_ID/cancel"
-# 以原参数重试失败或已取消的任务，返回 202 和新任务地址
+# 以原参数重试失败或已取消的任务，返回 202 和任务地址；同一原任务的重试请求总是返回同一个重试任务（202 可能是重放），重试任务失败或取消后可用其 ID 再次重试
 curl -fsS -X POST -H "Authorization: Bearer $INDEX_TOKEN" "$KB/index-jobs/$JOB_ID/retry"
 # 进度流：text/event-stream，任意副本可服务重连，终态后自动关闭
 curl -fsS -N -H "Authorization: Bearer $INDEX_TOKEN" "$KB/index-jobs/$JOB_ID/events"

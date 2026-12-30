@@ -217,6 +217,87 @@ for (const driver of ['sqlite', 'postgres'])
           );
         },
       );
+      await t.test('retry replays one child per parent, even with a full queue', async () => {
+        const graph = randomUUID();
+        const parent = await jobs.submit(kb, graph, build('retry-parent'));
+        await jobs.cancel(kb, parent.jobId);
+        const [left, right] = await Promise.all([
+          jobs.retry(kb, parent.jobId),
+          other.retry(kb, parent.jobId),
+        ]);
+        assert.equal(left.jobId, right.jobId);
+        assert.equal((await jobs.list(kb, graph, 10)).items.length, 2);
+        const original = await jobs.capacity();
+        try {
+          await jobs.capacity({ maxRunning: 2, maxQueued: original.queued, maxPerKb: 1 });
+          assert.equal((await jobs.retry(kb, parent.jobId)).jobId, left.jobId);
+        } finally {
+          await jobs.capacity({
+            maxRunning: original.maxRunning,
+            maxQueued: original.maxQueued,
+            maxPerKb: original.maxPerKb,
+          });
+        }
+        await jobs.cancel(kb, left.jobId);
+        const fresh = await jobs.retry(kb, left.jobId);
+        assert.notEqual(fresh.jobId, left.jobId);
+        await jobs.cancel(kb, fresh.jobId);
+        const { sourceId } = await jobs.binding(kb, graph);
+        await jobs.unbind(kb, graph, sourceId);
+        await assert.rejects(jobs.retry(kb, parent.jobId), { status: 404 });
+        const rebound = await jobs.submit(kb, graph, build('rebind'));
+        await assert.rejects(jobs.retry(kb, parent.jobId), { status: 409 });
+        await jobs.cancel(kb, rebound.jobId);
+      });
+      await t.test(
+        'an invalid historical binding cannot block or redirect the next claim',
+        async () => {
+          for (const pending of (await jobs.list(kb, undefined, 200)).items)
+            if (pending.status === 'queued') await jobs.cancel(kb, pending.jobId);
+          // More stale rows than one claim's repair budget: the healthy task
+          // is still leased first, and later claims drain the remainder.
+          await jobs.capacity({ maxRunning: 2, maxQueued: 500, maxPerKb: 1 });
+          const stale = [];
+          for (let n = 0; n < 300; n++)
+            stale.push(await jobs.submit(kb, randomUUID(), build('stale-' + n)));
+          await db.query(
+            'DELETE FROM cimigraph_sources WHERE graph_id IN (' +
+              stale.map(() => '?').join(',') +
+              ')',
+            stale.map((job) => job.graphId),
+          );
+          // The realistic rebind case: the graph is bound again to a new source,
+          // so the queued row's source reference no longer matches.
+          const rebound = await jobs.submit(kb, randomUUID(), build('rebound-graph'));
+          await db.query('UPDATE cimigraph_index_jobs SET created=1,source_id=? WHERE job_id=?', [
+            randomUUID(),
+            rebound.jobId,
+          ]);
+          stale.push(rebound);
+          for (const job of stale)
+            await db.query('UPDATE cimigraph_index_jobs SET created=1 WHERE job_id=?', [job.jobId]);
+          const valid = await jobs.submit(kb, randomUUID(), build('healthy-tail'));
+          const claimed = await other.claim();
+          assert.equal(claimed.job_id, valid.jobId);
+          await jobs.complete(db.query, claimed, 'failed', null, 'test');
+          const repairedOnce = await db.query(
+            "SELECT COUNT(*) AS n FROM cimigraph_index_jobs WHERE failure='source_changed' AND job_id IN (" +
+              stale.map(() => '?').join(',') +
+              ')',
+            stale.map((job) => job.jobId),
+          );
+          assert.equal(Number(repairedOnce[0].n), 256);
+          assert.equal(await other.claim(), undefined);
+          const repairedAll = await db.query(
+            "SELECT COUNT(*) AS n FROM cimigraph_index_jobs WHERE failure='source_changed' AND job_id IN (" +
+              stale.map(() => '?').join(',') +
+              ')',
+            stale.map((job) => job.jobId),
+          );
+          assert.equal(Number(repairedAll[0].n), 301);
+          await jobs.capacity({ maxRunning: 2, maxQueued: 100, maxPerKb: 1 });
+        },
+      );
       await t.test('a conditional refresh cannot recreate a removed binding', async () => {
         const id = randomUUID();
         const first = await jobs.submit(kb, id, build('initial-binding'));

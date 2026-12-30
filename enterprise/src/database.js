@@ -1,5 +1,5 @@
 import { migrateImpact } from './impact-jobs.js';
-import { migrateQueue, migrateQueueV3, migrateQueueV4 } from './index-queue.js';
+import { migrateQueue, migrateQueueV3, migrateQueueV4, migrateQueueV5 } from './index-queue.js';
 import { migrateVersions } from './versions.js';
 // The catalogue only needs parameterized statements and one transactional writer.
 // Both drivers return arrays of rows and use '?' for bound values.
@@ -114,6 +114,11 @@ export async function migrate(db) {
     if (!(await has(4))) {
       await migrateQueueV4(db, query);
       await query('INSERT INTO cimigraph_schema VALUES (4)');
+    }
+    // v5: one replayable retry per original task, without changing legacy rows.
+    if (!(await has(5))) {
+      await migrateQueueV5(query);
+      await query('INSERT INTO cimigraph_schema VALUES (5)');
     }
   });
 }

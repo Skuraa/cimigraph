@@ -115,6 +115,14 @@ export async function migrateQueueV4(db, q) {
     await q('ALTER TABLE cimigraph_index_limits ADD COLUMN max_per_kb INTEGER NOT NULL DEFAULT 1');
 }
 
+// v5: retry idempotency is independent of client-controlled request IDs.
+export async function migrateQueueV5(q) {
+  await q('ALTER TABLE cimigraph_index_jobs ADD COLUMN retry_of TEXT');
+  await q(
+    'CREATE UNIQUE INDEX cimigraph_retry_parent ON cimigraph_index_jobs(kb_id,retry_of) WHERE retry_of IS NOT NULL',
+  );
+}
+
 export function indexQueue(db, policy = sourcePolicy(process.env.CIMIGRAPH_INDEX_SOURCES)) {
   // Use the database clock for all leases. No synchronized clocks required across pods.
   const now = dbTime(db);
@@ -323,8 +331,8 @@ export function indexQueue(db, policy = sourcePolicy(process.env.CIMIGRAPH_INDEX
         return describe(row);
       });
     },
-    // Retry a terminal failed or cancelled task with the same parameters. The
-    // derived requestId identifies a fresh task, not an idempotent replay.
+    // One retry intent per parent. Retrying a failed child creates the next
+    // attempt. The limits row serializes this lookup with submit and unbind.
     async retry(kb, jobId) {
       return db.transaction(async (q) => {
         const config = await limits(q);
@@ -338,7 +346,13 @@ export function indexQueue(db, policy = sourcePolicy(process.env.CIMIGRAPH_INDEX
         const bound = await source(q, kb, job.graph_id);
         if (bound.source_id !== job.source_id) throw new ApiError(409, 'Source changed');
         policy(kb, bound.git_url, bound.branch);
-        // Normalize the prefix of historical IDs as well as new ones.
+        const [prior] = await q('SELECT * FROM cimigraph_index_jobs WHERE kb_id=? AND retry_of=?', [
+          kb,
+          job.job_id,
+        ]);
+        if (prior) return describe(prior);
+        // Normalize the prefix of historical IDs as well as new ones. Keep
+        // the public ID random; replay identity lives in retry_of instead.
         const prefix = job.request_id.slice(0, 84).replace(/[^A-Za-z0-9_.-]/g, '-');
         const requestId = `${prefix}-retry-${randomUUID()}`;
         const [pending] = await q(
@@ -347,8 +361,8 @@ export function indexQueue(db, policy = sourcePolicy(process.env.CIMIGRAPH_INDEX
         if (Number(pending.n) >= config.max_queued) throw new ApiError(429, 'Index queue full');
         const [row] = await q(
           `INSERT INTO cimigraph_index_jobs
-          (job_id,kb_id,graph_id,source_id,request_id,reason,force_full,fingerprint,state,phase,progress,created)
-          VALUES (?,?,?,?,?,'retry',?,?,'queued','queued',0,${now}) RETURNING *`,
+          (job_id,kb_id,graph_id,source_id,request_id,reason,force_full,fingerprint,state,phase,progress,created,retry_of)
+          VALUES (?,?,?,?,?,'retry',?,?,'queued','queued',0,${now},?) RETURNING *`,
           [
             randomUUID(),
             kb,
@@ -357,6 +371,7 @@ export function indexQueue(db, policy = sourcePolicy(process.env.CIMIGRAPH_INDEX
             requestId,
             job.force_full,
             job.fingerprint,
+            job.job_id,
           ],
         );
         return describe(row);
@@ -409,24 +424,42 @@ export function indexQueue(db, policy = sourcePolicy(process.env.CIMIGRAPH_INDEX
           "SELECT COUNT(*) AS n FROM cimigraph_index_jobs WHERE state='running'",
         );
         if (Number(busy.n) >= config.max_running) return;
+        // Repair stale rows in bounded batches so one claim never scans the
+        // whole queue, while sustained invalid inflow still drains (cap 256
+        // per claim). Selection uses an exact binding join, so any remaining
+        // stale rows cannot prevent an eligible task from being leased.
+        for (let repaired = 0; repaired < 256; ) {
+          const batch = await q(
+            `WITH head AS (
+              SELECT job_id,graph_id,kb_id,source_id FROM cimigraph_index_jobs
+              WHERE state='queued' ORDER BY created,job_id LIMIT 32
+            ) UPDATE cimigraph_index_jobs SET state='failed',phase='failed',failure='source_changed',finished=${now}
+            WHERE job_id IN (
+              SELECT h.job_id FROM head h WHERE NOT EXISTS (
+                SELECT 1 FROM cimigraph_sources s WHERE s.graph_id=h.graph_id
+                AND s.kb_id=h.kb_id AND s.source_id=h.source_id
+              )
+            ) RETURNING job_id`,
+          );
+          repaired += batch.length;
+          if (batch.length < 32) break;
+        }
         const [next] = await q(
-          `SELECT j.job_id FROM cimigraph_index_jobs j WHERE j.state='queued'
+          `SELECT j.job_id,s.git_url,s.branch FROM cimigraph_index_jobs j
+          JOIN cimigraph_sources s ON s.graph_id=j.graph_id AND s.kb_id=j.kb_id AND s.source_id=j.source_id
+          WHERE j.state='queued'
           AND NOT EXISTS(SELECT 1 FROM cimigraph_index_jobs a WHERE a.graph_id=j.graph_id AND a.state='running')
           AND (SELECT COUNT(*) FROM cimigraph_index_jobs r WHERE r.kb_id=j.kb_id AND r.state='running') < ?
           ORDER BY j.created,j.job_id LIMIT 1`,
           [config.max_per_kb],
         );
-        // (a queued row can never be cancelled back into claim range: cancel
-        // moves it to the cancelled state in the same transaction; the per-KB
-        // count bounds one knowledge base from monopolising the pool)
         if (!next) return;
         const [job] = await q(
           `UPDATE cimigraph_index_jobs SET state='running',phase='fetch',progress=5,attempts=attempts+1,
-          started=${now},owner=?,lease_until=${now}+${lease},commit_sha=NULL,strategy=NULL WHERE job_id=? RETURNING *`,
+           started=${now},owner=?,lease_until=${now}+${lease},commit_sha=NULL,strategy=NULL WHERE job_id=? RETURNING *`,
           [randomUUID(), next.job_id],
         );
-        const s = await source(q, job.kb_id, job.graph_id);
-        return { ...job, git_url: s.git_url, branch: s.branch };
+        return { ...job, git_url: next.git_url, branch: next.branch };
       });
     },
     async heartbeat(job, phase, progress, commit = null, strategy = null) {
