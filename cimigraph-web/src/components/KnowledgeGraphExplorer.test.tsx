@@ -422,28 +422,30 @@ const hoodEdge = (name: string) => ({
 
 it('continues the directory and pinned search without mixing edited terms', async () => {
   const queries: Record<string, unknown>[] = [];
-  boot(vi.fn().mockImplementation((url: string, init?: RequestInit) => {
-    if (url.includes('/graphs?')) {
-      const cursor = new URL(url, location.href).searchParams.get('cursor');
-      if (!cursor) return Response.json({ items: [small], nextCursor: 'small' });
-      expect(cursor).toBe('small');
-      return Response.json({ items: [big], nextCursor: null });
-    }
-    if (url.endsWith('/summary')) return summary();
-    if (url.endsWith('/communities'))
-      return Response.json({ snapshot: big.revision, items: [], hasMore: false });
-    if (url.endsWith('/symbols/search')) {
-      const body = JSON.parse(String(init?.body));
-      queries.push(body);
-      const id = body.offset ? 'payment' : 'pay';
-      return Response.json({
-        snapshot: big.revision,
-        items: [{ ...symbol, id, name: id, graphId: 'big', revision: big.revision }],
-        hasMore: !body.offset,
-      });
-    }
-    throw new Error('unexpected ' + url);
-  }));
+  boot(
+    vi.fn().mockImplementation((url: string, init?: RequestInit) => {
+      if (url.includes('/graphs?')) {
+        const cursor = new URL(url, location.href).searchParams.get('cursor');
+        if (!cursor) return Response.json({ items: [small], nextCursor: 'small' });
+        expect(cursor).toBe('small');
+        return Response.json({ items: [big], nextCursor: null });
+      }
+      if (url.endsWith('/summary')) return summary();
+      if (url.endsWith('/communities'))
+        return Response.json({ snapshot: big.revision, items: [], hasMore: false });
+      if (url.endsWith('/symbols/search')) {
+        const body = JSON.parse(String(init?.body));
+        queries.push(body);
+        const id = body.offset ? 'payment' : 'pay';
+        return Response.json({
+          snapshot: big.revision,
+          items: [{ ...symbol, id, name: id, graphId: 'big', revision: big.revision }],
+          hasMore: !body.offset,
+        });
+      }
+      throw new Error('unexpected ' + url);
+    }),
+  );
   fireEvent.click(await screen.findByText('加载更多图谱'));
   fireEvent.click(await screen.findByText('big'));
   expect(screen.getByText('small')).toBeTruthy();
@@ -454,7 +456,12 @@ it('continues the directory and pinned search without mixing edited terms', asyn
   fireEvent.click(await screen.findByText('加载更多符号'));
   expect(await screen.findByText('payment')).toBeTruthy();
   expect(screen.getByText('pay')).toBeTruthy();
-  expect(queries[1]).toMatchObject({ graphId: 'big', revision: big.revision, query: 'pay', offset: 1 });
+  expect(queries[1]).toMatchObject({
+    graphId: 'big',
+    revision: big.revision,
+    query: 'pay',
+    offset: 1,
+  });
   expect(screen.queryByText('加载更多符号')).toBeNull();
   fireEvent.click(screen.getByText('搜索符号'));
   await screen.findByText('加载更多符号');

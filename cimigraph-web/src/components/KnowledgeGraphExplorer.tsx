@@ -54,6 +54,10 @@ export function KnowledgeGraphExplorer() {
   const [kb, setKb] = useState(() => new URLSearchParams(location.search).get('kb') ?? '');
   const [token, setToken] = useState('');
   const [graphs, setGraphs] = useState<PublishedGraph[]>([]);
+  const [cursor, setCursor] = useState<string | null>(null);
+  const [searchOffset, setSearchOffset] = useState<number | null>(null);
+  const [visibleEdges, setVisibleEdges] = useState(100);
+  const [overflowPage, setOverflowPage] = useState<NeighborHood | null>(null);
   const [summary, setSummary] = useState<GraphSummary | null>(null);
   const [graph, setGraph] = useState<PublishedGraph | null>(null);
   const [mode, setMode] = useState<Mode>({ kind: 'pick' });
@@ -92,11 +96,7 @@ export function KnowledgeGraphExplorer() {
     filtersRef.current = key;
     if (!anchor) return; // nothing expanded yet: the next expand picks them up
     stop();
-    edgesRef.current = [];
-    setEdges([]);
-    setMore(null);
-    setActive(0);
-    setNotice('');
+    clearCanvas();
     void expand(anchor);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [withTests, relation, anchor]);
@@ -137,14 +137,15 @@ export function KnowledgeGraphExplorer() {
           : String(e),
     );
 
-  async function loadGraphs() {
+  async function loadGraphs(after?: string) {
     if (!client) return;
     const ctrl = begin();
     const run = seq.current;
     try {
-      const list = await client.listGraphs(undefined, ctrl.signal);
+      const list = await client.listGraphs(after, ctrl.signal);
       if (run !== seq.current) return;
-      setGraphs(list.items);
+      setGraphs((prev) => (after ? [...prev, ...list.items] : list.items));
+      setCursor(list.nextCursor && list.nextCursor !== after ? list.nextCursor : null);
     } catch (e) {
       if (run === seq.current && !ctrl.signal.aborted) failure(e);
     } finally {
@@ -167,21 +168,28 @@ export function KnowledgeGraphExplorer() {
     return () => ctrl.abort();
   }, [client, graph, mode.kind]);
 
+  function clearCanvas() {
+    edgesRef.current = [];
+    setEdges([]);
+    setVisibleEdges(100);
+    setOverflowPage(null);
+    setMore(null);
+    setActive(0);
+    setNotice('');
+  }
+
   function resetBrowse() {
     stop();
     setSummary(null);
     setGraph(null);
     setFull(null);
     setAnchor(null);
-    edgesRef.current = [];
-    setEdges([]);
-    setMore(null);
+    clearCanvas();
     setMatches([]);
+    setSearchOffset(null);
     setCommunities([]);
     setAggregate(false);
     setFocusCommunity(null);
-    setActive(0);
-    setNotice('');
     setError('');
     setBusy(false);
     setMode({ kind: 'pick' });
@@ -270,11 +278,14 @@ export function KnowledgeGraphExplorer() {
     }
   }
 
-  async function search() {
-    if (!client || !graph || !term.trim()) return;
+  async function search(offset = 0) {
+    if (!client || !graph || busy || !term.trim()) return;
     const ctrl = begin();
     const run = seq.current;
-    setMatches([]);
+    if (!offset) {
+      setMatches([]);
+      setSearchOffset(null);
+    }
     try {
       const page = await client.searchSymbols(
         {
@@ -282,13 +293,19 @@ export function KnowledgeGraphExplorer() {
           revision: graph.revision,
           query: term.trim(),
           limit: SEARCH_LIMIT,
+          ...(offset ? { offset } : {}),
         },
         ctrl.signal,
       );
       if (run !== seq.current) return;
       if (page.snapshot !== graph.revision || !page.items.every((item) => belongsTo(item, graph)))
         throw new KnowledgeBaseError(409, 'Symbol page is from a different revision');
-      setMatches(page.items);
+      setMatches((prev) => (offset ? [...prev, ...page.items] : page.items));
+      const next = offset + page.items.length;
+      const canContinue = page.hasMore && next > offset && next <= 100000;
+      setSearchOffset(canContinue ? next : null);
+      if (page.hasMore && !canContinue)
+        setNotice(t('搜索结果已截断，请缩小搜索范围。', 'Results truncated. Narrow your search.'));
     } catch (e) {
       if (run === seq.current && !ctrl.signal.aborted) failure(e);
     } finally {
@@ -343,13 +360,15 @@ export function KnowledgeGraphExplorer() {
     }
     const merged = [...prev, ...fresh];
     const ids = new Set([uid, ...merged.flatMap((e) => [e.from, e.node.id])]);
+    setOverflowPage(null);
     if (ids.size > EXPANSION_NODE_CAP) {
-      // The whole page is rejected: show the cap notice and drop the
-      // continuation, so 加载更多 cannot keep fetching pages it must discard.
+      // Keep the validated page outside the canvas budget until the user
+      // chooses to replace the current layout with this one-hop result.
+      setOverflowPage(hood);
       setNotice(
         t(
-          `已达到画布节点上限（${EXPANSION_NODE_CAP}），先关闭图谱再重新选择。`,
-          `Canvas node cap reached (${EXPANSION_NODE_CAP}). Close and reselect.`,
+          `已达到画布节点上限（${EXPANSION_NODE_CAP}），可在新画布查看此页。`,
+          `Canvas node cap reached (${EXPANSION_NODE_CAP}). Open this page on a new canvas.`,
         ),
       );
       setMore(null);
@@ -657,6 +676,16 @@ export function KnowledgeGraphExplorer() {
                 </button>
               );
             })}
+            {cursor && (
+              <button
+                type="button"
+                className={button}
+                disabled={busy || !client}
+                onClick={() => void loadGraphs(cursor)}
+              >
+                {t('加载更多图谱', 'Load more graphs')}
+              </button>
+            )}
           </section>
         )}
 
@@ -673,7 +702,12 @@ export function KnowledgeGraphExplorer() {
                 className={input + ' flex-1'}
                 placeholder={t('符号名', 'Symbol name')}
                 value={term}
-                onChange={(e) => setTerm(e.target.value)}
+                disabled={busy}
+                onChange={(e) => {
+                  setTerm(e.target.value);
+                  setMatches([]);
+                  setSearchOffset(null);
+                }}
               />
               <button className={button} disabled={busy || !term.trim()}>
                 {t('搜索符号', 'Search symbols')}
@@ -716,11 +750,8 @@ export function KnowledgeGraphExplorer() {
                     className={button}
                     onClick={() => {
                       stop();
-                      edgesRef.current = [];
-                      setEdges([]);
+                      clearCanvas();
                       setAnchor(null);
-                      setMore(null);
-                      setActive(0);
                       void expand({
                         graphId: c.graphId,
                         revision: c.revision,
@@ -746,11 +777,8 @@ export function KnowledgeGraphExplorer() {
                     className="flex w-full items-center justify-between border-b border-border-default px-4 py-3 text-left text-sm last:border-0 hover:bg-hover"
                     onClick={() => {
                       stop();
-                      edgesRef.current = [];
-                      setEdges([]);
+                      clearCanvas();
                       setAnchor(null);
-                      setMore(null);
-                      setActive(0);
                       void expand(m);
                     }}
                   >
@@ -764,6 +792,16 @@ export function KnowledgeGraphExplorer() {
                   </button>
                 ))}
               </div>
+            )}
+            {searchOffset !== null && (
+              <button
+                type="button"
+                className={button + ' mt-3'}
+                disabled={busy}
+                onClick={() => void search(searchOffset)}
+              >
+                {t('加载更多符号', 'Load more symbols')}
+              </button>
             )}
           </section>
         )}
@@ -905,7 +943,7 @@ export function KnowledgeGraphExplorer() {
             </svg>
             {mode.kind === 'incremental' && edges.length > 0 && (
               <div className="mt-3 overflow-hidden rounded-xl border border-border-default">
-                {edges.slice(0, 100).map((e, i) => (
+                {edges.slice(0, visibleEdges).map((e, i) => (
                   <button
                     key={i}
                     type="button"
@@ -922,6 +960,29 @@ export function KnowledgeGraphExplorer() {
                   </button>
                 ))}
               </div>
+            )}
+            {mode.kind === 'incremental' && edges.length > visibleEdges && (
+              <button
+                type="button"
+                className={button + ' mt-3'}
+                onClick={() => setVisibleEdges((n) => n + 100)}
+              >
+                {t('显示更多已加载的边', 'Show more loaded edges')}
+              </button>
+            )}
+            {mode.kind === 'incremental' && overflowPage && (
+              <button
+                type="button"
+                className={button + ' mt-3'}
+                disabled={busy}
+                onClick={() => {
+                  clearCanvas();
+                  setAnchor(overflowPage.anchor);
+                  applyHood(overflowPage, overflowPage.anchor.id);
+                }}
+              >
+                {t('在新画布打开此页', 'Open page on a new canvas')}
+              </button>
             )}
             {mode.kind === 'incremental' && more && (
               <button
