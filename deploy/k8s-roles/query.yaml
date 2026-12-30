@@ -26,6 +26,7 @@ spec:
         runAsNonRoot: true
         runAsUser: 1000
         runAsGroup: 1000
+        fsGroup: 1000
         seccompProfile:
           type: RuntimeDefault
       topologySpreadConstraints:
@@ -55,12 +56,19 @@ spec:
             limits: { cpu: 500m, memory: 256Mi }
       containers:
         - name: query
-          image: cimigraph-api
+          image: cimigraph-cli
+          command: ['node', '/app/enterprise/src/server.js']
           ports:
             - { name: http, containerPort: 8080 }
           env:
             - name: CIMIGRAPH_ROLE
               value: query
+            - name: HOST
+              value: 0.0.0.0
+            - name: PORT
+              value: '8080'
+            - name: CIMIGRAPH_SNAPSHOT_ROOT
+              value: /snapshots
             - name: DATABASE_URL
               valueFrom:
                 secretKeyRef:
@@ -71,7 +79,7 @@ spec:
                 secretKeyRef:
                   name: cimigraph-auth
                   key: tokens
-            # Internal authentication: only the API gateway holds this token.
+            # Authenticate calls from the gateway.
             - name: CIMIGRAPH_INTERNAL_TOKEN
               valueFrom:
                 secretKeyRef:
@@ -95,3 +103,13 @@ spec:
             httpGet: { path: /livez, port: http }
             timeoutSeconds: 3
             periodSeconds: 10
+          volumeMounts:
+            - { name: snapshots, mountPath: /snapshots, readOnly: true }
+            - { name: tmp, mountPath: /tmp }
+      volumes:
+        - name: snapshots
+          persistentVolumeClaim:
+            claimName: cimigraph-snapshots
+            readOnly: true
+        - name: tmp
+          emptyDir: { sizeLimit: 1Gi }

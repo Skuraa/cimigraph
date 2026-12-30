@@ -1,6 +1,6 @@
 # Parser service (K02/K03): index submission, task status and source binding.
 # It is the ONLY API-side role that sees the approved source list (K04); the
-# actual Git credentials stay with the indexer pool (deploy/index-workers.yaml).
+# actual Git credentials stay with the indexer pool (indexer.yaml).
 # The migrate initContainer is intentionally absent here: one schema owner per
 # rollout — the query Deployment's initContainer runs it.
 apiVersion: apps/v1
@@ -55,7 +55,7 @@ spec:
                 secretKeyRef:
                   name: cimigraph-auth
                   key: tokens
-            # Internal authentication: only the API gateway holds this token.
+            # Authenticate calls from the gateway.
             - name: CIMIGRAPH_INTERNAL_TOKEN
               valueFrom:
                 secretKeyRef:

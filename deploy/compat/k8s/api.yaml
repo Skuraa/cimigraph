@@ -1,3 +1,4 @@
+# Legacy all-in-one workload: rollback only. Do not combine with split-role resources.
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -56,6 +57,8 @@ spec:
           ports:
             - {name: http, containerPort: 8080}
           env:
+            - name: CIMIGRAPH_ROLE
+              value: all
             - name: DATABASE_URL
               valueFrom:
                 secretKeyRef:

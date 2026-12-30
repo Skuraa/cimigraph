@@ -1,8 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
-import { parse, parseAllDocuments } from 'yaml';
+import { parseAllDocuments } from 'yaml';
 import { Deployment } from 'kubernetes-models/apps/v1';
 import { Service } from 'kubernetes-models/v1';
 import { PodDisruptionBudget } from 'kubernetes-models/policy/v1';
@@ -12,8 +11,8 @@ const render = (dir) =>
     doc.toJS(),
   );
 
-test('single-process base: schemas, selectors, probes', () => {
-  const resources = render('../deploy/k8s');
+test('legacy single-process base: explicit compatibility role and consistent selectors', () => {
+  const resources = render('../deploy/compat/k8s');
   const models = { Deployment, Service, PodDisruptionBudget };
   for (const data of resources) new models[data.kind](data).validate();
   const deploy = resources.find((x) => x.kind === 'Deployment').spec;
@@ -23,6 +22,7 @@ test('single-process base: schemas, selectors, probes', () => {
   assert.deepEqual(service.selector, deploy.template.metadata.labels);
   assert.deepEqual(budget.selector, deploy.selector);
   const api = deploy.template.spec.containers[0];
+  assert.equal(api.env.find((e) => e.name === 'CIMIGRAPH_ROLE')?.value, 'all');
   assert.equal(api.readinessProbe.httpGet.path, '/readyz');
   assert.equal(api.livenessProbe.httpGet.path, '/livez');
 });
@@ -30,20 +30,24 @@ test('single-process base: schemas, selectors, probes', () => {
 test('role split: public API, internal query and parser with disjoint credentials (K02/K04)', () => {
   const resources = render('../deploy/k8s-roles');
   const deployments = resources.filter((x) => x.kind === 'Deployment');
-  assert.equal(deployments.length, 3);
+  assert.equal(deployments.length, 4);
   const byRole = Object.fromEntries(
-    deployments.map((d) => {
+    deployments.flatMap((d) => {
       new Deployment(d).validate();
       const container = d.spec.template.spec.containers[0];
-      return [
-        container.env.find((e) => e.name === 'CIMIGRAPH_ROLE').value,
-        { deploy: d, container },
-      ];
+      const role = container.env.find((e) => e.name === 'CIMIGRAPH_ROLE')?.value;
+      return role ? [[role, { deploy: d, container }]] : [];
     }),
   );
   assert.deepEqual(Object.keys(byRole).sort(), ['api', 'parser', 'query']);
   // Services select their own pods and stay cluster-internal.
-  for (const service of resources.filter((x) => x.kind === 'Service')) {
+  const services = resources.filter((x) => x.kind === 'Service');
+  assert.deepEqual(services.map((s) => s.metadata.name).sort(), [
+    'cimigraph-api',
+    'cimigraph-parser',
+    'cimigraph-query',
+  ]);
+  for (const service of services) {
     new Service(service).validate();
     const owner = byRole[service.metadata.name.split('-')[1]];
     assert.equal(service.spec.type, 'ClusterIP');
@@ -60,10 +64,14 @@ test('role split: public API, internal query and parser with disjoint credential
   // The gateway process has no database, Git or source-policy access at all.
   for (const forbidden of ['DATABASE_URL', 'CIMIGRAPH_INDEX_SOURCES', 'GIT_ASKPASS'])
     assert.ok(!envNames(byRole.api.container).has(forbidden), forbidden);
-  assert.equal(
-    byRole.api.container.env.find((e) => e.name === 'CIMIGRAPH_PARSER_URL').value,
-    'http://cimigraph-parser:8080',
-  );
+  for (const role of ['parser', 'query']) {
+    const name = `cimigraph-${role}`;
+    const port = services.find((s) => s.metadata.name === name).spec.ports[0].port;
+    assert.equal(
+      byRole.api.container.env.find((e) => e.name === `CIMIGRAPH_${role.toUpperCase()}_URL`).value,
+      `http://${name}:${port}`,
+    );
+  }
   // Internal authentication is a shared secret between the gateway and roles.
   const internal = (c) =>
     c.env.find((e) => e.name === 'CIMIGRAPH_INTERNAL_TOKEN')?.valueFrom?.secretKeyRef;
@@ -103,6 +111,8 @@ test('the role split provides native queries with a read-only snapshot and writa
   const container = query.containers[0];
   assert.match(container.image, /cimigraph\/cli:/);
   assert.ok(container.command.includes('/app/enterprise/src/server.js'));
+  assert.equal(container.env.find((e) => e.name === 'PORT')?.value, '8080');
+  assert.equal(container.env.find((e) => e.name === 'HOST')?.value, '0.0.0.0');
   const root = container.env.find((e) => e.name === 'CIMIGRAPH_SNAPSHOT_ROOT')?.value;
   assert.equal(root, '/snapshots');
   const snapshots = container.volumeMounts.find((v) => v.mountPath === root);
@@ -114,13 +124,27 @@ test('the role split provides native queries with a read-only snapshot and writa
   const tmp = container.volumeMounts.find((v) => v.mountPath === '/tmp');
   assert.notEqual(tmp.readOnly, true);
   assert.ok(query.volumes.find((v) => v.name === tmp.name).emptyDir);
+  const worker = workloads.find((r) => r.metadata.name === 'cimigraph-indexer').spec.template.spec;
+  const writer = worker.containers[0];
+  assert.equal(writer.image, container.image);
+  assert.equal(writer.env.find((e) => e.name === 'CIMIGRAPH_INDEX_ROOT').value, root);
+  const writerMount = writer.volumeMounts.find((v) => v.mountPath === root);
+  assert.notEqual(writerMount.readOnly, true);
+  assert.deepEqual(worker.volumes.find((v) => v.name === writerMount.name).persistentVolumeClaim, {
+    claimName: 'cimigraph-snapshots',
+  });
+  for (const role of ['api', 'parser']) {
+    const pod = workloads.find((r) => r.metadata.name === `cimigraph-${role}`).spec.template.spec;
+    assert.ok(!pod.volumes?.some((v) => v.persistentVolumeClaim));
+  }
 });
 
-test('native overlay mounts the shared snapshots volume read-only on the API', () => {
-  const resources = render('../deploy/k8s-native');
+test('legacy native overlay keeps its compatibility role', () => {
+  const resources = render('../deploy/compat/k8s-native');
   const deploy = resources.find((x) => x.kind === 'Deployment');
   new Deployment(deploy).validate();
   const container = deploy.spec.template.spec.containers[0];
+  assert.equal(container.env.find((e) => e.name === 'CIMIGRAPH_ROLE')?.value, 'all');
   const root = container.env.find((x) => x.name === 'CIMIGRAPH_SNAPSHOT_ROOT').value;
   const mount = container.volumeMounts.find((x) => x.mountPath === root);
   assert.equal(root, '/snapshots');
@@ -134,7 +158,10 @@ test('native overlay mounts the shared snapshots volume read-only on the API', (
 });
 
 test('bounded indexer pool shares source policy with the parser and has no Kubernetes credentials', () => {
-  const data = parse(readFileSync('../deploy/index-workers.yaml', 'utf8'));
+  const resources = render('../deploy/k8s-roles');
+  const deploy = (name) =>
+    resources.find((r) => r.kind === 'Deployment' && r.metadata.name === name);
+  const data = deploy('cimigraph-indexer');
   new Deployment(data).validate();
   assert.equal(data.spec.replicas, 2);
   assert.equal(data.spec.strategy.rollingUpdate.maxSurge, 0);
@@ -144,8 +171,7 @@ test('bounded indexer pool shares source policy with the parser and has no Kuber
   assert.equal(worker.resources.limits.memory, '4Gi');
   assert.equal(worker.resources.limits.cpu, '2');
   assert.equal(worker.command[1], '/app/enterprise/src/index-worker.js');
-  const parser = parse(readFileSync('../deploy/k8s-roles/parser.yaml', 'utf8')).spec.template.spec
-    .containers[0];
+  const parser = deploy('cimigraph-parser').spec.template.spec.containers[0];
   const source = (c) =>
     c.env.find((x) => x.name === 'CIMIGRAPH_INDEX_SOURCES').valueFrom.secretKeyRef.name;
   assert.equal(source(parser), source(worker));
