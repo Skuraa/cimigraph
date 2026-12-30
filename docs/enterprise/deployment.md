@@ -135,7 +135,7 @@ CIMIGRAPH_API_IMAGE="$REGISTRY/api:$TAG" CIMIGRAPH_CLI_IMAGE="$REGISTRY/cli:$TAG
   docker compose -f deploy/docker-compose.services.yaml up -d
 ```
 
-Compose 在 PostgreSQL 就绪后运行一次 `node src/migrate.js`，成功后启动解析、查询与索引器。需要缓存时同时加 `--profile cache` 和 `CIMIGRAPH_REDIS_URL=redis://cache:6379`。旧 Web 不随 Compose 启动。不同实例使用独立的 Compose 项目名、端口、数据库和卷；不要让两套执行池连接同一队列。
+必须提供已构建的 API 和 CLI 镜像，否则 Compose 在渲染时拒绝继续。Compose 等 PostgreSQL 接受 TCP 连接后运行一次 `node src/migrate.js`，成功后启动解析、查询与索引器。查询服务根文件系统和快照卷只读，原生工作进程使用可写 `/tmp`。需要缓存时同时加 `--profile cache` 和 `CIMIGRAPH_REDIS_URL=redis://cache:6379`。旧 Web 不随 Compose 启动。不同实例使用独立的 Compose 项目名、端口、数据库和卷；不要让两套执行池连接同一队列。
 
 ## Helm 安装
 

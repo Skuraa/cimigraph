@@ -4,11 +4,11 @@
 # CIMIGRAPH_ROLE; the index worker (parser's execution pool) uses the CLI
 # image. Redis is optional (query cache) behind the 'cache' profile.
 #
-# Prerequisites outside this file: CIMIGRAPH_TOKENS (auth JSON),
-# CIMIGRAPH_INTERNAL_TOKEN (gateway→services), DATABASE_URL,
-# CIMIGRAPH_INDEX_SOURCES (approved Git sources), an RWX snapshots volume for
-# the worker and a snapshot-root mount for native queries. Never put real
-# credentials in this file — inject them from your secret store.
+# Provide built CIMIGRAPH_API_IMAGE and CIMIGRAPH_CLI_IMAGE references,
+# DATABASE_URL, POSTGRES_PASSWORD, business CIMIGRAPH_TOKENS and a distinct
+# CIMIGRAPH_INTERNAL_TOKEN. Set CIMIGRAPH_INDEX_SOURCES to permit indexing
+# approved Git sources. Compose provides the shared snapshots volume. Never
+# put real credentials in this file — inject them from your secret store.
 #
 #   docker compose -f deploy/docker-compose.services.yaml up -d
 #   docker compose -f deploy/docker-compose.services.yaml logs -f cimigraph-api
@@ -28,13 +28,14 @@ services:
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
-      test: ['CMD-SHELL', 'pg_isready -U cimigraph']
+      # First boot also starts a temporary, Unix-socket-only PostgreSQL.
+      test: ['CMD', 'pg_isready', '-h', '127.0.0.1', '-U', 'cimigraph', '-d', 'cimigraph']
       interval: 5s
       timeout: 3s
       retries: 20
 
   migrate:
-    image: ${CIMIGRAPH_API_IMAGE:-registry.example.com/cimigraph/api:1.0.0}
+    image: ${CIMIGRAPH_API_IMAGE:?set CIMIGRAPH_API_IMAGE to a built API image}
     command: ['node', 'src/migrate.js']
     environment:
       DATABASE_URL: ${CIMIGRAPH_MIGRATION_URL:-${DATABASE_URL:?set DATABASE_URL}}
@@ -50,7 +51,7 @@ services:
   # Public API (the only published port): authentication, limits, routing.
   # This container has no DATABASE_URL — it cannot touch the database.
   cimigraph-api:
-    image: ${CIMIGRAPH_API_IMAGE:-registry.example.com/cimigraph/api:1.0.0}
+    image: ${CIMIGRAPH_API_IMAGE:?set CIMIGRAPH_API_IMAGE to a built API image}
     environment:
       <<: *internal-env
       CIMIGRAPH_ROLE: api
@@ -79,7 +80,7 @@ services:
   # Query service: published graphs, analysis queries, asynchronous reports,
   # native read-only tools. Keeps answering when the parser is stopped.
   cimigraph-query:
-    image: ${CIMIGRAPH_CLI_IMAGE:-registry.example.com/cimigraph/cli:1.0.0}
+    image: ${CIMIGRAPH_CLI_IMAGE:?set CIMIGRAPH_CLI_IMAGE to a built CLI image}
     working_dir: /app/enterprise
     command: ['node', 'src/server.js']
     environment:
@@ -107,13 +108,16 @@ services:
       interval: 15s
       timeout: 5s
       retries: 10
+    read_only: true
+    tmpfs:
+      - /tmp:rw,mode=1777,size=1g
     volumes:
       - snapshots:/data/cimigraph:ro
 
   # Parser service: index submission, status, source binding, limits, graph
   # writes. It also reclaims retired graph versions.
   cimigraph-parser:
-    image: ${CIMIGRAPH_API_IMAGE:-registry.example.com/cimigraph/api:1.0.0}
+    image: ${CIMIGRAPH_API_IMAGE:?set CIMIGRAPH_API_IMAGE to a built API image}
     environment:
       <<: *internal-env
       DATABASE_URL: ${DATABASE_URL:?set DATABASE_URL}
@@ -140,7 +144,7 @@ services:
   # Git credentials (GIT_ASKPASS) live here and nowhere else — mount the
   # askpass script from your secret store at /run/git/askpass when needed.
   cimigraph-indexer:
-    image: ${CIMIGRAPH_CLI_IMAGE:-registry.example.com/cimigraph/cli:1.0.0}
+    image: ${CIMIGRAPH_CLI_IMAGE:?set CIMIGRAPH_CLI_IMAGE to a built CLI image}
     command: ['node', '/app/enterprise/src/index-worker.js']
     environment:
       HOME: /tmp
