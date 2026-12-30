@@ -129,8 +129,9 @@ async function execute(db, job, home) {
   const { resolveHostAnalysisResources, analysisMayEmbed } =
     await import('../../cimigraph/dist/core/analysis-host-resources.js');
   // .cimigraphrc route aliases/wrappers must survive the in-process switch —
-  // same resolution the server-side launcher performs for its own worker.
-  const { loadAnalyzeConfig } = await import('../../cimigraph/dist/cli/analyze-config.js');
+  // same resolution the server-side launcher performs for its own worker. The
+  // loader is engine configuration, not a command-line module.
+  const { loadAnalyzeConfig } = await import('../../cimigraph/dist/config/analyze-config.js');
   const config = loadAnalyzeConfig(repo);
   const heapMb = Number(process.env.CIMIGRAPH_INDEX_ANALYZE_HEAP_MB) || 4096;
   const resources = resolveHostAnalysisResources({
