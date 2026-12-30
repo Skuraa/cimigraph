@@ -444,13 +444,21 @@ export function indexQueue(db, policy = sourcePolicy(process.env.CIMIGRAPH_INDEX
           repaired += batch.length;
           if (batch.length < 32) break;
         }
+        // Per-knowledge-base running counts are computed once (bounded by
+        // max_running rows) instead of once per queued candidate: a saturated
+        // pool walks the queued index entries only, with no correlated probe.
         const [next] = await q(
-          `SELECT j.job_id,s.git_url,s.branch FROM cimigraph_index_jobs j
-          JOIN cimigraph_sources s ON s.graph_id=j.graph_id AND s.kb_id=j.kb_id AND s.source_id=j.source_id
-          WHERE j.state='queued'
-          AND NOT EXISTS(SELECT 1 FROM cimigraph_index_jobs a WHERE a.graph_id=j.graph_id AND a.state='running')
-          AND (SELECT COUNT(*) FROM cimigraph_index_jobs r WHERE r.kb_id=j.kb_id AND r.state='running') < ?
-          ORDER BY j.created,j.job_id LIMIT 1`,
+          `WITH running_graphs AS (
+             SELECT DISTINCT graph_id FROM cimigraph_index_jobs WHERE state='running'
+           ), running_kb AS (
+             SELECT kb_id,COUNT(*) AS n FROM cimigraph_index_jobs WHERE state='running' GROUP BY kb_id
+           )
+           SELECT j.job_id,s.git_url,s.branch FROM cimigraph_index_jobs j
+           JOIN cimigraph_sources s ON s.graph_id=j.graph_id AND s.kb_id=j.kb_id AND s.source_id=j.source_id
+           LEFT JOIN running_graphs g ON g.graph_id=j.graph_id
+           LEFT JOIN running_kb r ON r.kb_id=j.kb_id
+           WHERE j.state='queued' AND g.graph_id IS NULL AND coalesce(r.n,0) < ?
+           ORDER BY j.created,j.job_id LIMIT 1`,
           [config.max_per_kb],
         );
         if (!next) return;
