@@ -1,6 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { ApiError, identifier } from './api-error.js';
 import { validateSource } from './git-source-validation.js';
+import { dbTime } from './db-time.js';
+import { claimRetired, reclaimed } from './snapshots.js';
 
 export async function migrateQueue(q) {
   await q(`CREATE TABLE IF NOT EXISTS cimigraph_index_limits (
@@ -72,11 +74,7 @@ const describe = (r) => ({
   error: r.failure,
 });
 const lease = 90000;
-export function dbTime(db) {
-  return db.driver === 'postgres'
-    ? 'CAST(EXTRACT(EPOCH FROM clock_timestamp())*1000 AS BIGINT)'
-    : "CAST(unixepoch('subsec')*1000 AS INTEGER)";
-}
+export { dbTime };
 export async function retireSnapshot(db, q, snapshot) {
   await q(
     `INSERT INTO cimigraph_retired_indexes VALUES (?,${dbTime(db)}) ON CONFLICT(snapshot_id) DO NOTHING`,
@@ -483,10 +481,11 @@ export function indexQueue(db, policy = sourcePolicy(process.env.CIMIGRAPH_INDEX
     complete,
     async prune() {
       await db.query(`DELETE FROM cimigraph_index_jobs WHERE finished<${now}-2592000000`);
-      return db.query(
-        `SELECT snapshot_id FROM cimigraph_retired_indexes WHERE retired<${now}-86400000 LIMIT 50`,
-      );
+      // Retired snapshots go through the read-lease protocol (D05): a snapshot
+      // a native query is still reading is claimed only after the reader leaves.
+      return claimRetired(db);
     },
+    reclaimed: (snapshot) => reclaimed(db, snapshot),
     async retire(q, snapshot) {
       await retireSnapshot(db, q, snapshot);
     },

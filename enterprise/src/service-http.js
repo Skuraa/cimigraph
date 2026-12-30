@@ -3,6 +3,7 @@ import { key } from './projection.js';
 import { indexQueue } from './index-queue.js';
 import { nativeQuery } from './native.js';
 import { graphOperations, graphQuery, replaceLinks } from './query.js';
+import { snapshotReads } from './snapshots.js';
 import { createServer } from 'node:http';
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { ApiError, catalog, identifier } from './catalog.js';
@@ -66,6 +67,12 @@ export function createApi(db, tokens, policy, roles = {}) {
         if (queryRole)
           await db.query(
             'SELECT 1 FROM cimigraph_reports, cimigraph_results, cimigraph_nodes, cimigraph_edges, cimigraph_links LIMIT 0',
+          );
+        // Native queries take snapshot read leases; do not serve before the
+        // structure that reclamation relies on exists.
+        if (nativeRole)
+          await db.query(
+            'SELECT 1 FROM cimigraph_snapshot_reads, cimigraph_snapshot_claims LIMIT 0',
           );
         return send(res, 200, { ok: true });
       }
@@ -222,7 +229,7 @@ export function createApi(db, tokens, policy, roles = {}) {
         }
         if (!nativeRole) throw new ApiError(404, 'Route not found');
         if (!engine) throw new ApiError(403, 'Engine access required');
-        return send(res, 200, await nativeQuery(store, kb, op.slice(6), body));
+        return send(res, 200, await nativeQuery(store, snapshotReads(db), kb, op.slice(6), body));
       }
       const route =
         (req.method === 'GET' ? queryRole : indexRole) &&

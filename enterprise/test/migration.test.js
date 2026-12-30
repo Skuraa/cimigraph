@@ -1,11 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import { once } from 'node:events';
 import { migrate, openDatabase } from '../src/database.js';
 import { graphQuery } from '../src/query.js';
 import { backfill } from '../src/projection.js';
 import { catalog } from '../src/catalog.js';
 import { indexQueue, migrateQueue } from '../src/index-queue.js';
+import { createApi, parseTokens } from '../src/service-http.js';
 
 for (const driver of ['sqlite', 'postgres'])
   test(
@@ -69,6 +71,69 @@ for (const driver of ['sqlite', 'postgres'])
       assert.equal(
         JSON.parse(await catalog(db).page('kb', 'graph', updated.revision, 0))[0].data.id,
         'legacy',
+      );
+
+      // v6: snapshot leases and reclamation claims exist after the upgrade.
+      assert.equal(
+        (await db.query('SELECT version FROM cimigraph_schema WHERE version=6')).length,
+        1,
+      );
+      // A service that takes read leases withholds readiness until they exist,
+      // and a re-run of the migration restores them.
+      const probe = createApi(
+        db,
+        parseTokens(JSON.stringify([{ token: randomUUID(), knowledgeBases: [], write: false }])),
+        () => {},
+      );
+      probe.listen(0, '127.0.0.1');
+      await once(probe, 'listening');
+      t.after(async () => {
+        probe.close();
+        await once(probe, 'close');
+      });
+      const ready = async () =>
+        (await fetch(`http://127.0.0.1:${probe.address().port}/readyz`)).status;
+      assert.equal(await ready(), 200);
+      await db.query('DROP TABLE cimigraph_snapshot_claims');
+      await db.query('DROP TABLE cimigraph_snapshot_reads');
+      await db.query('DELETE FROM cimigraph_schema WHERE version=6');
+      assert.equal(await ready(), 503);
+      await migrate(db);
+      assert.equal(await ready(), 200);
+      // Retire, claim and clear a managed snapshot on the upgraded structure.
+      await db.query('INSERT INTO cimigraph_sources VALUES (?,?,?,?,?)', [
+        'graph',
+        'kb',
+        randomUUID(),
+        'https://code.example.org/snapshot.git',
+        'main',
+      ]);
+      const [{ source_id: sourceId }] = await db.query(
+        "SELECT source_id FROM cimigraph_sources WHERE graph_id='graph'",
+      );
+      const store = catalog(db);
+      const bound = await store.publish(
+        'kb',
+        'graph',
+        { name: 'demo' },
+        [record],
+        updated.revision,
+        { snapshotId: randomUUID(), sourceId },
+      );
+      await store.publish('kb', 'graph', { name: 'demo' }, [record], bound.revision, {
+        snapshotId: randomUUID(),
+        sourceId,
+      });
+      await db.query('UPDATE cimigraph_retired_indexes SET retired=1 WHERE snapshot_id=?', [
+        bound.snapshotId,
+      ]);
+      assert.ok((await jobs.prune()).some((row) => row.snapshot_id === bound.snapshotId));
+      await jobs.reclaimed(bound.snapshotId);
+      assert.deepEqual(
+        await db.query('SELECT snapshot_id FROM cimigraph_retired_indexes WHERE snapshot_id=?', [
+          bound.snapshotId,
+        ]),
+        [],
       );
     },
   );

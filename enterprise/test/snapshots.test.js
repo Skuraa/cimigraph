@@ -34,11 +34,19 @@ for (const driver of ['sqlite', 'postgres'])
         id = randomUUID(),
         sourceId = randomUUID();
       const root = mkdtempSync(join(tmpdir(), 'cimigraph-snapshots-'));
-      const snapshots = Array.from({ length: 7 }, () => randomUUID());
+      const snapshots = Array.from({ length: 8 }, () => randomUUID());
       for (const snapshot of snapshots) mkdirSync(join(root, snapshot));
       process.env.CIMIGRAPH_SNAPSHOT_ROOT = root;
       const db = await openDatabase(opts);
       await migrate(db);
+      // Managed graphs carry their snapshot only next to a source binding.
+      await db.query('INSERT INTO cimigraph_sources VALUES (?,?,?,?,?)', [
+        id,
+        kb,
+        sourceId,
+        'https://code.example.org/lease.git',
+        'main',
+      ]);
       // The reclaimer runs on its own connection, as the indexer does.
       const replica = driver === 'postgres' ? await openDatabase(opts) : db;
       const store = catalog(db),
@@ -48,10 +56,11 @@ for (const driver of ['sqlite', 'postgres'])
         delete process.env.CIMIGRAPH_SNAPSHOT_ROOT;
         for (const table of ['snapshot_reads', 'snapshot_claims', 'retired_indexes'])
           await db.query(
-            'DELETE FROM cimigraph_' + table + ' WHERE snapshot_id IN (?,?,?,?,?,?,?)',
+            'DELETE FROM cimigraph_' + table + ' WHERE snapshot_id IN (?,?,?,?,?,?,?,?)',
             snapshots,
           );
         await db.query('DELETE FROM cimigraph_graphs WHERE kb_id=?', [kb]);
+        await db.query('DELETE FROM cimigraph_sources WHERE kb_id=?', [kb]);
         if (replica !== db) await replica.close();
         await db.close();
         rmSync(root, { recursive: true, force: true });
@@ -67,8 +76,11 @@ for (const driver of ['sqlite', 'postgres'])
       const age = (snapshot) =>
         db.query('UPDATE cimigraph_retired_indexes SET retired=1 WHERE snapshot_id=?', [snapshot]);
       const leases = async (snapshot) =>
-        (await db.query('SELECT reader FROM cimigraph_snapshot_reads WHERE snapshot_id=?', [snapshot]))
-          .length;
+        (
+          await db.query('SELECT reader FROM cimigraph_snapshot_reads WHERE snapshot_id=?', [
+            snapshot,
+          ])
+        ).length;
       // A shared database may hold other suites' snapshots; only ours matter.
       const prune = async () =>
         (await jobs.prune())
@@ -103,9 +115,10 @@ for (const driver of ['sqlite', 'postgres'])
           await jobs.reclaimed(first);
           assert.deepEqual(await prune(), []);
           assert.deepEqual(
-            await db.query('SELECT snapshot_id FROM cimigraph_retired_indexes WHERE snapshot_id=?', [
-              first,
-            ]),
+            await db.query(
+              'SELECT snapshot_id FROM cimigraph_retired_indexes WHERE snapshot_id=?',
+              [first],
+            ),
             [],
           );
         },
@@ -132,8 +145,11 @@ for (const driver of ['sqlite', 'postgres'])
       await t.test(
         'a claimed snapshot refuses readers instead of racing its deletion',
         async () => {
-          const snapshot = snapshots[2];
-          await age(snapshot);
+          const snapshot = snapshots[3];
+          await publish(snapshot);
+          // A snapshot that is both current and reclaimable is not reachable
+          // through the API; the protocol must still refuse the reader.
+          await db.query('INSERT INTO cimigraph_retired_indexes VALUES (?,1)', [snapshot]);
           assert.deepEqual(await prune(), [snapshot]);
           await assert.rejects(
             nativeQuery(store, reads, kb, 'read_file', { graphId: id }, { worker }),
@@ -148,8 +164,8 @@ for (const driver of ['sqlite', 'postgres'])
       );
 
       await t.test('a reader that resolved a superseded revision never forks', async () => {
-        const fourth = snapshots[3],
-          fifth = snapshots[4];
+        const fourth = snapshots[4],
+          fifth = snapshots[5];
         const superseded = await publish(fourth);
         // The reader resolved this row just before a publish switched the pointer.
         const stale = { get: async () => superseded };
@@ -166,11 +182,14 @@ for (const driver of ['sqlite', 'postgres'])
         async () => {
           const sixth = snapshots[5];
           await publish(sixth);
-          await assert.rejects(nativeQuery(store, reads, kb, 'read_file', { graphId: id }, { worker }), {
-            status: 503,
-          });
+          await assert.rejects(
+            nativeQuery(store, reads, kb, 'read_file', { graphId: id }, { worker }),
+            {
+              status: 503,
+            },
+          );
           assert.equal(await leases(sixth), 0);
-          await publish(snapshots[6]);
+          await publish(snapshots[7]);
           await age(sixth);
           // A reader that crashed without releasing.
           await db.query('INSERT INTO cimigraph_snapshot_reads VALUES (?,?,?)', [
@@ -187,9 +206,10 @@ for (const driver of ['sqlite', 'postgres'])
           await jobs.reclaimed(sixth);
           for (const table of ['snapshot_reads', 'snapshot_claims', 'retired_indexes'])
             assert.deepEqual(
-              await db.query('SELECT snapshot_id FROM cimigraph_' + table + ' WHERE snapshot_id=?', [
-                sixth,
-              ]),
+              await db.query(
+                'SELECT snapshot_id FROM cimigraph_' + table + ' WHERE snapshot_id=?',
+                [sixth],
+              ),
               [],
               table,
             );

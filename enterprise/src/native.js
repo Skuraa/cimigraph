@@ -24,24 +24,43 @@ const operations = new Set([
 ]);
 let active = 0;
 
-export async function nativeQuery(store, kb, op, body) {
+// `reads` is the snapshot read lease (D05): the snapshot stays on disk for as
+// long as this query's worker may touch it, even when a newer revision is
+// published and the old snapshot becomes reclaimable meanwhile.
+export async function nativeQuery(
+  store,
+  reads,
+  kb,
+  op,
+  body,
+  { worker = new URL('./native-worker.js', import.meta.url) } = {},
+) {
   if (!operations.has(op)) throw new ApiError(404, 'Unknown read operation');
   const { graphId, revision, ...args } = body;
   const graph = await store.get(kb, identifier(graphId));
-  if (revision !== undefined && revision !== graph.revision) throw new ApiError(409, 'Graph changed');
+  if (revision !== undefined && revision !== graph.revision)
+    throw new ApiError(409, 'Graph changed');
   const root = process.env.CIMIGRAPH_SNAPSHOT_ROOT;
   if (!root || !/^[0-9a-f-]{36}$/.test(graph.snapshotId || ''))
     throw new ApiError(409, 'Native snapshot unavailable');
   const base = await realpath(root);
   const path = join(base, graph.snapshotId);
-  if ((await realpath(path).catch(() => null)) !== path) throw new ApiError(503, 'Invalid snapshot');
+  if ((await realpath(path).catch(() => null)) !== path)
+    throw new ApiError(503, 'Invalid snapshot');
   if (active >= 2) throw new ApiError(503, 'Query workers busy');
   active++;
-  let home;
+  let reader, home, result;
   try {
+    reader = await reads.acquire(graph.snapshotId, async (q) => {
+      const [current] = await q(
+        'SELECT revision FROM cimigraph_graphs WHERE kb_id=? AND graph_id=?',
+        [kb, graph.graphId],
+      );
+      if (current?.revision !== graph.revision) throw new ApiError(409, 'Graph changed');
+    });
     home = await mkdtemp(join(tmpdir(), 'cimigraph-http-'));
-    const result = await new Promise((resolve, reject) => {
-      const child = fork(new URL('./native-worker.js', import.meta.url), [], {
+    result = await new Promise((resolve, reject) => {
+      const child = fork(worker, [], {
         cwd: path,
         env: {
           PATH: process.env.PATH,
@@ -67,15 +86,21 @@ export async function nativeQuery(store, kb, op, body) {
       child.once('exit', () => {
         clearTimeout(timer);
         if (reply?.ok) resolve(reply.result);
-        else reject(new ApiError(reply?.status || 503, reply?.message || 'Analysis worker unavailable'));
+        else
+          reject(
+            new ApiError(reply?.status || 503, reply?.message || 'Analysis worker unavailable'),
+          );
       });
       child.send({ op, args, commit: graph.lastCommit });
     });
-    if ((await store.get(kb, graph.graphId)).revision !== graph.revision)
-      throw new ApiError(409, 'Graph changed');
-    return { knowledgeBaseId: kb, graphId, revision: graph.revision, engine: 'native', result };
   } finally {
     active--;
+    // Best effort: a lease that is not released here expires on its own. It
+    // outlives the worker, which is killed after 30 seconds.
+    if (reader) await reads.release(graph.snapshotId, reader).catch(() => {});
     if (home) await rm(home, { recursive: true, force: true });
   }
+  if ((await store.get(kb, graph.graphId)).revision !== graph.revision)
+    throw new ApiError(409, 'Graph changed');
+  return { knowledgeBaseId: kb, graphId, revision: graph.revision, engine: 'native', result };
 }

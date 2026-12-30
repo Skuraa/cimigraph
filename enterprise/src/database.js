@@ -1,5 +1,6 @@
 import { migrateImpact } from './impact-jobs.js';
 import { migrateQueue, migrateQueueV3, migrateQueueV4, migrateQueueV5 } from './index-queue.js';
+import { migrateSnapshots } from './snapshots.js';
 import { migrateVersions } from './versions.js';
 // The catalogue only needs parameterized statements and one transactional writer.
 // Both drivers return arrays of rows and use '?' for bound values.
@@ -119,6 +120,11 @@ export async function migrate(db) {
     if (!(await has(5))) {
       await migrateQueueV5(query);
       await query('INSERT INTO cimigraph_schema VALUES (5)');
+    }
+    // v6: snapshot read leases and reclamation claims. Additive only.
+    if (!(await has(6))) {
+      await migrateSnapshots(query);
+      await query('INSERT INTO cimigraph_schema VALUES (6)');
     }
   });
 }

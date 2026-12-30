@@ -86,7 +86,7 @@ try {
         for (const { snapshot_id: id } of await queue.prune()) {
           if (!/^[a-f0-9-]{36}$/.test(id)) continue;
           await rm(join(root, id), { recursive: true, force: true });
-          await db.query('DELETE FROM cimigraph_retired_indexes WHERE snapshot_id=?', [id]);
+          await queue.reclaimed(id);
         }
       }
       const job = await queue.claim();

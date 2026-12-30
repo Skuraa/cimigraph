@@ -72,6 +72,7 @@ import assert from 'node:assert/strict';
 import { openDatabase } from './src/database.js';
 import { nativeQuery } from './src/native.js';
 import { catalog } from './src/catalog.js';
+import { snapshotReads } from './src/snapshots.js';
 const db = await openDatabase();
 const store = catalog(db);
 const item = await store.get('kb-demo', 'billing');
@@ -83,7 +84,7 @@ assert.equal(item.name, 'billing');
 const page = JSON.parse(await store.page('kb-demo', 'billing', item.revision, 0));
 assert.equal(page.length, item.stats.nodes + item.stats.edges);
 assert.ok(page.some(record => record.data.type === 'CALLS'));
-const result = await nativeQuery(store, 'kb-demo', 'impact', {
+const result = await nativeQuery(store, snapshotReads(db), 'kb-demo', 'impact', {
   graphId: 'billing', target: 'foo', direction: 'upstream',
 });
 assert.equal(result.result.byDepth[1][0].name, 'bar');

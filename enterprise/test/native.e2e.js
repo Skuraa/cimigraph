@@ -9,6 +9,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { openDatabase, migrate } from '../src/database.js';
 import { createApi } from '../src/service-http.js';
+import { catalog } from '../src/catalog.js';
 
 test('compare HTTP impact with native analysis across two committed snapshots', async (t) => {
   const tmp = mkdtempSync(join(tmpdir(), 'cimigraph-native-'));
@@ -40,7 +41,13 @@ test('compare HTTP impact with native analysis across two committed snapshots', 
     rmSync(tmp, { recursive: true, force: true });
   });
   const base =
-    'http://127.0.0.1:' + api.address().port + '/api/v1/knowledge-bases/' + kb + '/graphs/' + id + '/';
+    'http://127.0.0.1:' +
+    api.address().port +
+    '/api/v1/knowledge-bases/' +
+    kb +
+    '/graphs/' +
+    id +
+    '/';
   async function post(op, args, status = 200) {
     const res = await fetch(base + op, {
       method: 'POST',
@@ -65,10 +72,14 @@ test('compare HTTP impact with native analysis across two committed snapshots', 
       '-qm',
       name,
     );
-    await promisify(execFile)(process.execPath, ['src/index-repository.js', kb, id, repo, '--pdg'], {
-      env,
-      timeout: 120000,
-    });
+    await promisify(execFile)(
+      process.execPath,
+      ['src/index-repository.js', kb, id, repo, '--pdg'],
+      {
+        env,
+        timeout: 120000,
+      },
+    );
   }
   git('init', '-q', '-b', 'main');
   writeFileSync(
@@ -112,10 +123,16 @@ test('compare HTTP impact with native analysis across two committed snapshots', 
   assert.deepEqual(ids(projection), ids(native.result));
   assert.equal(native.revision, projection.target.revision);
   assert.equal((await post('tools/context', { name: 'priceOrder' })).result.status, 'found');
-  assert.equal((await post('tools/trace', { from: 'submitOrder', to: 'priceOrder' })).result.hopCount, 2);
+  assert.equal(
+    (await post('tools/trace', { from: 'submitOrder', to: 'priceOrder' })).result.hopCount,
+    2,
+  );
   const grep = await post('tools/grep', { pattern: 'priceOrder' });
   assert.ok(grep.result.results.some((hit) => hit.filePath === 'src/order.ts'));
-  const preview = await post('tools/rename_preview', { symbol_name: 'priceOrder', new_name: 'computePrice' });
+  const preview = await post('tools/rename_preview', {
+    symbol_name: 'priceOrder',
+    new_name: 'computePrice',
+  });
   assert.equal(preview.result.applied, false);
   assert.equal(preview.result.planning_status, 'ready');
   const search = await post('tools/query', { search_query: 'priceOrder' });
@@ -146,4 +163,11 @@ test('compare HTTP impact with native analysis across two committed snapshots', 
   assert.match((await post('tools/read_file', file)).result.content, /updated/);
   const changes = await post('tools/detect_changes', { base_ref: commit });
   assert.ok(!changes.result.error, changes.result.error);
+  // D05: every native query above, the refused ones included, left no lease.
+  assert.deepEqual(
+    await db.query('SELECT reader FROM cimigraph_snapshot_reads WHERE snapshot_id=?', [
+      (await catalog(db).get(kb, id)).snapshotId,
+    ]),
+    [],
+  );
 });
