@@ -271,8 +271,8 @@ export function createKnowledgeBaseClient(knowledgeBaseId: string, token = '') {
     searchSymbols(body: Scope & ProjectionPage & { query: string }, signal?: AbortSignal) {
       return request<SymbolPage>('/symbols/search', 'POST', signal, body);
     },
-    summary(signal?: AbortSignal) {
-      return request<GraphSummary>('/summary', 'POST', signal, {});
+    summary(signal?: AbortSignal, scope?: Pick<PublishedGraph, 'graphId' | 'revision'>) {
+      return request<GraphSummary>('/summary', 'POST', signal, scope ?? {});
     },
     communities(body: Scope & ProjectionPage, signal?: AbortSignal) {
       return request<{ snapshot: string; items: CommunityItem[]; hasMore: boolean }>(

@@ -29,7 +29,7 @@ const big = {
 };
 const summary = () =>
   Response.json({
-    snapshot: 's1',
+    snapshot: big.revision,
     graphs: [
       { graphId: 'small', revision: small.revision, nodes: 2, edges: 1 },
       { graphId: 'big', revision: big.revision, nodes: 3000, edges: 10 },
@@ -577,7 +577,7 @@ it('applies test-code and relation filters to expansions server-side', async () 
   fireEvent.click(await screen.findByText('big'));
   // Relation options come from the summary's relation counters.
   const relationSelect = await screen.findByLabelText('关系类型');
-  expect(relationSelect.textContent).toContain('CALLS');
+  await waitFor(() => expect(relationSelect.textContent).toContain('CALLS'));
   expect(relationSelect.textContent).toContain('CONTAINS');
   fireEvent.change(await screen.findByPlaceholderText('符号名'), { target: { value: 'pay' } });
   fireEvent.click(screen.getByText('搜索符号'));

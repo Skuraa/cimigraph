@@ -142,13 +142,9 @@ export function KnowledgeGraphExplorer() {
     const ctrl = begin();
     const run = seq.current;
     try {
-      const [list, sum] = await Promise.all([
-        client.listGraphs(undefined, ctrl.signal),
-        client.summary(ctrl.signal),
-      ]);
-      if (run !== seq.current) return; // a newer selection already took over
+      const list = await client.listGraphs(undefined, ctrl.signal);
+      if (run !== seq.current) return;
       setGraphs(list.items);
-      setSummary(sum);
     } catch (e) {
       if (run === seq.current && !ctrl.signal.aborted) failure(e);
     } finally {
@@ -156,8 +152,24 @@ export function KnowledgeGraphExplorer() {
     }
   }
 
+  // Only incremental browsing uses relation counters. Keep this optional
+  // request out of the busy set so a slow summary never disables search.
+  useEffect(() => {
+    if (!client || !graph || mode.kind !== 'incremental') return;
+    const ctrl = new AbortController();
+    const { graphId, revision } = graph;
+    client.summary(ctrl.signal, { graphId, revision }).then(
+      (result) => {
+        if (!ctrl.signal.aborted && result.snapshot === revision) setSummary(result);
+      },
+      () => {},
+    );
+    return () => ctrl.abort();
+  }, [client, graph, mode.kind]);
+
   function resetBrowse() {
     stop();
+    setSummary(null);
     setGraph(null);
     setFull(null);
     setAnchor(null);
@@ -201,9 +213,7 @@ export function KnowledgeGraphExplorer() {
     const run = seq.current;
     setGraph(next);
     try {
-      const counts =
-        summary?.graphs.find((g) => g.graphId === next.graphId && g.revision === next.revision) ??
-        next.stats;
+      const counts = next.stats;
       if (
         counts &&
         Number.isSafeInteger(counts.nodes) &&
@@ -611,9 +621,7 @@ export function KnowledgeGraphExplorer() {
         {graphs.length > 0 && (
           <section className="mt-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
             {graphs.map((g) => {
-              const s =
-                summary?.graphs.find((x) => x.graphId === g.graphId && x.revision === g.revision) ??
-                g.stats;
+              const s = g.stats;
               return (
                 <button
                   key={g.graphId}
