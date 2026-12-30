@@ -164,7 +164,7 @@ test('bounded indexer pool shares source policy with the parser and has no Kuber
   const data = deploy('cimigraph-indexer');
   new Deployment(data).validate();
   assert.equal(data.spec.replicas, 2);
-  assert.equal(data.spec.strategy.rollingUpdate.maxSurge, 0);
+  assert.deepEqual(data.spec.strategy, { type: 'Recreate' });
   const pod = data.spec.template.spec;
   const worker = pod.containers[0];
   assert.equal(pod.automountServiceAccountToken, false);

@@ -58,7 +58,7 @@ test(
       byRole.indexer.container.env.find((e) => e.name === 'CIMIGRAPH_INDEX_ROOT').value,
       '/snapshots',
     );
-    assert.equal(byRole.indexer.d.spec.strategy.rollingUpdate.maxSurge, 0);
+    assert.deepEqual(byRole.indexer.d.spec.strategy, { type: 'Recreate' });
     assert.equal(byRole.query.container.image, byRole.indexer.container.image);
     // Read-only native snapshot mount on the query service when enabled.
     const root = byRole.query.container.env.find((e) => e.name === 'CIMIGRAPH_SNAPSHOT_ROOT').value;
