@@ -155,8 +155,56 @@ test(
     await worker();
     assert.equal((await client.status(manual.jobId)).strategy, 'full');
     assert.notEqual((await read()).revision, current.revision);
-    const source = await client.source();
     const queue = indexQueue(db, policy);
+    const beforeCancel = await read();
+    commit('shouldNotPublish');
+    await t.test(
+      'worker records cancellation observed by its child before the parent heartbeat',
+      async () => {
+        const bin = join(dir, 'cancel-git');
+        mkdirSync(bin);
+        const marker = join(bin, 'entered'),
+          release = join(bin, 'release');
+        // Gate the first Git subprocess in the attempt, before its next
+        // heartbeat. This does not alter the Worker, child or repository hooks.
+        writeFileSync(
+          join(bin, 'git'),
+          `#!/bin/sh
+: > "$TEST_GIT_ENTERED"
+while [ ! -f "$TEST_GIT_RELEASE" ]; do sleep 0.05; done
+PATH="$TEST_REAL_GIT_PATH" exec git "$@"
+`,
+          { mode: 0o755 },
+        );
+        const job = await client.refresh('cancel-before-child-check', true);
+        const active = worker({
+          PATH: bin + ':' + env.PATH,
+          TEST_REAL_GIT_PATH: env.PATH,
+          TEST_GIT_ENTERED: marker,
+          TEST_GIT_RELEASE: release,
+        });
+        void active.catch(() => {});
+        try {
+          for (let i = 0; !existsSync(marker) && i < 100; i++) await sleep(50);
+          assert.ok(existsSync(marker), 'attempt reached its Git subprocess');
+          const [{ owner }] = await db.query(
+            'SELECT owner FROM cimigraph_index_jobs WHERE job_id=?',
+            [job.jobId],
+          );
+          assert.ok(owner);
+          snapshots.add(owner); // also remove the retired, never-published attempt in teardown
+          assert.equal((await queue.cancel(kb, job.jobId)).status, 'running');
+        } finally {
+          writeFileSync(release, '');
+          await active;
+        }
+        const cancelled = await client.status(job.jobId);
+        assert.equal(cancelled.status, 'cancelled');
+        assert.equal(cancelled.error, 'cancelled');
+        assert.equal((await read()).revision, beforeCancel.revision);
+      },
+    );
+    const source = await client.source();
     await queue.unbind(kb, graphId, source.sourceId);
     await assert.rejects(client.refresh('after-unbind'), { status: 404 });
     assert.equal(await caller(), 'newPrice');

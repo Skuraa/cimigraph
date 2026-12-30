@@ -136,10 +136,15 @@ export function indexQueue(db, policy = sourcePolicy(process.env.CIMIGRAPH_INDEX
     // row the lease is checked against, so the window between "worker decided
     // success" and "platform requested cancel" is closed atomically here.
     const revoked = state === 'succeeded' || state === 'skipped' ? ' AND cancel_requested=0' : '';
+    // A child can exit before its parent's heartbeat observes cancellation.
+    // Resolve that race on the leased row, not from the parent's exit reason.
     const rows = await q(
-      `UPDATE cimigraph_index_jobs SET state=?,phase=?,finished=${now},revision=?,failure=?,
-      progress=CASE WHEN ?='failed' THEN progress ELSE 100 END,owner=NULL,lease_until=NULL
-      WHERE ${held}${revoked} RETURNING job_id`,
+      `UPDATE cimigraph_index_jobs SET
+      state=CASE WHEN cancel_requested<>0 THEN 'cancelled' ELSE ? END,
+      phase=CASE WHEN cancel_requested<>0 THEN 'cancelled' ELSE ? END,
+      finished=${now},revision=?,failure=CASE WHEN cancel_requested<>0 THEN 'cancelled' ELSE ? END,
+      progress=CASE WHEN cancel_requested=0 AND ?='failed' THEN progress ELSE 100 END,
+      owner=NULL,lease_until=NULL WHERE ${held}${revoked} RETURNING job_id`,
       [state, state, revision, error, state, job.job_id, job.owner],
     );
     if (!rows.length)

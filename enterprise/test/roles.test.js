@@ -151,8 +151,14 @@ for (const driver of ['sqlite', 'postgres'])
         await assert.rejects(queue.complete(db.query, job, 'succeeded', randomUUID()), {
           status: 409,
         });
-        await queue.complete(db.query, job, 'cancelled');
-        assert.equal((await queue.get(kb, running.jobId)).status, 'cancelled');
+        // If the child exits on cancellation before the parent observes it,
+        // the parent can report a generic failure. The row decides the outcome.
+        await queue.complete(db.query, job, 'failed', null, 'analyze_failed');
+        const cancelled = await queue.get(kb, running.jobId);
+        assert.equal(cancelled.status, 'cancelled');
+        assert.equal(cancelled.stage, 'cancelled');
+        assert.equal(cancelled.error, 'cancelled');
+        assert.equal(cancelled.revision, null);
         const retried = await call(
           parser,
           `/api/v1/knowledge-bases/${kb}/index-jobs/${running.jobId}/retry`,
