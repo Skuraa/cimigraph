@@ -26,7 +26,7 @@ import { createKnowledgeGraph } from '@/core/graph/graph';
 // SVG layout budget: above this, only summary + on-demand expansion is served.
 const CANVAS_NODE_BUDGET = 2000;
 const CANVAS_EDGE_BUDGET = 8000;
-const belongsTo = (symbol: SymbolItem, graph: PublishedGraph) =>
+const belongsTo = (symbol: Pick<SymbolItem, 'graphId' | 'revision'>, graph: PublishedGraph) =>
   symbol.graphId === graph.graphId && symbol.revision === graph.revision;
 // Hard cap on the incremental graph even while expanding (W03 canvas budget).
 const EXPANSION_NODE_CAP = 500;
@@ -66,6 +66,7 @@ export function KnowledgeGraphExplorer() {
   // Engine communities for the incremental first screen (summary + communities
   // only; members load on demand through neighbors).
   const [communities, setCommunities] = useState<CommunityItem[]>([]);
+  const [communityOffset, setCommunityOffset] = useState<number | null>(null);
   // Full-view aggregation (W03 聚合): one super-node per community, with a
   // drill-down into a single community's members.
   const [aggregate, setAggregate] = useState(false);
@@ -188,6 +189,7 @@ export function KnowledgeGraphExplorer() {
     setMatches([]);
     setSearchOffset(null);
     setCommunities([]);
+    setCommunityOffset(null);
     setAggregate(false);
     setFocusCommunity(null);
     setError('');
@@ -197,21 +199,39 @@ export function KnowledgeGraphExplorer() {
     setRelation('');
   }
 
-  // Auxiliary panel: load the engine's communities for this revision in the
-  // background; a stale or failed listing simply leaves it empty.
-  function loadCommunities(next: PublishedGraph, ctrl: AbortController, run: number) {
+  // First page is optional background work. A user-requested continuation
+  // instead reports failures and leaves its offset available for a retry.
+  async function loadCommunities(
+    next: PublishedGraph,
+    ctrl: AbortController,
+    run: number,
+    offset = 0,
+  ) {
     if (!client) return;
-    client
-      .communities({ graphId: next.graphId, revision: next.revision, limit: 50 }, ctrl.signal)
-      .then(
-        (page) => {
-          if (run !== seq.current || page.snapshot !== next.revision) return;
-          setCommunities(
-            page.items.filter((c) => c.graphId === next.graphId && c.revision === next.revision),
-          );
+    try {
+      const page = await client.communities(
+        {
+          graphId: next.graphId,
+          revision: next.revision,
+          limit: 50,
+          ...(offset ? { offset } : {}),
         },
-        () => {},
+        ctrl.signal,
       );
+      if (run !== seq.current || ctrl.signal.aborted) return;
+      if (page.snapshot !== next.revision || !page.items.every((item) => belongsTo(item, next)))
+        throw new KnowledgeBaseError(409, 'Community page is from a different revision');
+      setCommunities((prev) => (offset ? [...prev, ...page.items] : page.items));
+      const following = offset + page.items.length;
+      const canContinue = page.hasMore && following > offset && following <= 100000;
+      setCommunityOffset(canContinue ? following : null);
+      if (page.hasMore && !canContinue)
+        setNotice(t('社区列表已截断。', 'Community listing truncated.'));
+    } catch (e) {
+      if (offset && run === seq.current && !ctrl.signal.aborted) failure(e);
+    } finally {
+      if (offset) end(ctrl);
+    }
   }
 
   async function openGraph(next: PublishedGraph) {
@@ -742,7 +762,7 @@ export function KnowledgeGraphExplorer() {
             </div>
             {communities.length > 0 && (
               <div className="mt-3 flex flex-wrap gap-2">
-                {communities.slice(0, 24).map((c) => (
+                {communities.map((c) => (
                   <button
                     key={c.id}
                     type="button"
@@ -766,6 +786,18 @@ export function KnowledgeGraphExplorer() {
                     {typeof c.symbolCount === 'number' ? ` · ${c.symbolCount}` : ''}
                   </button>
                 ))}
+                {graph && communityOffset !== null && (
+                  <button
+                    type="button"
+                    className={button}
+                    disabled={busy}
+                    onClick={() =>
+                      void loadCommunities(graph, begin(), seq.current, communityOffset)
+                    }
+                  >
+                    {t('加载更多社区', 'Load more communities')}
+                  </button>
+                )}
               </div>
             )}
             {matches.length > 0 && (
