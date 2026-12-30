@@ -450,10 +450,14 @@ export async function loadPublishedGraph(
     signal,
     onProgress,
     maxRecords = DEFAULT_MAX_RECORDS,
+    maxNodes = maxRecords,
+    maxEdges = maxRecords,
   }: {
     signal?: AbortSignal;
     onProgress?: (loaded: number, total: number | null) => void;
     maxRecords?: number;
+    maxNodes?: number;
+    maxEdges?: number;
   } = {},
 ): Promise<PublishedGraphData> {
   const nodes: GraphNode[] = [];
@@ -468,6 +472,8 @@ export async function loadPublishedGraph(
     for (const record of page) {
       if (++loaded > maxRecords) throw new KnowledgeBaseError(413, 'Graph too large');
       if (record.type === 'node') {
+        if (nodes.length >= maxNodes)
+          throw new KnowledgeBaseError(413, 'Graph node budget exceeded');
         nodes.push({
           id: record.data.id,
           // Published labels come from the engine's node tables; the wire type
@@ -476,6 +482,8 @@ export async function loadPublishedGraph(
           properties: (record.data.properties ?? {}) as GraphNode['properties'],
         });
       } else {
+        if (relationships.length >= maxEdges)
+          throw new KnowledgeBaseError(413, 'Graph edge budget exceeded');
         const data = record.data;
         // Published relationships carry no stable row id; derive one so the
         // graph store's dedup key survives parallel edges between the same pair.

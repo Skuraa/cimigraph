@@ -23,6 +23,9 @@ import { createKnowledgeGraph } from '@/core/graph/graph';
 
 // SVG layout budget: above this, only summary + on-demand expansion is served.
 const CANVAS_NODE_BUDGET = 2000;
+const CANVAS_EDGE_BUDGET = 8000;
+const belongsTo = (symbol: SymbolItem, graph: PublishedGraph) =>
+  symbol.graphId === graph.graphId && symbol.revision === graph.revision;
 // Hard cap on the incremental graph even while expanding (W03 canvas budget).
 const EXPANSION_NODE_CAP = 500;
 const SEARCH_LIMIT = 20;
@@ -125,6 +128,7 @@ export function KnowledgeGraphExplorer() {
     setActive(0);
     setNotice('');
     setError('');
+    setBusy(false);
     setMode({ kind: 'pick' });
   }
 
@@ -135,13 +139,25 @@ export function KnowledgeGraphExplorer() {
     const run = seq.current;
     setGraph(next);
     try {
-      const sum = await client.summary(ctrl.signal);
-      if (run !== seq.current) return;
-      setSummary(sum);
-      const total = sum.graphs.find((g) => g.graphId === next.graphId)?.nodes ?? 0;
-      if (total <= CANVAS_NODE_BUDGET) {
+      const counts =
+        summary?.graphs.find((g) => g.graphId === next.graphId && g.revision === next.revision) ??
+        next.stats;
+      if (
+        counts &&
+        Number.isSafeInteger(counts.nodes) &&
+        Number.isSafeInteger(counts.edges) &&
+        counts.nodes >= 0 &&
+        counts.edges >= 0 &&
+        counts.nodes <= CANVAS_NODE_BUDGET &&
+        counts.edges <= CANVAS_EDGE_BUDGET
+      ) {
         setMode({ kind: 'loading' });
-        const data = await loadPublishedGraph(client, next, { signal: ctrl.signal });
+        const data = await loadPublishedGraph(client, next, {
+          signal: ctrl.signal,
+          maxRecords: CANVAS_NODE_BUDGET + CANVAS_EDGE_BUDGET,
+          maxNodes: CANVAS_NODE_BUDGET,
+          maxEdges: CANVAS_EDGE_BUDGET,
+        });
         if (run !== seq.current) return;
         const whole = createKnowledgeGraph();
         for (const n of data.nodes) whole.addNode(n);
@@ -152,16 +168,28 @@ export function KnowledgeGraphExplorer() {
       } else {
         setMode({ kind: 'incremental' });
         setNotice(
-          t(
-            `大图（${total} 节点）：先搜索符号，再按需展开邻域。`,
-            `Large graph (${total} nodes): search a symbol, then expand on demand.`,
-          ),
+          counts
+            ? t(
+                `大图（${counts.nodes} 节点） · ${counts.edges} 边：先搜索符号，再按需展开邻域。`,
+                `Large graph (${counts.nodes} nodes) · ${counts.edges} edges: search, then expand on demand.`,
+              )
+            : t('未提供整图规模，只按需展开。', 'Graph size is unavailable. Expand on demand.'),
         );
       }
     } catch (e) {
       if (run === seq.current && !ctrl.signal.aborted) {
-        setMode({ kind: 'pick' });
-        failure(e);
+        if (e instanceof KnowledgeBaseError && e.status === 413) {
+          setMode({ kind: 'incremental' });
+          setNotice(
+            t(
+              '超过整图预算，只按需展开。',
+              'Graph exceeds the full-view budget. Expand on demand.',
+            ),
+          );
+        } else {
+          setMode({ kind: 'pick' });
+          failure(e);
+        }
       }
     } finally {
       end(ctrl);
@@ -169,16 +197,23 @@ export function KnowledgeGraphExplorer() {
   }
 
   async function search() {
-    if (!client || !term.trim()) return;
+    if (!client || !graph || !term.trim()) return;
     const ctrl = begin();
     const run = seq.current;
+    setMatches([]);
     try {
       const page = await client.searchSymbols(
-        { graphId: graph?.graphId, query: term.trim(), limit: SEARCH_LIMIT },
+        {
+          graphId: graph.graphId,
+          revision: graph.revision,
+          query: term.trim(),
+          limit: SEARCH_LIMIT,
+        },
         ctrl.signal,
       );
       if (run !== seq.current) return;
-      if ('status' in page) throw new KnowledgeBaseError(409, 'ambiguous');
+      if (page.snapshot !== graph.revision || !page.items.every((item) => belongsTo(item, graph)))
+        throw new KnowledgeBaseError(409, 'Symbol page is from a different revision');
       setMatches(page.items);
     } catch (e) {
       if (run === seq.current && !ctrl.signal.aborted) failure(e);
@@ -188,15 +223,22 @@ export function KnowledgeGraphExplorer() {
   }
 
   async function expand(symbol: SymbolItem) {
-    if (!client) return;
+    if (!client || !graph || !belongsTo(symbol, graph)) return;
     const ctrl = begin();
     const run = seq.current;
     try {
       const hood = await client.neighbors(
-        { graphId: symbol.graphId, uid: symbol.id, limit: 50 },
+        { graphId: graph.graphId, revision: graph.revision, uid: symbol.id, limit: 50 },
         ctrl.signal,
       );
       if (run !== seq.current) return;
+      if (
+        hood.snapshot !== graph.revision ||
+        !belongsTo(hood.anchor, graph) ||
+        hood.anchor.id !== symbol.id ||
+        !hood.edges.every((edge) => belongsTo(edge.node, graph))
+      )
+        throw new KnowledgeBaseError(409, 'Neighbor page is from a different revision');
       setEdges((prev) => {
         const seen = new Set(prev.map((e) => `${e.direction}:${e.type}:${e.node.id}`));
         const merged = [
@@ -297,6 +339,8 @@ export function KnowledgeGraphExplorer() {
           onSubmit={(e) => {
             e.preventDefault();
             resetBrowse();
+            setGraphs([]);
+            setSummary(null);
             void loadGraphs();
           }}
           className="grid gap-4 rounded-xl border border-border-default bg-elevated p-5 sm:grid-cols-[1fr_1fr_auto]"
@@ -324,6 +368,8 @@ export function KnowledgeGraphExplorer() {
               value={token}
               onChange={(e) => {
                 resetBrowse();
+                setGraphs([]);
+                setSummary(null);
                 setToken(e.target.value);
               }}
             />
@@ -350,7 +396,9 @@ export function KnowledgeGraphExplorer() {
         {graphs.length > 0 && (
           <section className="mt-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
             {graphs.map((g) => {
-              const s = summary?.graphs.find((x) => x.graphId === g.graphId);
+              const s =
+                summary?.graphs.find((x) => x.graphId === g.graphId && x.revision === g.revision) ??
+                g.stats;
               return (
                 <button
                   key={g.graphId}
@@ -401,6 +449,7 @@ export function KnowledgeGraphExplorer() {
                     type="button"
                     className="flex w-full items-center justify-between border-b border-border-default px-4 py-3 text-left text-sm last:border-0 hover:bg-hover"
                     onClick={() => {
+                      stop();
                       setEdges([]);
                       setAnchor(null);
                       setActive(0);
@@ -462,7 +511,7 @@ export function KnowledgeGraphExplorer() {
                 })}
               {mode.kind === 'full' &&
                 full &&
-                full.relationships.slice(0, 8000).map((r, i) => {
+                full.relationships.map((r, i) => {
                   const a = position.get(r.sourceId),
                     b = position.get(r.targetId);
                   return a && b ? (
