@@ -34,7 +34,7 @@ for (const driver of ['sqlite', 'postgres'])
         id = randomUUID(),
         sourceId = randomUUID();
       const root = mkdtempSync(join(tmpdir(), 'cimigraph-snapshots-'));
-      const snapshots = Array.from({ length: 8 }, () => randomUUID());
+      const snapshots = Array.from({ length: 12 }, () => randomUUID());
       for (const snapshot of snapshots) mkdirSync(join(root, snapshot));
       process.env.CIMIGRAPH_SNAPSHOT_ROOT = root;
       const db = await openDatabase(opts);
@@ -56,7 +56,7 @@ for (const driver of ['sqlite', 'postgres'])
         delete process.env.CIMIGRAPH_SNAPSHOT_ROOT;
         for (const table of ['snapshot_reads', 'snapshot_claims', 'retired_indexes'])
           await db.query(
-            'DELETE FROM cimigraph_' + table + ' WHERE snapshot_id IN (?,?,?,?,?,?,?,?)',
+            `DELETE FROM cimigraph_${table} WHERE snapshot_id IN (${snapshots.map(() => '?').join(',')})`,
             snapshots,
           );
         await db.query('DELETE FROM cimigraph_graphs WHERE kb_id=?', [kb]);
@@ -124,6 +124,121 @@ for (const driver of ['sqlite', 'postgres'])
         },
       );
 
+      if (driver === 'postgres')
+        await t.test('a waiting reclaimer sees the reader commit its lease', async () => {
+          const snapshot = snapshots[8];
+          await db.query('INSERT INTO cimigraph_retired_indexes VALUES (?,1)', [snapshot]);
+          const gate = Promise.withResolvers();
+          let pid;
+          const acquiring = reads.acquire(snapshot, async (q) => {
+            [{ pid }] = await q('SELECT pg_backend_pid() AS pid');
+            await gate.promise;
+          });
+          acquiring.catch(() => {});
+          let pruning;
+          try {
+            await until(() => pid !== undefined);
+            pruning = prune();
+            pruning.catch(() => {});
+            // Wait for a real database lock conflict, not a timed guess that
+            // prune has reached the advisory lock before acquisition commits.
+            await until(async () =>
+              Boolean(
+                (
+                  await db.query(
+                    `SELECT 1 FROM pg_locks held JOIN pg_locks waiting
+                     USING (locktype, database, classid, objid, objsubid)
+                     WHERE held.pid=? AND held.locktype='advisory'
+                       AND held.granted AND NOT waiting.granted`,
+                    [pid],
+                  )
+                ).length,
+              ),
+            );
+            gate.resolve();
+            await acquiring;
+            assert.deepEqual(await pruning, []);
+            assert.equal(await leases(snapshot), 1);
+          } finally {
+            gate.resolve();
+            const reader = await acquiring.catch(() => {});
+            await pruning?.catch(() => {});
+            if (reader) await reads.release(snapshot, reader);
+          }
+          assert.deepEqual(await prune(), [snapshot]);
+          await jobs.reclaimed(snapshot);
+        });
+
+      if (driver === 'postgres') {
+        // Interpose on the candidate statement while preserving the real
+        // transaction and connection for every SQL statement under test.
+        const observedPruner = (candidates, locking = () => {}) =>
+          indexQueue(
+            {
+              ...db,
+              transaction: (fn) =>
+                db.transaction((q) =>
+                  fn(async (sql, params) => {
+                    const rows = await q(sql, params);
+                    if (sql.includes('pg_advisory_xact_lock')) locking(params[0]);
+                    if (
+                      sql.includes('FROM cimigraph_retired_indexes r') &&
+                      sql.includes('LIMIT 50')
+                    )
+                      return candidates(rows);
+                    return rows;
+                  }),
+                ),
+            },
+            () => {},
+          );
+
+        await t.test('reclaimers lock overlapping candidates in the same order', async () => {
+          const ids = snapshots.slice(9, 11).sort();
+          for (const snapshot of ids)
+            await db.query('INSERT INTO cimigraph_retired_indexes VALUES (?,1)', [snapshot]);
+          const order = [];
+          // Ties in the candidate list can come back in either order from
+          // concurrent sessions. They must not dictate advisory lock order.
+          const pruner = observedPruner(
+            (rows) =>
+              rows
+                .filter((row) => ids.includes(row.snapshot_id))
+                .sort((a, b) => (a.snapshot_id < b.snapshot_id ? 1 : -1)),
+            (snapshot) => order.push(snapshot),
+          );
+          try {
+            assert.deepEqual((await pruner.prune()).map((row) => row.snapshot_id).sort(), ids);
+            assert.deepEqual(order, ids);
+          } finally {
+            for (const snapshot of ids) await jobs.reclaimed(snapshot);
+          }
+        });
+
+        await t.test('a stale candidate cannot recreate a completed claim', async () => {
+          const snapshot = snapshots[11];
+          await db.query('INSERT INTO cimigraph_retired_indexes VALUES (?,1)', [snapshot]);
+          const stale = observedPruner(async (rows) => {
+            const selected = rows.filter((row) => row.snapshot_id === snapshot);
+            assert.equal(selected.length, 1);
+            assert.deepEqual(await prune(), [snapshot]);
+            await jobs.reclaimed(snapshot);
+            return selected;
+          });
+          try {
+            assert.deepEqual(await stale.prune(), []);
+            assert.deepEqual(
+              await db.query('SELECT 1 FROM cimigraph_snapshot_claims WHERE snapshot_id=?', [
+                snapshot,
+              ]),
+              [],
+            );
+          } finally {
+            await jobs.reclaimed(snapshot);
+          }
+        });
+      }
+
       await t.test('a completed read releases its lease', async () => {
         const third = snapshots[2];
         const released = join(root, 'released');
@@ -180,7 +295,7 @@ for (const driver of ['sqlite', 'postgres'])
       await t.test(
         'failed readers release their lease; expired leases do not block reclamation',
         async () => {
-          const sixth = snapshots[5];
+          const sixth = snapshots[6];
           await publish(sixth);
           await assert.rejects(
             nativeQuery(store, reads, kb, 'read_file', { graphId: id }, { worker }),
@@ -198,11 +313,24 @@ for (const driver of ['sqlite', 'postgres'])
             Date.now() + 60000,
           ]);
           assert.deepEqual(await prune(), []);
+          // A lease abandoned for more than a day is swept with the same pass.
+          await db.query('INSERT INTO cimigraph_snapshot_reads VALUES (?,?,?)', [
+            snapshots[7],
+            'abandoned',
+            Date.now() - 90000000,
+          ]);
           await db.query(
             'UPDATE cimigraph_snapshot_reads SET expires=? WHERE snapshot_id=? AND reader=?',
             [Date.now() - 60000, sixth, 'crashed'],
           );
           assert.deepEqual(await prune(), [sixth]);
+          assert.deepEqual(
+            await db.query(
+              'SELECT reader FROM cimigraph_snapshot_reads WHERE snapshot_id=? AND reader=?',
+              [snapshots[7], 'abandoned'],
+            ),
+            [],
+          );
           await jobs.reclaimed(sixth);
           for (const table of ['snapshot_reads', 'snapshot_claims', 'retired_indexes'])
             assert.deepEqual(
