@@ -450,13 +450,17 @@ export function indexQueue(db, policy = sourcePolicy(process.env.CIMIGRAPH_INDEX
              SELECT DISTINCT graph_id FROM cimigraph_index_jobs WHERE state='running'
            ), running_kb AS (
              SELECT kb_id,COUNT(*) AS n FROM cimigraph_index_jobs WHERE state='running' GROUP BY kb_id
+           ), last_claim AS (
+             SELECT kb_id,MAX(started) AS last_started FROM cimigraph_index_jobs
+             WHERE started IS NOT NULL GROUP BY kb_id
            )
            SELECT j.job_id,s.git_url,s.branch FROM cimigraph_index_jobs j
            JOIN cimigraph_sources s ON s.graph_id=j.graph_id AND s.kb_id=j.kb_id AND s.source_id=j.source_id
            LEFT JOIN running_graphs g ON g.graph_id=j.graph_id
            LEFT JOIN running_kb r ON r.kb_id=j.kb_id
+           LEFT JOIN last_claim c ON c.kb_id=j.kb_id
            WHERE j.state='queued' AND g.graph_id IS NULL AND coalesce(r.n,0) < ?
-           ORDER BY j.created,j.job_id LIMIT 1`,
+           ORDER BY coalesce(c.last_started,0),j.created,j.job_id LIMIT 1`,
           [config.max_per_kb],
         );
         if (!next) return;

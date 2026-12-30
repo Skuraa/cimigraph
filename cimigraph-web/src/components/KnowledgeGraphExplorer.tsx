@@ -1,6 +1,8 @@
+import { PublishedFileTree } from './PublishedFileTree';
+import { PublishedMap } from './PublishedMap';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Layers, Network, Search, X } from '@/lib/lucide-icons';
+import { Layers, Network, Search, Settings, X } from '@/lib/lucide-icons';
 import {
   createKnowledgeBaseClient,
   isKnowledgeBaseId,
@@ -53,6 +55,7 @@ export function KnowledgeGraphExplorer() {
   const t = (cn: string, en: string) => (zh ? cn : en);
   const [kb, setKb] = useState(() => new URLSearchParams(location.search).get('kb') ?? '');
   const [token, setToken] = useState('');
+  const [showConnection, setShowConnection] = useState(false);
   const [graphs, setGraphs] = useState<PublishedGraph[]>([]);
   const [cursor, setCursor] = useState<string | null>(null);
   const [searchTruncated, setSearchTruncated] = useState(false);
@@ -315,6 +318,7 @@ export function KnowledgeGraphExplorer() {
           graphId: graph.graphId,
           revision: graph.revision,
           query: term.trim(),
+          includeTests: withTests,
           limit: SEARCH_LIMIT,
           ...(offset ? { offset } : {}),
         },
@@ -597,20 +601,36 @@ export function KnowledgeGraphExplorer() {
     'rounded-lg border border-border-default px-4 py-2 text-sm text-text-primary hover:bg-hover disabled:opacity-50';
 
   return (
-    <main className="min-h-screen bg-void px-5 pb-20 text-text-primary">
-      <header className="mx-auto flex max-w-6xl items-center justify-between border-b border-border-default py-5">
+    <main className="min-h-screen bg-deep pb-12 text-text-primary">
+      <header className="flex min-h-16 items-center justify-between border-b border-border-default bg-surface px-4 sm:px-6">
         <a href="./" className="flex items-center gap-3 font-semibold">
           <span className="rounded-lg bg-violet-600 p-2">
             <Network size={18} />
           </span>
           cimigraph
         </a>
-        <span className="text-sm text-text-secondary">
-          {t('知识库 / 图谱浏览', 'Knowledge base / Graph browser')}
-        </span>
+        <div className="flex items-center gap-3">
+          <span className="hidden text-xs text-text-secondary sm:block">
+            {t('知识库 · 图谱工作台', 'Knowledge base · Graph workspace')}
+          </span>
+          {graph && (
+            <button
+              type="button"
+              aria-expanded={showConnection}
+              aria-controls="graph-connection"
+              className="flex items-center gap-2 rounded-lg border border-border-default px-3 py-1.5 text-xs hover:bg-hover"
+              onClick={() => setShowConnection(!showConnection)}
+            >
+              <Settings size={14} />
+              {t('连接设置', 'Connection settings')}
+            </button>
+          )}
+        </div>
       </header>
-      <div className="mx-auto max-w-6xl pt-8">
+      <div className="mx-auto max-w-[1800px] px-3 pt-4 sm:px-6">
         <form
+          id="graph-connection"
+          hidden={Boolean(graph) && !showConnection}
           onSubmit={(e) => {
             e.preventDefault();
             resetBrowse();
@@ -618,7 +638,7 @@ export function KnowledgeGraphExplorer() {
             setCursor(null);
             void loadGraphs();
           }}
-          className="grid gap-4 rounded-xl border border-border-default bg-elevated p-5 sm:grid-cols-[1fr_1fr_auto]"
+          className="gap-3 rounded-xl border border-border-default bg-surface p-3 not-hidden:grid sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]"
         >
           <label className="grid gap-2 text-xs text-text-secondary">
             {t('知识库 ID', 'Knowledge base ID')}
@@ -677,7 +697,7 @@ export function KnowledgeGraphExplorer() {
           </p>
         )}
         {graphs.length > 0 && (
-          <section className="mt-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          <section className="mt-4 flex flex-wrap gap-2">
             {graphs.map((g) => {
               const s = g.stats;
               return (
@@ -686,11 +706,11 @@ export function KnowledgeGraphExplorer() {
                   type="button"
                   disabled={!client}
                   onClick={() => void openGraph(g)}
-                  className={`rounded-xl border p-4 text-left hover:bg-hover disabled:opacity-50 ${
-                    graph?.graphId === g.graphId ? 'border-accent' : 'border-border-default'
+                  className={`rounded-lg border bg-surface px-3 py-2 text-left hover:bg-hover disabled:opacity-50 ${
+                    graph?.graphId === g.graphId ? 'border-violet-400/80 bg-violet-500/10' : 'border-border-default'
                   }`}
                 >
-                  <span className="block font-medium">{g.name}</span>
+                  <span className="block text-sm font-medium">{g.name}</span>
                   <span className="mt-1 block text-xs break-all text-text-secondary">
                     {g.graphId} ·{' '}
                     {s
@@ -713,6 +733,12 @@ export function KnowledgeGraphExplorer() {
           </section>
         )}
 
+        {graph && client && (mode.kind === 'full' || mode.kind === 'incremental') && (
+          <div key={graph.graphId + graph.revision} className="mt-4 grid items-start gap-3 lg:grid-cols-[272px_minmax(0,1fr)] xl:grid-cols-[296px_minmax(0,1fr)]">
+            <PublishedFileTree graph={graph} client={client} zh={zh} />
+            <PublishedMap graph={graph} client={client} zh={zh} />
+          </div>
+        )}
         {mode.kind === 'incremental' && (
           <section className="mt-6">
             <form
@@ -744,7 +770,13 @@ export function KnowledgeGraphExplorer() {
                   type="checkbox"
                   checked={withTests}
                   disabled={busy}
-                  onChange={(e) => setWithTests(e.target.checked)}
+                  onChange={(e) => {
+                    stop();
+                    setMatches([]);
+                    setSearchOffset(null);
+                    setSearchTruncated(false);
+                    setWithTests(e.target.checked);
+                  }}
                 />
                 {t('包含测试代码', 'Include test code')}
               </label>

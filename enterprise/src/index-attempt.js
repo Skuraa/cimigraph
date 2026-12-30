@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+import { createReadStream, readFileSync, writeFileSync } from 'node:fs';
 // One disposable process per attempt. Only the parent renews the lease; this
 // process runs the engine orchestrator directly (no CLI subprocess), so the
 // executor depends on the engine library, not on the CLI entry point.
@@ -9,6 +11,12 @@ import { openDatabase } from './database.js';
 import { catalog } from './catalog.js';
 import { indexQueue, sourcePolicy } from './index-queue.js';
 import { exportRecords } from './export-records.js';
+
+async function digestIndex(path) {
+  const hash = createHash('sha256');
+  for await (const chunk of createReadStream(path)) hash.update(chunk);
+  return hash.digest('hex');
+}
 
 async function execute(db, job, home) {
   const policy = sourcePolicy(process.env.CIMIGRAPH_INDEX_SOURCES);
@@ -75,7 +83,28 @@ async function execute(db, job, home) {
   const { storagePath, lbugPath } = getStoragePaths(repo);
   const priorDir = previous && join(previous, '.cimigraph');
   const base = reuse && (await loadMeta(priorDir));
+  const pdg = process.env.CIMIGRAPH_INDEX_PDG === '1';
+  const engine = JSON.parse(readFileSync(new URL('../../cimigraph/package.json', import.meta.url)));
+  const settings = JSON.stringify({
+    version: engine.version,
+    pdg,
+    maxFileSize: process.env.CIMIGRAPH_MAX_FILE_SIZE ?? null,
+    skipFts: process.env.CIMIGRAPH_SKIP_FTS ?? null,
+  });
+  let intact = false;
+  if (base) {
+    try {
+      const manifest = JSON.parse(readFileSync(join(priorDir, 'enterprise-snapshot.json'), 'utf8'));
+      intact =
+        manifest.settings === settings &&
+        !git('-C', previous, 'diff-files', '--name-only', '--') &&
+        manifest.digest === (await digestIndex(join(priorDir, 'lbug')));
+    } catch {
+      // Snapshots without a manifest or with unreadable files require a fresh build.
+    }
+  }
   const verified =
+    intact &&
     base &&
     base.lastCommit === old.lastCommit &&
     base.repoPath === previous &&
@@ -84,6 +113,7 @@ async function execute(db, job, home) {
   const ref = 'refs/heads/' + branch;
   if (
     verified &&
+    old.completeFileManifest &&
     git('ls-remote', '--refs', '--', mirror || url, ref).split('\t')[0] === old.lastCommit
   ) {
     const commit = old.lastCommit;
@@ -151,7 +181,7 @@ async function execute(db, job, home) {
       skipSkills: true,
       refreshCounts: true,
       registryName: job.owner,
-      pdg: process.env.CIMIGRAPH_INDEX_PDG === '1',
+      pdg,
       primaryWorktreeBranch: branch,
       defaultBranch: getDefaultBranch(repo) ?? 'main',
       routeHookConfig: {
@@ -183,17 +213,25 @@ async function execute(db, job, home) {
   const meta = await loadMeta(analysis.storagePath || storagePath);
   if (!meta || meta.lastCommit !== commit || getIndexIncompleteReasons(meta).length)
     throw new Error('Incomplete index');
+  async function* sealedRecords() {
+    yield* exportRecords(lbugPath);
+    writeFileSync(
+      join(storagePath, 'enterprise-snapshot.json'),
+      JSON.stringify({ settings, digest: await digestIndex(lbugPath) }),
+    );
+  }
   await queue.heartbeat(job, 'publish', 85);
   await store.publish(
     kb,
     id,
     { name: old?.name || id, lastCommit: commit, indexedAt: meta.indexedAt, stats: meta.stats },
-    exportRecords(lbugPath),
+    sealedRecords(),
     old?.revision,
     {
       snapshotId: job.owner,
       sourceId: job.source_id,
       fromIndex: true,
+      trackedPaths: entries.filter(Boolean).map((entry) => entry.slice(entry.indexOf('\t') + 1)),
       async onPublish(q, revision) {
         // If another worker reclaimed this job, roll back the pointer switch or delta with the job update.
         await queue.complete(q, job, 'succeeded', revision);

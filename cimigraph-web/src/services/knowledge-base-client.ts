@@ -253,6 +253,7 @@ export function createKnowledgeBaseClient(knowledgeBaseId: string, token = '') {
     async *graphPages(
       graph: Pick<PublishedGraph, 'graphId' | 'revision' | 'pages'>,
       signal?: AbortSignal,
+      { parallel = false }: { parallel?: boolean } = {},
     ) {
       const path = graphPath(graph.graphId);
       const params = new URLSearchParams({ revision: segment(graph.revision) });
@@ -260,13 +261,40 @@ export function createKnowledgeBaseClient(knowledgeBaseId: string, token = '') {
       if (!Number.isSafeInteger(pages) || pages < 1 || pages > 2147483647) {
         throw new KnowledgeBaseError(502, 'Invalid graph page count');
       }
-      for (let page = 0; page < pages; page++) {
-        yield await request<PublishedGraphRecord[]>(
-          `${path}/pages/${page}?${params}`,
-          'GET',
-          signal,
+      const batchSize = parallel ? 6 : 1;
+      for (let start = 0; start < pages; start += batchSize) {
+        const count = Math.min(batchSize, pages - start);
+        const batch = await Promise.all(
+          Array.from({ length: count }, (_, index) =>
+            request<PublishedGraphRecord[]>(
+              `${path}/pages/${start + index}?${params}`,
+              'GET',
+              parallel
+                ? AbortSignal.any([...(signal ? [signal] : []), AbortSignal.timeout(30_000)])
+                : signal,
+            ),
+          ),
         );
+        yield* batch;
       }
+    },
+    tree(
+      graph: PublishedGraph,
+      options: { path: string; search: string; offset: number },
+      signal?: AbortSignal,
+    ) {
+      const query = new URLSearchParams({
+        revision: graph.revision,
+        path: options.path,
+        search: options.search,
+        offset: String(options.offset),
+      });
+      return request<{
+        revision: string;
+        complete: boolean;
+        items: { path: string; type: 'directory' | 'file' }[];
+        nextOffset: number | null;
+      }>(graphPath(graph.graphId) + '/tree?' + query, 'GET', signal);
     },
     searchSymbols(body: Scope & ProjectionPage & { query: string }, signal?: AbortSignal) {
       return request<SymbolPage>('/symbols/search', 'POST', signal, body);

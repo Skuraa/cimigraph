@@ -233,7 +233,7 @@ export function createApi(db, tokens, policy, roles = {}) {
       }
       const route =
         (req.method === 'GET' ? queryRole : indexRole) &&
-        /^\/api\/v1\/knowledge-bases\/([^/]+)\/graphs(?:\/([^/]+)(?:\/pages\/(\d+))?)?$/.exec(
+        /^\/api\/v1\/knowledge-bases\/([^/]+)\/graphs(?:\/([^/]+)(?:\/pages\/(\d+)|\/(tree))?)?$/.exec(
           url.pathname,
         );
       if (!route) throw new ApiError(404, 'Route not found');
@@ -249,6 +249,37 @@ export function createApi(db, tokens, policy, roles = {}) {
           const after = params.has('cursor') ? identifier(params.get('cursor')) : '';
           return send(res, 200, await store.list(kb, after, limit));
         }
+        if (route[4]) {
+          const path = params.get('path') ?? '';
+          const search = (params.get('search') ?? '').trim().toLowerCase();
+          const offset = Number(params.get('offset') ?? '0');
+          const limit = Number(params.get('limit') ?? '100');
+          if (
+            path.length > 4096 ||
+            path.includes('\0') ||
+            (path && path.split('/').some((part) => !part || part === '.' || part === '..')) ||
+            search.length > 256 ||
+            !Number.isSafeInteger(offset) ||
+            offset < 0 ||
+            !Number.isInteger(limit) ||
+            limit < 1 ||
+            limit > 200
+          )
+            throw new ApiError(400, 'Invalid tree query');
+          return send(
+            res,
+            200,
+            await store.tree(
+              kb,
+              id,
+              identifier(params.get('revision')),
+              path,
+              offset,
+              limit,
+              search,
+            ),
+          );
+        }
         if (route[3]) {
           const page = Number(route[3]);
           if (page > 2147483647) throw new ApiError(400, 'Invalid page');
@@ -258,7 +289,7 @@ export function createApi(db, tokens, policy, roles = {}) {
         res.setHeader('ETag', '"' + graph.revision + '"');
         return send(res, 200, graph);
       }
-      if (!id || route[3]) throw new ApiError(405, 'Method not allowed');
+      if (!id || route[3] || route[4]) throw new ApiError(405, 'Method not allowed');
       const revision = ifMatch(req);
       if (req.method === 'PUT') {
         const { info, records } = await readGraph(req);

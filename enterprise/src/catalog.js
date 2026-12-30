@@ -7,12 +7,22 @@ import { randomUUID } from 'node:crypto';
 import { ApiError, identifier } from './api-error.js';
 export { ApiError, identifier };
 
+function indexedPath(data) {
+  const path = data.properties?.filePath ?? data.filePath;
+  return typeof path === 'string' &&
+    path.split('/').every((part) => part && part !== '.' && part !== '..')
+    ? path
+    : null;
+}
+
 function describe(row) {
+  const metadata = JSON.parse(row.metadata);
+  delete metadata.fileManifest;
   return {
     knowledgeBaseId: row.kb_id,
     graphId: row.graph_id,
     revision: row.revision,
-    ...JSON.parse(row.metadata),
+    ...metadata,
   };
 }
 
@@ -51,6 +61,51 @@ export function catalog(db) {
       if (!row.payload) throw new ApiError(404, 'Page not found');
       return row.payload;
     },
+    async tree(kb, id, revision, path, offset, limit, search) {
+      const [row] = await db.query(
+        'SELECT revision,metadata FROM cimigraph_graphs WHERE kb_id=? AND graph_id=?',
+        [kb, id],
+      );
+      if (!row) throw new ApiError(404, 'Graph not found');
+      if (row.revision !== revision) throw new ApiError(409, 'Graph changed. Refresh metadata.');
+      const metadata = JSON.parse(row.metadata);
+      let manifest = metadata.fileManifest;
+      if (!manifest) {
+        const files = new Set();
+        for (let page = 0; page < metadata.pages; page++) {
+          for (const { type, data } of JSON.parse(await this.page(kb, id, revision, page))) {
+            const file = type === 'node' && indexedPath(data);
+            if (file) files.add(file);
+          }
+        }
+        manifest = { complete: false, paths: [...files] };
+      }
+      const entries = new Map();
+      const prefix = path ? path + '/' : '';
+      for (const file of manifest.paths) {
+        if (search) {
+          if (file.toLowerCase().includes(search)) entries.set(file, 'file');
+          continue;
+        }
+        if (!file.startsWith(prefix)) continue;
+        const rest = file.slice(prefix.length);
+        const slash = rest.indexOf('/');
+        if (rest)
+          entries.set(
+            slash < 0 ? file : prefix + rest.slice(0, slash),
+            slash < 0 ? 'file' : 'directory',
+          );
+      }
+      const ordered = [...entries.keys()].sort();
+      return {
+        revision,
+        complete: manifest.complete,
+        items: ordered
+          .slice(offset, offset + limit)
+          .map((path) => ({ path, type: entries.get(path) })),
+        nextOffset: offset + limit < ordered.length ? offset + limit : null,
+      };
+    },
     async remove(kb, id, revision) {
       return db.transaction(async (query) => {
         await lockGraph(db, query, id);
@@ -70,7 +125,7 @@ export function catalog(db) {
         if (!rows.length) throw new ApiError(412, 'Graph missing or revision changed');
         await retireVersion(db, query, rows[0].storage_id);
         const meta = JSON.parse(rows[0].metadata);
-        if (meta.sourceId && meta.snapshotId) await retireSnapshot(db, query, meta.snapshotId);
+        if (meta.snapshotId) await retireSnapshot(db, query, meta.snapshotId);
       });
     },
     async publish(
@@ -79,7 +134,7 @@ export function catalog(db) {
       info,
       records,
       expectedRevision,
-      { snapshotId, fromIndex = false, sourceId, onPublish } = {},
+      { snapshotId, fromIndex = false, sourceId, onPublish, trackedPaths } = {},
     ) {
       identifier(kb);
       identifier(id);
@@ -145,6 +200,7 @@ export function catalog(db) {
           bytes = 0;
           chunk = [];
         }
+        const indexedPaths = new Set();
         for await (const record of records) {
           const { type, data } = record ?? {};
           const valid = (str) => typeof str === 'string' && str.length > 0 && !str.includes('\0');
@@ -154,6 +210,8 @@ export function catalog(db) {
               if (value != null && (typeof value !== 'string' || value.includes('\0')))
                 throw new ApiError(400, 'Invalid ' + field);
             }
+            const path = indexedPath(data);
+            if (path) indexedPaths.add(path);
             stats.nodes++;
           } else if (
             type === 'relationship' &&
@@ -184,8 +242,13 @@ export function catalog(db) {
           pages,
           indexVersion: 1,
           lineBase: fromIndex ? 0 : 1,
+          ...(trackedPaths !== undefined ? { completeFileManifest: true } : {}),
           ...(sourceId ? { sourceId } : {}),
           ...(snapshotId ? { snapshotId } : {}),
+        };
+        const fileManifest = {
+          complete: trackedPaths !== undefined,
+          paths: trackedPaths ?? [...indexedPaths],
         };
         return await db.transaction(async (query) => {
           await lockGraph(db, query, id);
@@ -196,7 +259,7 @@ export function catalog(db) {
               'UPDATE cimigraph_graphs SET revision=?,metadata=?,storage_id=? WHERE graph_id=? AND kb_id=? AND revision=? RETURNING graph_id',
               [
                 revision,
-                JSON.stringify(metadata),
+                JSON.stringify({ ...metadata, fileManifest }),
                 patch?.storage ?? storage,
                 id,
                 kb,
@@ -205,13 +268,13 @@ export function catalog(db) {
             );
             if (!rows.length) throw new ApiError(412, 'Graph revision conflict');
             const meta = JSON.parse(old.metadata);
-            if (meta.sourceId && meta.snapshotId) await retireSnapshot(db, query, meta.snapshotId);
+            if (meta.snapshotId) await retireSnapshot(db, query, meta.snapshotId);
             if (patch) await patch.apply(query);
             else await retireVersion(db, query, old.storage_id);
           } else {
             await query(
               'INSERT INTO cimigraph_graphs(graph_id,kb_id,revision,metadata,storage_id) VALUES (?,?,?,?,?)',
-              [id, kb, revision, JSON.stringify(metadata), storage],
+              [id, kb, revision, JSON.stringify({ ...metadata, fileManifest }), storage],
             );
           }
           if (onPublish) await onPublish(query, revision);

@@ -98,7 +98,11 @@ const projectionTools = [
       path: `/api/v1/knowledge-bases/${kb}/symbols/search`,
       body: strip(a, ['kb']),
     }),
-    { query: { type: 'string', description: 'Symbol name (substring, or exact with exact=true)' } },
+    {
+      query: { type: 'string', description: 'Symbol name (substring, or exact with exact=true)' },
+      includeTests: { type: 'boolean' },
+      exact: { type: 'boolean' },
+    },
     ['query'],
   ],
   [

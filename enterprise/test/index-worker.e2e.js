@@ -200,6 +200,22 @@ test(
     await worker();
     assert.equal((await client.status(manual.jobId)).strategy, 'full');
     assert.notEqual((await read()).revision, current.revision);
+    const sealed = await read();
+    writeFileSync(join(root, sealed.snapshotId, '.cimigraph', 'lbug'), '');
+    const repair = await client.refresh('repair-damaged-snapshot');
+    await worker();
+    const repaired = await client.status(repair.jobId);
+    assert.equal(repaired.status, 'succeeded');
+    assert.equal(repaired.strategy, 'full');
+    assert.notEqual((await read()).revision, sealed.revision);
+    assert.match(await sourceText((await read()).revision), /newPrice/);
+
+    const configure = await client.refresh('enable-pdg');
+    await worker({ CIMIGRAPH_INDEX_PDG: '1' });
+    const configured = await client.status(configure.jobId);
+    assert.equal(configured.status, 'succeeded');
+    assert.equal(configured.strategy, 'full');
+
     const queue = indexQueue(db, policy);
     const beforeCancel = await read();
     commit('shouldNotPublish');

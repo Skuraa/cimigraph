@@ -448,7 +448,12 @@ export async function graphQuery(db, kb, op, b, resolveOnly = false) {
     const cache = queryCache();
     const cached =
       cache && !resolveOnly
-        ? stableKey(kb, op === 'neighbors' ? 'neighbors:v2' : op, snapshot, b)
+        ? stableKey(
+            kb,
+            op === 'neighbors' || op === 'symbols/search' ? op + ':v2' : op,
+            snapshot,
+            b,
+          )
         : null;
     if (cached) {
       const hit = await cache.get(cached);
@@ -544,7 +549,13 @@ export async function graphQuery(db, kb, op, b, resolveOnly = false) {
           query,
           kb,
           trace
-            ? { graphId: b.graphId, uid: b.fromUid, name: b.from, filePath: b.fromFile }
+            ? {
+                graphId: b.graphId,
+                uid: b.fromUid,
+                name: b.from,
+                filePath: b.fromFile,
+                excludeTests: !b.fromUid && !b.includeTests,
+              }
             : {
                 graphId: b.graphId,
                 uid: b.targetUid ?? b.target_uid,
@@ -552,6 +563,7 @@ export async function graphQuery(db, kb, op, b, resolveOnly = false) {
                 filePath: b.filePath ?? b.file_path,
                 kind: b.kind,
                 className: b.className,
+                excludeTests: !(b.targetUid ?? b.target_uid) && !b.includeTests,
               },
         );
         if (target.status) return { ...base, ...target, field: trace ? 'from' : 'target' };
@@ -569,6 +581,7 @@ export async function graphQuery(db, kb, op, b, resolveOnly = false) {
             name: b.to,
             uid: b.toUid,
             filePath: b.toFile,
+            excludeTests: !b.toUid && !b.includeTests,
           });
           if (end.status) return { ...base, ...end, field: 'to' };
           return {

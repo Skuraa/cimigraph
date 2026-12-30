@@ -128,6 +128,41 @@ paths:
                         - { $ref: '#/components/schemas/Relationship' }
         '409': { $ref: '#/components/responses/Error' }
         default: { $ref: '#/components/responses/Error' }
+  /api/v1/knowledge-bases/{knowledgeBaseId}/graphs/{graphId}/tree:
+    parameters:
+      - $ref: '#/components/parameters/kb'
+      - $ref: '#/components/parameters/id'
+    get:
+      operationId: listGraphFiles
+      summary: 分页浏览或搜索指定图谱版本的文件路径
+      parameters:
+        - { name: revision, in: query, required: true, schema: { type: string } }
+        - { name: path, in: query, schema: { type: string, default: '' } }
+        - { name: search, in: query, description: 在整个仓库中搜索路径，忽略大小写, schema: { type: string, maxLength: 256 } }
+        - { name: offset, in: query, schema: { type: integer, minimum: 0, default: 0 } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 200, default: 100 } }
+      responses:
+        '200':
+          description: 文件目录或路径搜索结果
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [revision, complete, items, nextOffset]
+                properties:
+                  revision: { type: string }
+                  complete: { type: boolean, description: 是否覆盖该提交的全部 Git 跟踪文件 }
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      required: [path, type]
+                      properties:
+                        path: { type: string }
+                        type: { type: string, enum: [directory, file] }
+                  nextOffset: { type: [integer, 'null'] }
+        '409': { $ref: '#/components/responses/Error' }
+        default: { $ref: '#/components/responses/Error' }
   /api/v1/knowledge-bases/{knowledgeBaseId}/impact-jobs:
     parameters:
       - $ref: '#/components/parameters/kb'

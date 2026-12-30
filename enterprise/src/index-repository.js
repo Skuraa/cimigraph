@@ -23,6 +23,7 @@ const store = catalog(db);
 const cli = fileURLToPath(new URL('../../cimigraph/dist/cli/index.js', import.meta.url));
 
 let publishStarted = false;
+let trackedPaths;
 try {
   const previous = await store.get(kb, graphId).catch((error) => {
     if (error.status !== 404) throw error;
@@ -46,6 +47,7 @@ try {
       throw new Error(
         'Native snapshots require ordinary Git files without symlinks, nested indexes or submodules',
       );
+    trackedPaths = entries.filter(Boolean).map((entry) => entry.slice(entry.indexOf('\t') + 1));
     git(repo, 'checkout', '--quiet', '--detach', commit);
   }
   execFileSync(
@@ -69,6 +71,7 @@ try {
   const result = await store.publish(kb, graphId, info, exportRecords(lbugPath), previous?.revision, {
     snapshotId,
     fromIndex: true,
+    trackedPaths,
   });
   console.log(JSON.stringify(result));
 } finally {
