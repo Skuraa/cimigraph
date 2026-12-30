@@ -558,7 +558,7 @@ it('draws expanded edges from the node they belong to', async () => {
   expect(starts).toContain('660,360'); // send → ship starts at send's position
 });
 
-it('stops paging when the next page would exceed the canvas cap', async () => {
+it.each(['replace', 'expand'])('keeps the cap notice in sync with the pending page: %s', async (action) => {
   const fetch = vi.fn().mockImplementation((url: string, init?: RequestInit) => {
     if (url.includes('/graphs?')) return Response.json({ items: [big], nextCursor: null });
     if (url.endsWith('/summary')) return summary();
@@ -569,7 +569,11 @@ it('stops paging when the next page would exceed the canvas cap', async () => {
         items: [{ ...symbol, graphId: 'big', revision: big.revision }],
       });
     if (url.endsWith('/neighbors')) {
-      const body = JSON.parse(String(init?.body)) as { offset?: number };
+      const body = JSON.parse(String(init?.body)) as { offset?: number; uid: string };
+      if (body.uid === 'n0') return Response.json({
+        snapshot: big.revision, anchor: hoodEdge('n0').node, truncated: false, nextOffset: null,
+        edges: [hoodEdge('n1')],
+      });
       const first = body.offset === undefined;
       return Response.json({
         snapshot: big.revision,
@@ -594,6 +598,12 @@ it('stops paging when the next page would exceed the canvas cap', async () => {
   expect(screen.queryByText('加载更多邻域')).toBeNull(); // rejected page: no continuation
   expect(screen.queryByText(/→ CALLS · over/)).toBeNull();
   expect(screen.getByTestId('canvas').textContent).toContain('500/500');
+  if (action === 'expand') {
+    fireEvent.click(screen.getByText('→ CALLS · n0'));
+    await waitFor(() => expect(screen.queryByText('在新画布打开此页')).toBeNull());
+    expect(screen.queryByText(/已达到画布节点上限/)).toBeNull();
+    return;
+  }
   fireEvent.click(screen.getByText('显示更多已加载的边'));
   expect(screen.getByText('→ CALLS · n100')).toBeTruthy();
   fireEvent.click(screen.getByText('在新画布打开此页'));
