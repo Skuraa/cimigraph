@@ -75,6 +75,70 @@ it('loads whole small graphs from the published pages', async () => {
   expect(screen.queryByText(/大图/)).toBeNull();
 });
 
+it('aggregates the full view by community and drills into members', async () => {
+  const grouped = {
+    ...small,
+    graphId: 'grouped',
+    name: 'grouped',
+    stats: { nodes: 5, edges: 4 },
+  };
+  const fetch = vi.fn().mockImplementation((url: string) => {
+    if (url.includes('/graphs?')) return Response.json({ items: [grouped], nextCursor: null });
+    if (url.endsWith('/summary'))
+      return Response.json({
+        snapshot: 's1',
+        graphs: [{ graphId: 'grouped', revision: grouped.revision, nodes: 5, edges: 4 }],
+        labels: { Method: 3, Community: 2 },
+        relations: { CALLS: 1, MEMBER_OF: 3 },
+      });
+    if (url.includes('/pages/0'))
+      return Response.json([
+        { type: 'node', data: { id: 'pay', label: 'Method' } },
+        { type: 'node', data: { id: 'send', label: 'Method' } },
+        { type: 'node', data: { id: 'bill', label: 'Method' } },
+        {
+          type: 'node',
+          data: {
+            id: 'comm-1',
+            label: 'Community',
+            properties: { heuristicLabel: 'payments', symbolCount: 2 },
+          },
+        },
+        {
+          type: 'node',
+          data: {
+            id: 'comm-2',
+            label: 'Community',
+            properties: { heuristicLabel: 'billing', symbolCount: 1 },
+          },
+        },
+        { type: 'relationship', data: { type: 'CALLS', sourceId: 'send', targetId: 'bill' } },
+        { type: 'relationship', data: { type: 'MEMBER_OF', sourceId: 'pay', targetId: 'comm-1' } },
+        { type: 'relationship', data: { type: 'MEMBER_OF', sourceId: 'send', targetId: 'comm-1' } },
+        { type: 'relationship', data: { type: 'MEMBER_OF', sourceId: 'bill', targetId: 'comm-2' } },
+      ]);
+    throw new Error('unexpected ' + url);
+  });
+  boot(fetch);
+  fireEvent.click(await screen.findByText('grouped'));
+  expect(await screen.findByText(/整图 · 5 节点/)).toBeTruthy();
+  fireEvent.click(screen.getByText('按社区聚合'));
+  // Two community super-nodes with engine names; only the cross-community
+  // CALLS edge survives aggregation.
+  expect(await screen.findByText('payments')).toBeTruthy();
+  expect(screen.getByText('billing')).toBeTruthy();
+  const canvas = screen.getByTestId('canvas');
+  expect(canvas.querySelectorAll('svg circle').length).toBe(2);
+  expect(canvas.querySelectorAll('svg line').length).toBe(1);
+  fireEvent.click(screen.getByText('payments')); // drill into the community
+  expect(await screen.findByText(/社区 payments/)).toBeTruthy();
+  expect(screen.getByText('pay')).toBeTruthy();
+  expect(screen.getByText('send')).toBeTruthy();
+  expect(screen.queryByText('billing')).toBeNull();
+  fireEvent.click(screen.getByText('返回聚合'));
+  expect(await screen.findByText('billing')).toBeTruthy();
+});
+
 it('keeps large graphs incremental: search, expand, cap-aware counters', async () => {
   const fetch = vi.fn().mockImplementation((url: string, init?: RequestInit) => {
     if (url.includes('/graphs?')) return Response.json({ items: [big], nextCursor: null });

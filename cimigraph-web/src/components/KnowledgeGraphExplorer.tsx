@@ -62,6 +62,10 @@ export function KnowledgeGraphExplorer() {
   // Engine communities for the incremental first screen (summary + communities
   // only; members load on demand through neighbors).
   const [communities, setCommunities] = useState<CommunityItem[]>([]);
+  // Full-view aggregation (W03 聚合): one super-node per community, with a
+  // drill-down into a single community's members.
+  const [aggregate, setAggregate] = useState(false);
+  const [focusCommunity, setFocusCommunity] = useState<string | null>(null);
   // Server-side neighbor filters. Changing them re-expands the anchor so the
   // canvas never mixes edges fetched under different filters.
   const [withTests, setWithTests] = useState(false);
@@ -162,6 +166,8 @@ export function KnowledgeGraphExplorer() {
     setMore(null);
     setMatches([]);
     setCommunities([]);
+    setAggregate(false);
+    setFocusCommunity(null);
     setActive(0);
     setNotice('');
     setError('');
@@ -174,6 +180,7 @@ export function KnowledgeGraphExplorer() {
   // Auxiliary panel: load the engine's communities for this revision in the
   // background; a stale or failed listing simply leaves it empty.
   function loadCommunities(next: PublishedGraph, ctrl: AbortController, run: number) {
+    if (!client) return;
     client
       .communities({ graphId: next.graphId, revision: next.revision, limit: 50 }, ctrl.signal)
       .then(
@@ -385,7 +392,68 @@ export function KnowledgeGraphExplorer() {
     }
   }
 
+  // nodeId -> community id from the published MEMBER_OF edges; the aggregation
+  // view is derived purely from already-loaded data, no extra requests.
+  const communitiesOf = useMemo(() => {
+    const map = new Map<string, string>();
+    if (full)
+      for (const r of full.relationships)
+        if (r.type === 'MEMBER_OF') map.set(r.sourceId, r.targetId);
+    return map;
+  }, [full]);
+  const communityName = useCallback(
+    (id: string) =>
+      (full?.nodes.find((n) => n.id === id)?.properties as { heuristicLabel?: string } | undefined)
+        ?.heuristicLabel ?? id,
+    [full],
+  );
+  const aggregateLinks = useMemo(() => {
+    if (!full || !aggregate) return [] as { a: string; b: string; count: number }[];
+    const counts = new Map<string, number>();
+    for (const r of full.relationships) {
+      if (r.type === 'MEMBER_OF') continue;
+      const a = communitiesOf.get(r.sourceId),
+        b = communitiesOf.get(r.targetId);
+      if (!a || !b || a === b) continue;
+      const key = [a, b].sort().join('|');
+      counts.set(key, (counts.get(key) ?? 0) + 1);
+    }
+    return [...counts.entries()].map(([key, count]) => {
+      const [a, b] = key.split('|');
+      return { a, b, count };
+    });
+  }, [full, aggregate, communitiesOf]);
   const placed = useMemo<Placed[]>(() => {
+    if (mode.kind === 'full' && full && aggregate) {
+      if (focusCommunity) {
+        const members = full.nodes.filter((n) => communitiesOf.get(n.id) === focusCommunity);
+        return members.map((n, i) => {
+          const angle = (i / Math.max(members.length, 1)) * Math.PI * 2;
+          return {
+            id: n.id,
+            label: n.label,
+            name: n.id,
+            depth: 1,
+            x: 480 + Math.cos(angle) * 180,
+            y: 360 + Math.sin(angle) * 180,
+          };
+        });
+      }
+      const ids = [...new Set(communitiesOf.values())].filter((id) =>
+        full.nodes.some((n) => n.id === id),
+      );
+      return ids.map((id, i) => {
+        const angle = (i / Math.max(ids.length, 1)) * Math.PI * 2;
+        return {
+          id,
+          label: 'Community',
+          name: communityName(id),
+          depth: 0,
+          x: 480 + Math.cos(angle) * 260,
+          y: 360 + Math.sin(angle) * 260,
+        };
+      });
+    }
     if (mode.kind === 'full' && full) {
       const rings = new Map<string, string[]>();
       for (const n of full.nodes) {
@@ -453,7 +521,7 @@ export function KnowledgeGraphExplorer() {
       });
     }
     return [];
-  }, [mode, full, anchor, edges]);
+  }, [mode, full, anchor, edges, aggregate, focusCommunity, communitiesOf, communityName]);
   const position = new Map(placed.map((p) => [p.id, p]));
   const relationOptions = useMemo(
     () =>
@@ -681,18 +749,44 @@ export function KnowledgeGraphExplorer() {
           <section className="mt-6" data-testid="canvas">
             <div className="mb-2 flex items-center justify-between text-xs text-text-secondary">
               <span>
-                {mode.kind === 'full'
-                  ? t(`整图 · ${active} 节点`, `Full graph · ${active} nodes`)
-                  : t(
-                      `邻域 · ${active}/${EXPANSION_NODE_CAP} 节点`,
-                      `Neighbourhood · ${active}/${EXPANSION_NODE_CAP} nodes`,
-                    )}
+                {mode.kind === 'full' && aggregate
+                  ? focusCommunity
+                    ? t(
+                        `社区 ${communityName(focusCommunity)}`,
+                        `Community ${communityName(focusCommunity)}`,
+                      )
+                    : t(`聚合 · ${placed.length} 社区`, `Aggregated · ${placed.length} communities`)
+                  : mode.kind === 'full'
+                    ? t(`整图 · ${active} 节点`, `Full graph · ${active} nodes`)
+                    : t(
+                        `邻域 · ${active}/${EXPANSION_NODE_CAP} 节点`,
+                        `Neighbourhood · ${active}/${EXPANSION_NODE_CAP} nodes`,
+                      )}
                 {graph ? ` · ${graph.revision.slice(0, 8)}` : ''}
               </span>
-              <button type="button" className={button} onClick={resetBrowse}>
-                <X size={12} className="mr-1 inline" />
-                {t('关闭图谱', 'Close graph')}
-              </button>
+              <div className="flex items-center gap-2">
+                {mode.kind === 'full' && communitiesOf.size > 0 && (
+                  <button
+                    type="button"
+                    className={button}
+                    onClick={() => {
+                      setAggregate((value) => !value);
+                      setFocusCommunity(null);
+                    }}
+                  >
+                    {t('按社区聚合', 'Aggregate by community')}
+                  </button>
+                )}
+                {mode.kind === 'full' && aggregate && focusCommunity && (
+                  <button type="button" className={button} onClick={() => setFocusCommunity(null)}>
+                    {t('返回聚合', 'Back to aggregate')}
+                  </button>
+                )}
+                <button type="button" className={button} onClick={resetBrowse}>
+                  <X size={12} className="mr-1 inline" />
+                  {t('关闭图谱', 'Close graph')}
+                </button>
+              </div>
             </div>
             <svg
               viewBox="0 0 960 720"
@@ -718,7 +812,26 @@ export function KnowledgeGraphExplorer() {
                   ) : null;
                 })}
               {mode.kind === 'full' &&
+                aggregate &&
+                !focusCommunity &&
+                aggregateLinks.map((link, i) => {
+                  const a = position.get(link.a),
+                    b = position.get(link.b);
+                  return a && b ? (
+                    <line
+                      key={'aggregate' + i}
+                      x1={a.x}
+                      y1={a.y}
+                      x2={b.x}
+                      y2={b.y}
+                      stroke="#334155"
+                      strokeWidth={1 + Math.min(4, link.count / 20)}
+                    />
+                  ) : null;
+                })}
+              {mode.kind === 'full' &&
                 full &&
+                !(aggregate && !focusCommunity) &&
                 full.relationships.map((r, i) => {
                   const a = position.get(r.sourceId),
                     b = position.get(r.targetId);
@@ -735,7 +848,22 @@ export function KnowledgeGraphExplorer() {
                   ) : null;
                 })}
               {placed.map((p) => (
-                <g key={p.id}>
+                <g
+                  key={p.id}
+                  className={
+                    mode.kind === 'full' && aggregate && !focusCommunity ? 'cursor-pointer' : ''
+                  }
+                  onClick={
+                    mode.kind === 'full' && aggregate && !focusCommunity
+                      ? () => {
+                          // Only drill in when member nodes exist; an empty
+                          // community must not unmount the whole canvas.
+                          if (full?.nodes.some((n) => communitiesOf.get(n.id) === p.id))
+                            setFocusCommunity(p.id);
+                        }
+                      : undefined
+                  }
+                >
                   <circle
                     cx={p.x}
                     cy={p.y}
