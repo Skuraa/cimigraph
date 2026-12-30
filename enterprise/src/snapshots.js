@@ -9,13 +9,14 @@ import { ApiError } from './api-error.js';
 // snapshot that is being reclaimed, and a reclaimer never takes one that is
 // being read.
 
-// A reader process is killed after 30 seconds. The lease outlives that limit
-// fourfold, so a live reader never has to renew; a crashed reader simply expires.
-export const SNAPSHOT_READ_LEASE_MS = 120000;
+// The parent normally stops a native query at 30 seconds. A 120 second lease
+// leaves time for lifecycle cleanup and expires if the reader cannot release it.
+// This is a fixed deadline, not protection for arbitrarily suspended workers.
+const SNAPSHOT_READ_LEASE_MS = 120000;
 const RECLAIM_GRACE_MS = 86400000;
 
-// Purely additive: writers and reclaimers of the previous schema keep working
-// while replicas are replaced in either order.
+// Additive schema change. Old indexers ignore the new leases and old query
+// replicas do not acquire them, so protection requires both sides to upgrade.
 export async function migrateSnapshots(q) {
   await q(`CREATE TABLE IF NOT EXISTS cimigraph_snapshot_reads (
     snapshot_id TEXT NOT NULL, reader TEXT NOT NULL, expires BIGINT NOT NULL,
@@ -24,10 +25,17 @@ export async function migrateSnapshots(q) {
     snapshot_id TEXT PRIMARY KEY, claimed BIGINT NOT NULL)`);
 }
 
-export async function lockSnapshot(db, q, snapshot) {
+async function lockSnapshot(db, q, snapshot) {
   // Advisory transaction lock in its own key space; lockGraph uses 31.
   if (db.driver === 'postgres')
     await q('SELECT pg_advisory_xact_lock(hashtextextended(?, 37))', [snapshot]);
+}
+
+function snapshotTransaction(db, fn) {
+  // Rechecking after a lock must see commits made while waiting for that lock.
+  return db.driver === 'postgres'
+    ? db.transaction(fn, 'BEGIN ISOLATION LEVEL READ COMMITTED')
+    : db.transaction(fn);
 }
 
 export function snapshotReads(db) {
@@ -37,15 +45,14 @@ export function snapshotReads(db) {
     // caller resolved this snapshot is reported there instead of being read through.
     async acquire(snapshot, verify) {
       const reader = randomUUID();
-      await db.transaction(async (q) => {
+      await snapshotTransaction(db, async (q) => {
         await lockSnapshot(db, q, snapshot);
         const [claimed] = await q('SELECT 1 FROM cimigraph_snapshot_claims WHERE snapshot_id=?', [
           snapshot,
         ]);
         if (claimed) throw new ApiError(409, 'Snapshot reclaimed');
         if (verify) await verify(q);
-        // The database clock is inlined: as a bound parameter it would be
-        // stored as text and never compare against a numeric expiry.
+        // Keep the clock expression in SQL so the database evaluates it as a number.
         await q(
           `INSERT INTO cimigraph_snapshot_reads (snapshot_id,reader,expires) VALUES (?,?,${expires})`,
           [snapshot, reader],
@@ -65,29 +72,39 @@ export function snapshotReads(db) {
 // Claim retired snapshots for deletion. Rows already claimed are returned
 // again: a reclaimer that died between claiming and deleting must be able to resume.
 export async function claimRetired(db) {
-  return db.transaction(async (q) => {
-    const now = dbTime(db);
-    await q(`DELETE FROM cimigraph_snapshot_reads WHERE expires<${now}-${RECLAIM_GRACE_MS}`);
+  const now = dbTime(db);
+  const beforeGrace = `${now}-${RECLAIM_GRACE_MS}`;
+  // Sweep in a separate statement so cleanup never holds lease-row locks
+  // while waiting on advisory locks held by another reclaimer.
+  await db.query(`DELETE FROM cimigraph_snapshot_reads WHERE expires<${beforeGrace}`);
+  return snapshotTransaction(db, async (q) => {
     const rows = await q(
-      `SELECT r.snapshot_id, c.snapshot_id AS already FROM cimigraph_retired_indexes r
+      `SELECT r.snapshot_id FROM cimigraph_retired_indexes r
        LEFT JOIN cimigraph_snapshot_claims c ON c.snapshot_id=r.snapshot_id
-       WHERE c.snapshot_id IS NOT NULL OR r.retired<${now}-${RECLAIM_GRACE_MS}
-       ORDER BY r.retired LIMIT 50`,
+       WHERE c.snapshot_id IS NOT NULL OR r.retired<${beforeGrace}
+       ORDER BY r.retired, r.snapshot_id LIMIT 50`,
     );
     const claimed = [];
-    for (const { snapshot_id: snapshot, already } of rows) {
-      if (already == null) {
-        await lockSnapshot(db, q, snapshot);
-        // A fresh statement under the lock sees every lease committed so far.
-        const done = await q(
-          `INSERT INTO cimigraph_snapshot_claims (snapshot_id,claimed)
-           SELECT ?,${now} WHERE NOT EXISTS (
-             SELECT 1 FROM cimigraph_snapshot_reads r WHERE r.snapshot_id=? AND r.expires>${now})
-           ON CONFLICT(snapshot_id) DO NOTHING RETURNING snapshot_id`,
-          [snapshot, snapshot],
-        );
-        if (!done.length) continue;
-      }
+    // Retirement age picks the batch; lock it in global ID order so two
+    // overlapping batches cannot wait on each other in opposite orders.
+    for (const snapshot of rows.map((row) => row.snapshot_id).sort()) {
+      await lockSnapshot(db, q, snapshot);
+      // Recheck retirement as well as leases after locking. A competing
+      // reclaimer may have completed deletion since the candidate scan.
+      const [eligible] = await q(
+        `SELECT c.snapshot_id AS already FROM cimigraph_retired_indexes r
+         LEFT JOIN cimigraph_snapshot_claims c ON c.snapshot_id=r.snapshot_id
+         WHERE r.snapshot_id=? AND (c.snapshot_id IS NOT NULL OR (
+           r.retired<${beforeGrace} AND NOT EXISTS (
+             SELECT 1 FROM cimigraph_snapshot_reads s
+             WHERE s.snapshot_id=r.snapshot_id AND s.expires>${now}
+           )
+         ))`,
+        [snapshot],
+      );
+      if (!eligible) continue;
+      if (eligible.already == null)
+        await q(`INSERT INTO cimigraph_snapshot_claims VALUES (?,${now})`, [snapshot]);
       claimed.push({ snapshot_id: snapshot });
     }
     return claimed;
@@ -96,7 +113,8 @@ export async function claimRetired(db) {
 
 // Called by the reclaimer once the directory is gone. Safe to repeat.
 export async function reclaimed(db, snapshot) {
-  await db.transaction(async (q) => {
+  await snapshotTransaction(db, async (q) => {
+    await lockSnapshot(db, q, snapshot);
     for (const table of ['snapshot_claims', 'snapshot_reads', 'retired_indexes'])
       await q('DELETE FROM cimigraph_' + table + ' WHERE snapshot_id=?', [snapshot]);
   });

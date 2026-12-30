@@ -176,18 +176,20 @@ for (const driver of ['sqlite', 'postgres'])
           indexQueue(
             {
               ...db,
-              transaction: (fn) =>
-                db.transaction((q) =>
-                  fn(async (sql, params) => {
-                    const rows = await q(sql, params);
-                    if (sql.includes('pg_advisory_xact_lock')) locking(params[0]);
-                    if (
-                      sql.includes('FROM cimigraph_retired_indexes r') &&
-                      sql.includes('LIMIT 50')
-                    )
-                      return candidates(rows);
-                    return rows;
-                  }),
+              transaction: (fn, begin) =>
+                db.transaction(
+                  (q) =>
+                    fn(async (sql, params) => {
+                      const rows = await q(sql, params);
+                      if (sql.includes('pg_advisory_xact_lock')) locking(params[0]);
+                      if (
+                        sql.includes('FROM cimigraph_retired_indexes r') &&
+                        sql.includes('LIMIT 50')
+                      )
+                        return candidates(rows);
+                      return rows;
+                    }),
+                  begin,
                 ),
             },
             () => {},
