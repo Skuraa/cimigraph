@@ -128,7 +128,9 @@ kubectl kustomize deploy/k8s-native | \
 
 `api` 角色需要 `CIMIGRAPH_PARSER_URL`、`CIMIGRAPH_QUERY_URL` 与 `CIMIGRAPH_INTERNAL_TOKEN`（32–256 位可打印字符，且不得与任何业务令牌相同）。解析与查询服务必须配置同一 `CIMIGRAPH_INTERNAL_TOKEN`，并强制校验内部调用身份，客户端伪造 `x-cimigraph-internal` 头无效。不属于本角色的路由返回 404。查询服务在解析服务停机时继续回答已发布图谱；解析服务在查询服务停机时继续受理任务；公共 API 在任一后端不可达时对其路由返回 503、对另一侧继续服务。执行池仍由 [Worker 清单](../../deploy/index-workers.yaml)（或下方 Compose 的 `cimigraph-indexer`）承担，单副本单任务、子进程隔离。
 
-可选查询缓存：查询服务设置 `CIMIGRAPH_REDIS_URL` 后，图谱查询结果按「知识库 + 快照（图与契约版本）+ 查询参数」为键缓存 30 秒。快照与查询结果在同一数据库读事务中解析，发布竞态触发重试而不是把新结果写进旧键；Redis 不可用时静默回源，不影响正确性。`CIMIGRAPH_REDIS_URL` 未设置时完全关闭，停机时统一释放缓存连接。
+可选查询缓存：查询服务设置 `CIMIGRAPH_REDIS_URL` 后，图谱查询结果按「知识库 + 快照（图与契约版本）+ 查询参数」为键缓存 30 秒。快照与查询结果在同一数据库读事务中解析，发布竞态触发重试而不是把新结果写进旧键。Redis 建连（含握手）等待上限 250 ms，每次读、写各 150 ms；超时丢弃连接，读回源、写失败不影响响应。重连由后续请求触发，退避由 250 ms 递增至最多 4 秒，不在后台持续重试。`CIMIGRAPH_REDIS_URL` 未设置时完全关闭，停机时统一释放缓存连接。
+
+`CIMIGRAPH_MAX_ACTIVE_QUERIES` 限制每个查询副本同时运行的投影查询数，未设置时为 32。仅接受正安全整数，非法值会阻止查询服务启动。达到配额时返回 503；此项与原生查询及报告队列的配额独立。
 
 集群内角色化部署使用 [deploy/k8s-roles](../../deploy/k8s-roles)：公共 API、查询与解析三个 Deployment 各自的 ClusterIP Service、独立的资源配额与滚动策略，API 进程不持有 `DATABASE_URL`，解析侧是唯一挂载来源 Secret 的 API 角色，`cimigraph-index-sources` 与 Worker 共享同一 Secret。
 

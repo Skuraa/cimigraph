@@ -45,6 +45,9 @@ async function readGraph(req) {
 // roles default to on, keeping single-process deployments and tests unchanged.
 export function createApi(db, tokens, policy, roles = {}) {
   const { index: indexRole = true, query: queryRole = true, native: nativeRole = true } = roles;
+  const ceiling = Number(process.env.CIMIGRAPH_MAX_ACTIVE_QUERIES ?? 32);
+  if (queryRole && (!Number.isSafeInteger(ceiling) || ceiling < 1))
+    throw new Error('CIMIGRAPH_MAX_ACTIVE_QUERIES must be a positive safe integer');
   const reports = queryRole && impactJobs(db);
   const jobs = indexRole && indexQueue(db, policy);
   const expected = roles.internal && Buffer.from(roles.internal);
@@ -208,7 +211,6 @@ export function createApi(db, tokens, policy, roles = {}) {
           // Q05: projection queries get their own concurrency budget, separate
           // from native analysis (2 per replica) and reports (queue of 100).
           // Overload answers 503 instead of piling onto the database.
-          const ceiling = Number(process.env.CIMIGRAPH_MAX_ACTIVE_QUERIES) || 32;
           if (activeProjectionQueries >= ceiling)
             throw new ApiError(503, 'Query capacity reached. Retry shortly.');
           activeProjectionQueries++;

@@ -9,6 +9,22 @@ import { createClient } from 'redis';
 
 const TTL_SECONDS = 30;
 const MAX_ENTRY_BYTES = 256 * 1024;
+const CONNECT_MS = 250;
+const COMMAND_MS = 150;
+
+async function bounded(work, ms) {
+  let timer;
+  try {
+    return await Promise.race([
+      work,
+      new Promise((_, reject) => {
+        timer = setTimeout(() => reject(new Error('Redis deadline exceeded')), ms);
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 const shared = new Map();
 export function queryCache(url = process.env.CIMIGRAPH_REDIS_URL) {
@@ -23,53 +39,100 @@ export async function closeCaches() {
 }
 
 function create(url) {
-  // A cache must never hold the process open: one connect attempt, no retry
-  // loop (a dead Redis degrades to PostgreSQL, it does not hang shutdown).
-  const client = createClient({ url, socket: { reconnectStrategy: false } });
-  let warned = false;
-  client.on('error', (e) => {
+  let current,
+    failures = 0,
+    writeFailed = false,
+    retryAt = 0,
+    closed = false,
+    warned = false;
+  const disconnect = async (entry) => {
+    // Before TCP connects, let the bounded socket connect finish; if it
+    // arrives after eviction, the connect handler immediately disconnects it.
+    if (entry?.connected && entry.client.isOpen) await entry.client.disconnect().catch(() => {});
+  };
+  function unavailable(entry, error) {
+    if (current !== entry) return;
+    current = undefined;
+    retryAt = performance.now() + 250 * 2 ** Math.min(failures++, 4);
     if (!warned) {
       warned = true;
-      console.error('Query cache unavailable; serving from PostgreSQL', e.code ?? e.name);
+      console.error('Query cache unavailable; serving from PostgreSQL', error.code ?? error.name);
     }
-  });
-  const ready = client.connect().then(
-    () => true,
-    () => false,
-  );
-  return {
+    // Discard the whole connection on timeout so commands already sent to a
+    // stalled socket cannot accumulate behind a timed-out request.
+    void disconnect(entry);
+  }
+  function connection() {
+    if (closed || performance.now() < retryAt) return;
+    if (current) return current;
+    const client = createClient({
+      url,
+      disableOfflineQueue: true,
+      socket: { connectTimeout: CONNECT_MS, reconnectStrategy: false },
+    });
+    const entry = { client, connected: false, ready: undefined };
+    current = entry;
+    client.on('error', (e) => unavailable(entry, e));
+    client.once('connect', () => {
+      entry.connected = true;
+      // node-redis starts its handshake synchronously after emitting connect.
+      // Destroying the socket inside that event breaks its pending writes.
+      if (current !== entry) setImmediate(() => void disconnect(entry));
+    });
+    entry.ready = bounded(client.connect(), CONNECT_MS).then(
+      () => true,
+      (e) => {
+        unavailable(entry, e);
+        return false;
+      },
+    );
+    return entry;
+  }
+  async function command(run, write = false) {
+    const entry = connection();
+    if (!entry || !(await entry.ready) || current !== entry || !entry.client.isReady) return null;
+    try {
+      const value = await bounded(run(entry.client), COMMAND_MS);
+      // A successful GET is not evidence that a stalled SET has recovered.
+      if (current === entry && (write || !writeFailed)) {
+        failures = 0;
+        writeFailed = false;
+      }
+      return value;
+    } catch (e) {
+      if (write && current === entry) writeFailed = true;
+      unavailable(entry, e);
+      return null;
+    }
+  }
+  const cache = {
     url,
     async get(key) {
-      if (!(await ready)) return null;
       try {
-        const value = await client.get(key);
+        const value = await command((client) => client.get(key));
         return value && JSON.parse(value);
       } catch {
         return null;
       }
     },
     async close() {
-      shared.delete(url);
-      // A client that never connected has no socket to release, and touching
-      // one makes node-redis raise asynchronously after the caller returned.
-      if (!(await ready)) return;
-      try {
-        client.disconnect();
-      } catch {
-        /* already gone */
-      }
+      closed = true;
+      if (shared.get(url) === cache) shared.delete(url);
+      const entry = current;
+      current = undefined;
+      await disconnect(entry);
     },
     async set(key, value) {
-      if (!(await ready)) return;
       try {
         const body = JSON.stringify(value);
         if (Buffer.byteLength(body) <= MAX_ENTRY_BYTES)
-          await client.set(key, body, { EX: TTL_SECONDS });
+          await command((client) => client.set(key, body, { EX: TTL_SECONDS }), true);
       } catch {
-        /* a failed cache write is not a failure of the query */
+        /* the database result does not depend on a cache write */
       }
     },
   };
+  return cache;
 }
 
 /** Key order must not turn one logical request into many cache entries. */
