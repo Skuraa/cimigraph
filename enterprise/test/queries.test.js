@@ -187,6 +187,17 @@ for (const driver of ['sqlite', 'postgres'])
           { ...payload, offset: 1, snapshot: second.revision },
           409,
         );
+        // Omitting includeTests matches the documented traversal default:
+        // test code is excluded unless explicitly asked for.
+        const defaulted = await request(path + '/neighbors', { uid: 'discount', limit: 3 });
+        assert.ok(defaulted.edges.every((e) => e.node.id !== 'unit'));
+        assert.equal(defaulted.truncated, false);
+        const inclusive = await request(path + '/neighbors', {
+          uid: 'discount',
+          limit: 3,
+          includeTests: true,
+        });
+        assert.ok(inclusive.edges.some((e) => e.node.id === 'unit'));
       });
       await t.test(
         'reports bounded traversal and distinguishes test paths from production code',
@@ -250,6 +261,16 @@ for (const driver of ['sqlite', 'postgres'])
         assert.equal(
           (await request(kb + '/symbols/search', { query: 'discount', kind: 'Method' })).items
             .length,
+          2, // testDiscount is hidden unless tests are asked for
+        );
+        assert.equal(
+          (
+            await request(kb + '/symbols/search', {
+              query: 'discount',
+              kind: 'Method',
+              includeTests: true,
+            })
+          ).items.length,
           3,
         );
         assert.equal((await request(path + '/symbols/search', { query: '%' })).items.length, 0);

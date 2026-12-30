@@ -403,7 +403,7 @@ async function neighborhood(query, kb, b) {
      JOIN cimigraph_edges e ON e.graph_id=g.storage_id
      JOIN cimigraph_nodes n ON n.graph_id=e.graph_id AND n.nid=CASE WHEN e.src=? THEN e.dst ELSE e.src END
      WHERE g.kb_id=? AND g.graph_id=? AND g.revision=? AND (e.src=? OR e.dst=?)
-       ${b.includeTests === false ? 'AND n.is_test=0' : ''}
+       ${b.includeTests ? '' : ' AND n.is_test=0'}
        ${b.relationTypes ? `AND e.rel IN (${list(b.relationTypes)})` : ''}
      ORDER BY e.rel,e.src,e.dst,CASE WHEN e.confidence IS NULL THEN 1 ELSE 0 END,e.confidence
      LIMIT ? OFFSET ?`,
@@ -470,7 +470,7 @@ export async function graphQuery(db, kb, op, b, resolveOnly = false) {
                 exact: b.exact,
                 kind: b.kind,
                 filePath: b.filePath,
-                excludeTests: b.includeTests === false,
+                excludeTests: !b.includeTests,
               },
               b.limit ?? 30,
               b.offset ?? 0,

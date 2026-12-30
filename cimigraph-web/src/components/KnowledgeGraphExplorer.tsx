@@ -58,6 +58,10 @@ export function KnowledgeGraphExplorer() {
   const [mode, setMode] = useState<Mode>({ kind: 'pick' });
   const [term, setTerm] = useState('');
   const [matches, setMatches] = useState<SymbolItem[]>([]);
+  // Server-side neighbor filters. Changing them re-expands the anchor so the
+  // canvas never mixes edges fetched under different filters.
+  const [withTests, setWithTests] = useState(false);
+  const [relation, setRelation] = useState('');
   const [anchor, setAnchor] = useState<SymbolItem | null>(null);
   const [edges, setEdges] = useState<Edge[]>([]);
   // Continuation for a truncated neighborhood: the uid being paged and the
@@ -73,6 +77,21 @@ export function KnowledgeGraphExplorer() {
   // Mirror of `edges` so merges and cap decisions read one list even when two
   // responses resolve in the same tick; every mutation updates both.
   const edgesRef = useRef<Edge[]>([]);
+  const filtersRef = useRef('');
+  useEffect(() => {
+    const key = `${withTests}|${relation}`;
+    if (filtersRef.current === key) return;
+    filtersRef.current = key;
+    if (!anchor) return; // nothing expanded yet: the next expand picks them up
+    stop();
+    edgesRef.current = [];
+    setEdges([]);
+    setMore(null);
+    setActive(0);
+    setNotice('');
+    void expand(anchor);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [withTests, relation, anchor]);
   const stop = () => {
     seq.current++; // every in-flight callback compares against this
     for (const ctrl of pending.current) ctrl.abort();
@@ -143,6 +162,8 @@ export function KnowledgeGraphExplorer() {
     setError('');
     setBusy(false);
     setMode({ kind: 'pick' });
+    setWithTests(false);
+    setRelation('');
   }
 
   async function openGraph(next: PublishedGraph) {
@@ -244,7 +265,17 @@ export function KnowledgeGraphExplorer() {
     run: number,
   ): Promise<NeighborHood | null> {
     if (!client || !graph) throw new KnowledgeBaseError(409, 'No graph is selected');
-    const scope = { graphId: graph.graphId, revision: graph.revision, uid, limit: NEIGHBOR_LIMIT };
+    // includeTests is always explicit so the filter cannot silently depend on
+    // the server's omission default; a chosen relation type narrows the hop
+    // server-side, before the page limit is applied.
+    const scope = {
+      graphId: graph.graphId,
+      revision: graph.revision,
+      uid,
+      limit: NEIGHBOR_LIMIT,
+      includeTests: withTests,
+      ...(relation ? { relationTypes: [relation] } : {}),
+    };
     const hood = await client.neighbors(
       offset === undefined ? scope : { ...scope, offset },
       ctrl.signal,
@@ -401,6 +432,13 @@ export function KnowledgeGraphExplorer() {
     return [];
   }, [mode, full, anchor, edges]);
   const position = new Map(placed.map((p) => [p.id, p]));
+  const relationOptions = useMemo(
+    () =>
+      Object.keys(summary?.relations ?? {})
+        .filter((r) => /^[A-Z_]{1,64}$/.test(r))
+        .sort(),
+    [summary],
+  );
 
   const input =
     'min-w-0 rounded-lg border border-border-default bg-void px-3 py-2.5 text-sm text-text-primary focus:border-accent focus:outline-none';
@@ -527,6 +565,33 @@ export function KnowledgeGraphExplorer() {
                 {t('搜索符号', 'Search symbols')}
               </button>
             </form>
+            <div className="mt-3 flex flex-wrap items-center gap-4 text-xs text-text-secondary">
+              <label className="flex items-center gap-2">
+                <input
+                  type="checkbox"
+                  checked={withTests}
+                  disabled={busy}
+                  onChange={(e) => setWithTests(e.target.checked)}
+                />
+                {t('包含测试代码', 'Include test code')}
+              </label>
+              <label className="flex items-center gap-2">
+                {t('关系类型', 'Relation type')}
+                <select
+                  className={input + ' w-auto'}
+                  value={relation}
+                  disabled={busy}
+                  onChange={(e) => setRelation(e.target.value)}
+                >
+                  <option value="">{t('全部', 'All')}</option>
+                  {relationOptions.map((r) => (
+                    <option key={r} value={r}>
+                      {r}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
             {matches.length > 0 && (
               <div className="mt-3 overflow-hidden rounded-xl border border-border-default">
                 {matches.map((m) => (

@@ -35,7 +35,7 @@ const summary = () =>
       { graphId: 'big', revision: big.revision, nodes: 3000, edges: 10 },
     ],
     labels: { Method: 3002 },
-    relations: { CALLS: 11 },
+    relations: { CALLS: 11, CONTAINS: 2 },
   });
 const symbol = {
   graphId: 'small',
@@ -440,4 +440,48 @@ it('treats a missing nextOffset as terminal and warns about truncation', async (
   expect(await screen.findByText(/→ CALLS · send/)).toBeTruthy();
   expect(screen.queryByText('加载更多邻域')).toBeNull(); // undefined is not a continuation
   expect((await screen.findByRole('status')).textContent).toMatch(/截断/);
+});
+
+it('applies test-code and relation filters to expansions server-side', async () => {
+  const bodies: Record<string, unknown>[] = [];
+  const fetch = vi.fn().mockImplementation((url: string, init?: RequestInit) => {
+    if (url.includes('/graphs?')) return Response.json({ items: [big], nextCursor: null });
+    if (url.endsWith('/summary')) return summary();
+    if (url.endsWith('/symbols/search'))
+      return Response.json({
+        snapshot: big.revision,
+        hasMore: false,
+        items: [{ ...symbol, graphId: 'big', revision: big.revision }],
+      });
+    if (url.endsWith('/neighbors')) {
+      bodies.push(JSON.parse(String(init?.body)));
+      return Response.json({
+        snapshot: big.revision,
+        anchor: { ...symbol, graphId: 'big', revision: big.revision },
+        truncated: false,
+        nextOffset: null,
+        edges: [hoodEdge('send')],
+      });
+    }
+    throw new Error('unexpected ' + url);
+  });
+  boot(fetch);
+  fireEvent.click(await screen.findByText('big'));
+  // Relation options come from the summary's relation counters.
+  const relationSelect = await screen.findByLabelText('关系类型');
+  expect(relationSelect.textContent).toContain('CALLS');
+  expect(relationSelect.textContent).toContain('CONTAINS');
+  fireEvent.change(await screen.findByPlaceholderText('符号名'), { target: { value: 'pay' } });
+  fireEvent.click(screen.getByText('搜索符号'));
+  fireEvent.click(await screen.findByText('pay'));
+  expect(await screen.findByText(/→ CALLS · send/)).toBeTruthy();
+  expect(bodies[0]).toMatchObject({ includeTests: false, uid: 'pay' }); // always explicit
+  expect(bodies[0]).not.toHaveProperty('relationTypes');
+  fireEvent.click(screen.getByLabelText('包含测试代码'));
+  expect(await screen.findByText(/→ CALLS · send/)).toBeTruthy(); // canvas re-expanded
+  expect(bodies[1]).toMatchObject({ includeTests: true, uid: 'pay' });
+  fireEvent.change(screen.getByLabelText('关系类型'), { target: { value: 'CONTAINS' } });
+  expect(await screen.findByText(/→ CALLS · send/)).toBeTruthy();
+  expect(bodies[2]).toMatchObject({ includeTests: true, relationTypes: ['CONTAINS'] });
+  expect(bodies).toHaveLength(3);
 });
