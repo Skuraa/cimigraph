@@ -93,4 +93,4 @@ curl -fsS "$KB/graphs/orders/tools/impact" -H "Authorization: Bearer $ENGINE_TOK
 | grep、read_file | `{"pattern":"priceOrder"}`、`{"path":"src/order.ts"}` | 检索与读取快照内的代码。read_file 行范围使用原生的零基下标 |
 | rename_preview | `{"symbol_name":"priceOrder","new_name":"computePrice"}` | 只预览语义变更 |
 
-图谱清单沿用 GET /graphs。其他参数参见[工具定义](../../cimigraph/src/mcp/tools.ts)与[HTTP 限制](../../enterprise/src/native-worker.js)。不接受 repo、branch、worktree、组路由、任意 Cypher、写文件或远程刷新。单图原生工具和跨图关系查询的返回结构、关系过滤及证据丰富程度不同，调用时根据用途选择。原生权限可能暴露源码，仅发给可信后端。没有快照返回 409，未授权返回 403，资源忙或快照不可用返回 503，超时返回 504。
+图谱清单沿用 GET /graphs。其他参数参见[工具定义](../../cimigraph/src/mcp/tools.ts)与[HTTP 限制](../../enterprise/src/native-worker.js)。不接受 repo、branch、worktree、组路由、任意 Cypher、写文件或远程刷新。单图原生工具和跨图关系查询的返回结构、关系过滤及证据丰富程度不同，调用时根据用途选择。原生权限可能暴露源码，仅发给可信后端。没有快照返回 409，未授权返回 403，资源忙或快照不可用返回 503，超时返回 504。读取期间发布了新版本，或在取得租约时发现快照正被回收，返回 409，调用方应刷新图谱元数据后重试。读租约只保护本次查询，不支持按历史 revision 读取。

@@ -26,7 +26,7 @@ flowchart LR
 | 图谱 | graphId 全局唯一，固定到知识库。每次成功发布生成一个 revision |
 | 索引来源 | 一个 graphId 绑定一个受信任的 Git HTTPS URL 和分支，sourceId 标识这次绑定。相同仓库的多个分支用不同 graphId |
 | 同步任务 | jobId 对应一次请求，记录状态、阶段、提交号、版本、执行次数与错误。结束后保留 30 天，包含请求去重记录 |
-| 执行进程 | 每个 Worker Pod 同时只运行一个任务，任务结束释放分析进程，Worker 继续等待。当前快照一直保留，淘汰或失败的受管快照至少保留 24 小时后清理。Worker 每小时清理一批，停机和积压会延后清理 |
+| 执行进程 | 每个 Worker Pod 同时只运行一个任务，任务结束释放分析进程，Worker 继续等待。当前快照一直保留，淘汰或失败的受管快照至少保留 24 小时后清理。回收跳过持有有效读租约的快照；查询工作进程关闭后释放租约，未能释放的租约自取得起 120 秒后失效。固定期限不覆盖长期挂起的工作进程。已认领但中断的清理在下一轮继续。Worker 每小时清理一批，停机和积压会延后清理 |
 
 新流程用受限 Worker 池，任务完全由数据库记录。不要同时为受管图谱运行旧 Job。旧入口和外部 PUT 不可覆盖已绑定图谱。解绑不会删除已发布版本，图谱删除仍然需要 write 权限和 If-Match。
 
@@ -174,4 +174,6 @@ kubectl -n cimigraph rollout status deployment/cimigraph-indexer
 
 变更配置后重启 API 和 Worker 以加载新环境变量，tokens 文件须保留仍在使用的其他令牌。私有 Git 使用只读凭据和平台提供的 GIT_ASKPASS，可选 Secret cimigraph-index-git 的 askpass 文件按可执行文件挂载到 /run/git/askpass。按批准的主机和仓库控制凭据范围。需要内部 CA 时将证书挂载到 Worker 并配置 GIT_SSL_CAINFO。离线环境可由管理员在 Worker 设置 CIMIGRAPH_INDEX_MIRRORS，将批准的 URL 映射到只读本地镜像的绝对路径。该路径不接受 HTTP 传参。
 
-只将 index-jobs、index-source 和 index-limits 开放给相应的内网服务。配置网关时注意普通查询和管理路径的访问边界。定时任务与 Webhook 在知识库侧接入后再开启流量。升级时确保数据库架构、所有 API 副本和 Worker 已同步更新；直接写库的一次性 Kubernetes Job 入口已退役，勿与受管队列混用。
+只将 index-jobs、index-source 和 index-limits 开放给相应的内网服务。配置网关时注意普通查询和管理路径的访问边界。定时任务与 Webhook 在知识库侧接入后再开启流量。直接写库的一次性 Kubernetes Job 入口已退役，勿与受管队列混用。
+
+**切换到结构 v6**：迁移只新增快照读租约和回收认领两张表，可先迁移并授予运行角色读写权限。旧版查询不申请租约，旧版 Worker 会忽略租约，二者任一仍在线都不能保证快照读保护。切换时暂停原生查询和索引提交，排空正在执行的读取和索引任务，停止全部旧 Worker 与独立写入入口。全部原生查询副本切到新版并就绪后，启动新版 Worker，再恢复查询和提交。回滚同样先暂停流量并排空，先停新版写入者，再启动旧版；无需删除 v6 表，但回滚后不承诺租约保护。

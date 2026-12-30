@@ -30,6 +30,7 @@ GRANT USAGE ON SCHEMA public TO cimigraph_app;
 GRANT SELECT, INSERT, UPDATE, DELETE ON cimigraph_graphs, cimigraph_pages,
   cimigraph_nodes, cimigraph_edges, cimigraph_links, cimigraph_sources,
   cimigraph_index_jobs, cimigraph_retired_indexes, cimigraph_versions,
+  cimigraph_snapshot_reads, cimigraph_snapshot_claims,
   cimigraph_reports, cimigraph_results TO cimigraph_app;
 GRANT SELECT, UPDATE ON cimigraph_index_limits TO cimigraph_app;
 ```
