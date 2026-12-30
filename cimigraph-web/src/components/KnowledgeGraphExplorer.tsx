@@ -55,6 +55,7 @@ export function KnowledgeGraphExplorer() {
   const [token, setToken] = useState('');
   const [graphs, setGraphs] = useState<PublishedGraph[]>([]);
   const [cursor, setCursor] = useState<string | null>(null);
+  const [searchTruncated, setSearchTruncated] = useState(false);
   const [searchOffset, setSearchOffset] = useState<number | null>(null);
   const [visibleEdges, setVisibleEdges] = useState(100);
   const [overflowPage, setOverflowPage] = useState<NeighborHood | null>(null);
@@ -187,6 +188,7 @@ export function KnowledgeGraphExplorer() {
     setAnchor(null);
     clearCanvas();
     setMatches([]);
+    setSearchTruncated(false);
     setSearchOffset(null);
     setCommunities([]);
     setCommunityOffset(null);
@@ -304,6 +306,7 @@ export function KnowledgeGraphExplorer() {
     const run = seq.current;
     if (!offset) {
       setMatches([]);
+      setSearchTruncated(false);
       setSearchOffset(null);
     }
     try {
@@ -324,8 +327,7 @@ export function KnowledgeGraphExplorer() {
       const next = offset + page.items.length;
       const canContinue = page.hasMore && next > offset && next <= 100000;
       setSearchOffset(canContinue ? next : null);
-      if (page.hasMore && !canContinue)
-        setNotice(t('搜索结果已截断，请缩小搜索范围。', 'Results truncated. Narrow your search.'));
+      setSearchTruncated(page.hasMore && !canContinue);
     } catch (e) {
       if (run === seq.current && !ctrl.signal.aborted) failure(e);
     } finally {
@@ -385,12 +387,6 @@ export function KnowledgeGraphExplorer() {
       // Keep the validated page outside the canvas budget until the user
       // chooses to replace the current layout with this one-hop result.
       setOverflowPage(hood);
-      setNotice(
-        t(
-          `已达到画布节点上限（${EXPANSION_NODE_CAP}），可在新画布查看此页。`,
-          `Canvas node cap reached (${EXPANSION_NODE_CAP}). Open this page on a new canvas.`,
-        ),
-      );
       setMore(null);
       return;
     }
@@ -619,7 +615,7 @@ export function KnowledgeGraphExplorer() {
             e.preventDefault();
             resetBrowse();
             setGraphs([]);
-            setSummary(null);
+            setCursor(null);
             void loadGraphs();
           }}
           className="grid gap-4 rounded-xl border border-border-default bg-elevated p-5 sm:grid-cols-[1fr_1fr_auto]"
@@ -633,7 +629,7 @@ export function KnowledgeGraphExplorer() {
               onChange={(e) => {
                 resetBrowse();
                 setGraphs([]);
-                setSummary(null);
+                setCursor(null);
                 setKb(e.target.value);
               }}
             />
@@ -648,7 +644,7 @@ export function KnowledgeGraphExplorer() {
               onChange={(e) => {
                 resetBrowse();
                 setGraphs([]);
-                setSummary(null);
+                setCursor(null);
                 setToken(e.target.value);
               }}
             />
@@ -670,6 +666,14 @@ export function KnowledgeGraphExplorer() {
         {notice && (
           <p role="status" className="mt-4 text-sm text-text-secondary">
             {notice}
+          </p>
+        )}
+        {overflowPage && (
+          <p role="status" className="mt-4 text-sm text-text-secondary">
+            {t(
+              `已达到画布节点上限（${EXPANSION_NODE_CAP}），可在新画布查看此页。`,
+              `Canvas node cap reached (${EXPANSION_NODE_CAP}). Open this page on a new canvas.`,
+            )}
           </p>
         )}
         {graphs.length > 0 && (
@@ -726,6 +730,7 @@ export function KnowledgeGraphExplorer() {
                 onChange={(e) => {
                   setTerm(e.target.value);
                   setMatches([]);
+                  setSearchTruncated(false);
                   setSearchOffset(null);
                 }}
               />
@@ -800,11 +805,17 @@ export function KnowledgeGraphExplorer() {
                 )}
               </div>
             )}
+            {searchTruncated && (
+              <p role="status">
+                {t('搜索结果已截断，请缩小搜索范围。', 'Results truncated. Narrow your search.')}
+              </p>
+            )}
             {matches.length > 0 && (
               <div className="mt-3 overflow-hidden rounded-xl border border-border-default">
                 {matches.map((m) => (
                   <button
                     key={m.graphId + ':' + m.id}
+                    disabled={busy}
                     type="button"
                     className="flex w-full items-center justify-between border-b border-border-default px-4 py-3 text-left text-sm last:border-0 hover:bg-hover"
                     onClick={() => {

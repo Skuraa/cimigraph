@@ -558,60 +558,67 @@ it('draws expanded edges from the node they belong to', async () => {
   expect(starts).toContain('660,360'); // send → ship starts at send's position
 });
 
-it.each(['replace', 'expand'])('keeps the cap notice in sync with the pending page: %s', async (action) => {
-  const fetch = vi.fn().mockImplementation((url: string, init?: RequestInit) => {
-    if (url.includes('/graphs?')) return Response.json({ items: [big], nextCursor: null });
-    if (url.endsWith('/summary')) return summary();
-    if (url.endsWith('/symbols/search'))
-      return Response.json({
-        snapshot: big.revision,
-        hasMore: false,
-        items: [{ ...symbol, graphId: 'big', revision: big.revision }],
-      });
-    if (url.endsWith('/neighbors')) {
-      const body = JSON.parse(String(init?.body)) as { offset?: number; uid: string };
-      if (body.uid === 'n0') return Response.json({
-        snapshot: big.revision, anchor: hoodEdge('n0').node, truncated: false, nextOffset: null,
-        edges: [hoodEdge('n1')],
-      });
-      const first = body.offset === undefined;
-      return Response.json({
-        snapshot: big.revision,
-        anchor: { ...symbol, graphId: 'big', revision: big.revision },
-        truncated: true, // both pages claim more follows
-        nextOffset: first ? 50 : 100,
-        edges: first
-          ? Array.from({ length: 499 }, (_, i) => hoodEdge('n' + i))
-          : [hoodEdge('over')],
-      });
+it.each(['replace', 'expand'])(
+  'keeps the cap notice in sync with the pending page: %s',
+  async (action) => {
+    const fetch = vi.fn().mockImplementation((url: string, init?: RequestInit) => {
+      if (url.includes('/graphs?')) return Response.json({ items: [big], nextCursor: null });
+      if (url.endsWith('/summary')) return summary();
+      if (url.endsWith('/symbols/search'))
+        return Response.json({
+          snapshot: big.revision,
+          hasMore: false,
+          items: [{ ...symbol, graphId: 'big', revision: big.revision }],
+        });
+      if (url.endsWith('/neighbors')) {
+        const body = JSON.parse(String(init?.body)) as { offset?: number; uid: string };
+        if (body.uid === 'n0')
+          return Response.json({
+            snapshot: big.revision,
+            anchor: hoodEdge('n0').node,
+            truncated: false,
+            nextOffset: null,
+            edges: [hoodEdge('n1')],
+          });
+        const first = body.offset === undefined;
+        return Response.json({
+          snapshot: big.revision,
+          anchor: { ...symbol, graphId: 'big', revision: big.revision },
+          truncated: true, // both pages claim more follows
+          nextOffset: first ? 50 : 100,
+          edges: first
+            ? Array.from({ length: 499 }, (_, i) => hoodEdge('n' + i))
+            : [hoodEdge('over')],
+        });
+      }
+      throw new Error('unexpected ' + url);
+    });
+    boot(fetch);
+    fireEvent.click(await screen.findByText('big'));
+    fireEvent.change(await screen.findByPlaceholderText('符号名'), { target: { value: 'pay' } });
+    fireEvent.click(screen.getByText('搜索符号'));
+    fireEvent.click(await screen.findByText('pay'));
+    expect(await screen.findByText('加载更多邻域')).toBeTruthy();
+    fireEvent.click(screen.getByText('加载更多邻域'));
+    expect(await screen.findByText(/已达到画布节点上限/)).toBeTruthy();
+    expect(screen.queryByText('加载更多邻域')).toBeNull(); // rejected page: no continuation
+    expect(screen.queryByText(/→ CALLS · over/)).toBeNull();
+    expect(screen.getByTestId('canvas').textContent).toContain('500/500');
+    if (action === 'expand') {
+      fireEvent.click(screen.getByText('→ CALLS · n0'));
+      await waitFor(() => expect(screen.queryByText('在新画布打开此页')).toBeNull());
+      expect(screen.queryByText(/已达到画布节点上限/)).toBeNull();
+      return;
     }
-    throw new Error('unexpected ' + url);
-  });
-  boot(fetch);
-  fireEvent.click(await screen.findByText('big'));
-  fireEvent.change(await screen.findByPlaceholderText('符号名'), { target: { value: 'pay' } });
-  fireEvent.click(screen.getByText('搜索符号'));
-  fireEvent.click(await screen.findByText('pay'));
-  expect(await screen.findByText('加载更多邻域')).toBeTruthy();
-  fireEvent.click(screen.getByText('加载更多邻域'));
-  expect(await screen.findByText(/已达到画布节点上限/)).toBeTruthy();
-  expect(screen.queryByText('加载更多邻域')).toBeNull(); // rejected page: no continuation
-  expect(screen.queryByText(/→ CALLS · over/)).toBeNull();
-  expect(screen.getByTestId('canvas').textContent).toContain('500/500');
-  if (action === 'expand') {
-    fireEvent.click(screen.getByText('→ CALLS · n0'));
-    await waitFor(() => expect(screen.queryByText('在新画布打开此页')).toBeNull());
+    fireEvent.click(screen.getByText('显示更多已加载的边'));
+    expect(screen.getByText('→ CALLS · n100')).toBeTruthy();
+    fireEvent.click(screen.getByText('在新画布打开此页'));
+    expect(await screen.findByText('→ CALLS · over')).toBeTruthy();
+    expect(screen.getByTestId('canvas').textContent).toContain('2/500');
+    expect(screen.getByText('加载更多邻域')).toBeTruthy();
     expect(screen.queryByText(/已达到画布节点上限/)).toBeNull();
-    return;
-  }
-  fireEvent.click(screen.getByText('显示更多已加载的边'));
-  expect(screen.getByText('→ CALLS · n100')).toBeTruthy();
-  fireEvent.click(screen.getByText('在新画布打开此页'));
-  expect(await screen.findByText('→ CALLS · over')).toBeTruthy();
-  expect(screen.getByTestId('canvas').textContent).toContain('2/500');
-  expect(screen.getByText('加载更多邻域')).toBeTruthy();
-  expect(screen.queryByText(/已达到画布节点上限/)).toBeNull();
-});
+  },
+);
 
 it('treats a missing nextOffset as terminal and warns about truncation', async () => {
   const fetch = vi.fn().mockImplementation((url: string) => {
