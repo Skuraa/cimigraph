@@ -532,6 +532,21 @@ export function KnowledgeGraphExplorer() {
     }
     return [];
   }, [mode, full, anchor, edges, aggregate, focusCommunity, communitiesOf, communityName]);
+  // Preserve the original 4:3 framing for small layouts, growing symmetrically
+  // around the ring centre for outlying nodes and their visible labels.
+  const viewBox = useMemo(() => {
+    let scale = 1;
+    for (const { x, y, name } of placed) {
+      const right = placed.length <= 120 ? 12 + Math.min(name.length, 24) * 10 : 12;
+      scale = Math.max(
+        scale,
+        (480 - x + 12) / 480,
+        (x - 480 + right) / 480,
+        (Math.abs(y - 360) + 20) / 360,
+      );
+    }
+    return `${480 - 480 * scale} ${360 - 360 * scale} ${960 * scale} ${720 * scale}`;
+  }, [placed]);
   const position = new Map(placed.map((p) => [p.id, p]));
   const relationOptions = useMemo(
     () =>
@@ -797,7 +812,7 @@ export function KnowledgeGraphExplorer() {
               </div>
             </div>
             <svg
-              viewBox="0 0 960 720"
+              viewBox={viewBox}
               className="w-full rounded-xl border border-border-default bg-void"
               role="img"
               aria-label={t('图谱画布', 'Graph canvas')}

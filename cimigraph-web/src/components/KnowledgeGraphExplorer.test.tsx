@@ -91,16 +91,18 @@ it('does not wait for a knowledge-base summary before browsing or searching', as
 
 it('keeps outer rings of a small graph inside the SVG viewport', async () => {
   const labels = ['File', 'Method', 'Class', 'Interface', 'Function', 'Module'];
-  boot(vi.fn().mockImplementation((url: string) => {
-    if (url.includes('/graphs?'))
-      return Response.json({ items: [{ ...small, stats: { nodes: labels.length, edges: 0 } }] });
-    if (url.includes('/pages/0'))
-      return Response.json(labels.map((label) => ({ type: 'node', data: { id: label, label } })));
-    throw new Error('unexpected ' + url);
-  }));
+  boot(
+    vi.fn().mockImplementation((url: string) => {
+      if (url.includes('/graphs?'))
+        return Response.json({ items: [{ ...small, stats: { nodes: labels.length, edges: 0 } }] });
+      if (url.includes('/pages/0'))
+        return Response.json(labels.map((label) => ({ type: 'node', data: { id: label, label } })));
+      throw new Error('unexpected ' + url);
+    }),
+  );
   fireEvent.click(await screen.findByText('small'));
   const svg = await screen.findByRole('img', { name: '图谱画布' });
-  const [left, top, width, height] = svg.getAttribute('viewBox')!.split(' ').map(Number);
+  const [left, top, width, height] = (svg.getAttribute('viewBox') ?? '').split(' ').map(Number);
   expect(svg.querySelectorAll('circle')).toHaveLength(labels.length);
   for (const circle of svg.querySelectorAll('circle')) {
     const x = Number(circle.getAttribute('cx'));
