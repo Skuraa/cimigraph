@@ -24,9 +24,8 @@ const operations = new Set([
 ]);
 let active = 0;
 
-// `reads` is the snapshot read lease (D05): the snapshot stays on disk for as
-// long as this query's worker may touch it, even when a newer revision is
-// published and the old snapshot becomes reclaimable meanwhile.
+// `reads` protects the snapshot from reclamation while the worker holds a
+// live lease, even when a newer revision is published meanwhile.
 export async function nativeQuery(
   store,
   reads,
@@ -49,7 +48,12 @@ export async function nativeQuery(
     throw new ApiError(503, 'Invalid snapshot');
   if (active >= 2) throw new ApiError(503, 'Query workers busy');
   active++;
-  let reader, home, result;
+  let reader, home, result, workerClosing;
+  const cleanup = async () => {
+    active--;
+    if (reader) await reads.release(graph.snapshotId, reader).catch(() => {});
+    if (home) await rm(home, { recursive: true, force: true });
+  };
   try {
     reader = await reads.acquire(graph.snapshotId, async (q) => {
       const [current] = await q(
@@ -74,16 +78,22 @@ export async function nativeQuery(
         stdio: ['ignore', 'ignore', 'ignore', 'ipc'],
         execArgv: [],
       });
-      const timer = setTimeout(() => {
-        child.kill('SIGKILL');
-        reject(new ApiError(504, 'Analysis timeout'));
-      }, 30000);
-      child.once('error', reject);
+      const closed = Promise.withResolvers();
+      workerClosing = closed.promise;
+      const stop = (error) => {
+        reject(error);
+        if (workerClosing) child.kill('SIGKILL');
+      };
+      const timer = setTimeout(() => stop(new ApiError(504, 'Analysis timeout')), 30000);
+      child.on('error', reject);
       let reply;
       child.once('message', (m) => {
         reply = m;
       });
-      child.once('exit', () => {
+      // `close` also fires if a child could not spawn and never emitted `exit`.
+      child.once('close', () => {
+        workerClosing = undefined;
+        closed.resolve();
         clearTimeout(timer);
         if (reply?.ok) resolve(reply.result);
         else
@@ -91,14 +101,15 @@ export async function nativeQuery(
             new ApiError(reply?.status || 503, reply?.message || 'Analysis worker unavailable'),
           );
       });
-      child.send({ op, args, commit: graph.lastCommit });
+      child.send({ op, args, commit: graph.lastCommit }, (error) => {
+        if (error) stop(error);
+      });
     });
   } finally {
-    active--;
-    // Best effort. The worker has answered, failed, or been sent SIGKILL at the
-    // 30 second limit; a lease that is not released here expires on its own.
-    if (reader) await reads.release(graph.snapshotId, reader).catch(() => {});
-    if (home) await rm(home, { recursive: true, force: true });
+    // A timeout can return 504 before SIGKILL has completed. Keep the slot,
+    // home and lease until the worker closes; an abandoned lease expires.
+    if (workerClosing) void workerClosing.then(cleanup).catch(() => {});
+    else await cleanup();
   }
   if ((await store.get(kb, graph.graphId)).revision !== graph.revision)
     throw new ApiError(409, 'Graph changed');
