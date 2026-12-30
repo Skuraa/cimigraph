@@ -135,5 +135,54 @@ for (const driver of ['sqlite', 'postgres'])
         ]),
         [],
       );
+
+      await t.test(
+        'parser-only readiness rejects v3 until queue migrations complete',
+        async (t) => {
+          // These tables belong to this test's in-memory database or random schema.
+          // Keep the v3 graph/catalogue and queued job; remove only later migrations.
+          await db.transaction(async (q) => {
+            await q('DROP TABLE cimigraph_snapshot_reads');
+            await q('DROP TABLE cimigraph_snapshot_claims');
+            await q('DROP INDEX cimigraph_retry_parent');
+            await q('ALTER TABLE cimigraph_index_jobs DROP COLUMN retry_of');
+            await q('ALTER TABLE cimigraph_index_limits DROP COLUMN max_per_kb');
+            await q('DELETE FROM cimigraph_schema WHERE version>3');
+          });
+          assert.equal((await jobs.get('kb', retried.jobId)).status, 'queued');
+          const token = randomUUID(),
+            internal = randomUUID();
+          const parser = createApi(
+            db,
+            parseTokens(
+              JSON.stringify([{ token, knowledgeBases: [], write: false, indexAdmin: true }]),
+            ),
+            () => {},
+            { query: false, native: false, internal },
+          );
+          parser.listen(0, '127.0.0.1');
+          t.after(() => new Promise((resolve) => parser.close(resolve)));
+          await once(parser, 'listening');
+          const base = `http://127.0.0.1:${parser.address().port}`;
+          const status = async () => (await fetch(base + '/readyz')).status;
+          const limits = () =>
+            fetch(base + '/api/v1/index-limits', {
+              method: 'PUT',
+              headers: {
+                authorization: `Bearer ${token}`,
+                'x-cimigraph-internal': internal,
+                'content-type': 'application/json',
+              },
+              body: JSON.stringify({ maxRunning: 2, maxQueued: 20, maxPerKb: 1 }),
+            });
+          assert.equal(await status(), 503);
+          assert.equal((await limits()).status, 503);
+          await migrate(db);
+          await migrate(db);
+          assert.equal(await status(), 200);
+          assert.equal((await limits()).status, 200);
+          assert.equal((await jobs.claim()).job_id, retried.jobId);
+        },
+      );
     },
   );

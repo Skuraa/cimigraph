@@ -11,12 +11,11 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { openDatabase, migrate } from '../src/database.js';
 import { sourcePolicy, indexQueue } from '../src/index-queue.js';
 import { createApi } from '../src/service-http.js';
-import { catalog } from '../src/catalog.js';
-import { graphQuery } from '../src/query.js';
+import { createGateway } from '../src/http.js';
 import { indexingClient } from '../integration/knowledge-base.js';
 
 test(
-  'real Git, HTTP queue, worker process, incremental snapshots and failure recovery',
+  'split-role gateway, real Git worker, incremental snapshots and native queries',
   { timeout: 180000 },
   async (t) => {
     const dir = mkdtempSync(join(tmpdir(), 'cimigraph-worker-'));
@@ -40,12 +39,24 @@ test(
     const db = await openDatabase(env);
     await migrate(db);
     const policy = sourcePolicy(env.CIMIGRAPH_INDEX_SOURCES);
-    const token = randomUUID();
-    const api = createApi(db, [{ token, knowledgeBases: [kb], index: true, write: false }], policy);
-    api.listen(0, '127.0.0.1');
-    await once(api, 'listening');
+    const token = randomUUID(),
+      internal = randomUUID();
+    const tokens = [{ token, knowledgeBases: [kb], index: true, write: false, engine: true }];
+    const listen = async (server) => {
+      server.listen(0, '127.0.0.1');
+      t.after(() => new Promise((resolve) => server.close(resolve)));
+      await once(server, 'listening');
+      return 'http://127.0.0.1:' + server.address().port;
+    };
+    const parser = await listen(
+      createApi(db, tokens, policy, { query: false, native: false, internal }),
+    );
+    const query = await listen(createApi(db, tokens, undefined, { index: false, internal }));
+    const baseUrl = await listen(createGateway(tokens, { parser, query, internal }));
+    const previousRoot = process.env.CIMIGRAPH_SNAPSHOT_ROOT;
+    process.env.CIMIGRAPH_SNAPSHOT_ROOT = root;
     const args = {
-      baseUrl: 'http://127.0.0.1:' + api.address().port,
+      baseUrl,
       token,
       knowledgeBaseId: kb,
       graphId,
@@ -53,7 +64,8 @@ test(
     const client = indexingClient(args);
     const snapshots = new Set();
     t.after(async () => {
-      api.close();
+      if (previousRoot === undefined) delete process.env.CIMIGRAPH_SNAPSHOT_ROOT;
+      else process.env.CIMIGRAPH_SNAPSHOT_ROOT = previousRoot;
       await db.query('UPDATE cimigraph_index_limits SET max_running=2 WHERE id=1');
       for (const table of ['index_jobs', 'sources', 'graphs'])
         await db.query('DELETE FROM cimigraph_' + table + ' WHERE kb_id=?', [kb]);
@@ -89,16 +101,46 @@ test(
         env: { ...env, ...changes },
         timeout: 90000,
       });
+    const kbPath = `${baseUrl}/api/v1/knowledge-bases/${kb}`;
+    const viaGateway = (route, body, signal = AbortSignal.timeout(10000)) =>
+      fetch(kbPath + route, {
+        method: body ? 'POST' : 'GET',
+        headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+        body: body && JSON.stringify(body),
+        signal,
+      });
+    const graphResult = async (op = '', body) => {
+      const response = await viaGateway(`/graphs/${graphId}${op}`, body);
+      const data = await response.json();
+      assert.equal(
+        response.status,
+        200,
+        `${op || 'metadata'}: ${JSON.stringify(data).slice(0, 200)}`,
+      );
+      return data;
+    };
     const read = async () => {
-      const graph = await catalog(db).get(kb, graphId);
+      const graph = await graphResult();
       snapshots.add(graph.snapshotId);
       return graph;
     };
     const caller = async () =>
-      (await graphQuery(db, kb, 'impact', { graphId, target: 'discount' })).byDepth[1][0].name;
+      (await graphResult('/impact', { target: 'discount' })).byDepth[1][0].name;
+    const sourceText = async (revision) =>
+      (await graphResult('/tools/read_file', { path: 'order.ts', revision })).result.content;
     const firstSha = commit('oldPrice');
     const first = await client.submit('bind', gitUrl, branch);
+    const progress = await viaGateway(
+      `/index-jobs/${first.jobId}/events`,
+      undefined,
+      AbortSignal.timeout(90000),
+    );
+    assert.equal(progress.status, 200);
+    assert.match(progress.headers.get('content-type'), /^text\/event-stream/);
+    const events = progress.text();
+    events.catch(() => {});
     const running = worker();
+    running.catch(() => {});
     let observed = false;
     for (let i = 0; i < 120; i++) {
       const s = await client.status(first.jobId);
@@ -116,11 +158,13 @@ test(
     await worker();
     assert.equal((await second.status(queued.jobId)).status, 'queued');
     await running;
+    assert.match(await events, /"status":"succeeded"/);
     await worker();
     assert.equal((await second.status(queued.jobId)).status, 'succeeded');
     const original = await read();
     assert.equal(original.lastCommit, firstSha);
     assert.equal(await caller(), 'oldPrice');
+    assert.match(await sourceText(original.revision), /oldPrice/);
     const updatedSha = commit('newPrice');
     const update = await client.push('event-1');
     await worker();
@@ -131,6 +175,7 @@ test(
     assert.equal(result.progress, 100);
     assert.equal(await caller(), 'newPrice');
     const current = await read();
+    assert.match(await sourceText(current.revision), /newPrice/);
     const meta = JSON.parse(
       readFileSync(join(root, current.snapshotId, '.cimigraph', 'meta.json'), 'utf8'),
     );
