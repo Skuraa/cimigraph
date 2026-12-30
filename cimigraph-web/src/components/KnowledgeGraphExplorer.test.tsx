@@ -737,6 +737,33 @@ it('offers engine communities on the first screen and expands their members', as
   expect(screen.getByTestId('canvas')).toBeTruthy();
 });
 
+it('shows every loaded community and continues on the pinned revision', async () => {
+  const offsets: number[] = [];
+  boot(vi.fn().mockImplementation((url: string, init?: RequestInit) => {
+    if (url.includes('/graphs?')) return Response.json({ items: [big] });
+    if (url.endsWith('/summary')) return summary();
+    if (url.endsWith('/communities')) {
+      const { offset = 0, revision } = JSON.parse(String(init?.body));
+      offsets.push(offset);
+      return Response.json({
+        snapshot: revision,
+        hasMore: offset === 0,
+        items: Array.from({ length: offset ? 1 : 25 }, (_, i) => ({
+          graphId: 'big', revision, id: `c${i + offset}`, name: `group-${i + offset}`,
+        })),
+      });
+    }
+    throw new Error('unexpected ' + url);
+  }));
+  fireEvent.click(await screen.findByText('big'));
+  expect(await screen.findByText('社区 group-24')).toBeTruthy();
+  fireEvent.click(screen.getByText('加载更多社区'));
+  expect(await screen.findByText('社区 group-25')).toBeTruthy();
+  expect(screen.getByText('社区 group-0')).toBeTruthy();
+  expect(offsets).toEqual([0, 25]);
+  expect(screen.queryByText('加载更多社区')).toBeNull();
+});
+
 it('drops community listings from a different graph revision', async () => {
   const fetch = vi.fn().mockImplementation((url: string) => {
     if (url.includes('/graphs?')) return Response.json({ items: [big], nextCursor: null });
