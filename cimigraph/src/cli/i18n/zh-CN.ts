@@ -234,6 +234,10 @@ export const zhCN = {
     '启动 MCP 服务器。默认为 stdio。使用 --http 启动远程 HTTP 服务器（Streamable HTTP: POST /mcp + 遗留 SSE: GET /sse, POST /messages）。',
   'help.command.list.description': '列出所有已索引仓库',
   'help.command.status.description': '显示当前仓库的索引状态',
+  'help.option.doctor.json': '以 JSON 格式输出索引健康状态',
+  'help.option.doctor.plan': '列出索引恢复操作',
+  'help.option.doctor.storage': '要检查的索引目录',
+  'help.option.doctor.workers': '共享此内存上限的并发写入进程数',
   'help.command.doctor.description': '显示运行平台能力和嵌入配置',
   'help.command.update.description':
     '通过 npm 全局安装最新发布的 cimigraph（`npm i -g cimigraph@<x.y.z>`）。',

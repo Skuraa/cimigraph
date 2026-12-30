@@ -1,0 +1,5 @@
+cimigraph_pages|16384
+cimigraph_nodes|24576
+cimigraph_edges|24576
+624612	/data/databases/neo4j
+788288	/data/transactions/neo4j

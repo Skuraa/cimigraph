@@ -1,0 +1,143 @@
+(node:57581) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+✔ configuration fails closed (0.706459ms)
+▶ sqlite HTTP contract
+  ✔ probes, validation, scoped authorization (25.026625ms)
+  ✔ one winner on concurrent create, no cross-KB reads or writes (9.004625ms)
+  ✔ keyset pages, distinct graph IDs, scoped delete (4.9925ms)
+  ✔ multi-page refresh, stale requests and interrupted publication (24.376917ms)
+✔ sqlite HTTP contract (74.175042ms)
+▶ postgres HTTP contract
+  ✔ probes, validation, scoped authorization (12.2115ms)
+  ✔ one winner on concurrent create, no cross-KB reads or writes (21.5305ms)
+  ✔ keyset pages, distinct graph IDs, scoped delete (11.748459ms)
+  ✔ multi-page refresh, stale requests and interrupted publication (69.389458ms)
+✔ postgres HTTP contract (142.876083ms)
+✔ service modules import only engine-owned areas of the engine build (2.362167ms)
+✔ a late TCP connect after shutdown never starts serving requests (9.681958ms)
+✔ invalid projection query limits are rejected before listening (0.442584ms)
+Query cache unavailable; serving from PostgreSQL ECONNREFUSED
+✔ a refused first connection recovers on demand without a background retry loop (363.377709ms)
+(node:57583) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+✔ closing during a stalled handshake releases the socket and all waiting readers (7.855375ms)
+Query cache unavailable; serving from PostgreSQL Error
+✔ a stalled Redis handshake or command falls back, frees the query slot, and recovers (1386.293208ms)
+✔ CLI routes graph queries and task commands exclusively through the KB API (892.950667ms)
+✔ CLI refuses invalid credentials, endpoints and arguments before any request (1263.955084ms)
+✔ CLI does not follow redirects or echo untrusted error responses (166.071834ms)
+✔ CLI help needs no credentials and connection errors are reported without a stack (103.4375ms)
+✔ loopback HTTP connects directly even with an environment proxy configured (57.799084ms)
+✔ failed stdout writes return a nonzero exit code (58.265834ms)
+(node:57637) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+✔ public API relays only authorized operations; parser outage does not affect reads (1578.066667ms)
+(node:57639) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+▶ sqlite shared index queue
+  ✔ scoped submission, duplicate requests and approved sources (29.553042ms)
+  ✔ global queue cap, independent claimers, single writer and expired leases (10.498709ms)
+  ✔ three lost leases terminate, then task history expires independently (7.354042ms)
+  ✔ signed webhook, branch filtering, retry idempotency and time buckets (11.931542ms)
+  ✔ retry replays one child per parent, even with a full queue (1.723709ms)
+  ✔ an invalid historical binding cannot block or redirect the next claim (45.36425ms)
+  ✔ a conditional refresh cannot recreate a removed binding (1.328916ms)
+✔ sqlite shared index queue (121.746417ms)
+▶ postgres shared index queue
+  ✔ scoped submission, duplicate requests and approved sources (29.684375ms)
+  ✔ global queue cap, independent claimers, single writer and expired leases (97.063333ms)
+  ✔ three lost leases terminate, then task history expires independently (33.02775ms)
+  ✔ signed webhook, branch filtering, retry idempotency and time buckets (39.08325ms)
+  ✔ retry replays one child per parent, even with a full queue (40.504458ms)
+  ✔ an invalid historical binding cannot block or redirect the next claim (1192.812958ms)
+  ✔ a conditional refresh cannot recreate a removed binding (20.337417ms)
+✔ postgres shared index queue (1483.509ms)
+(node:57641) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+Request failed ERR_SQLITE_ERROR
+Request failed ERR_SQLITE_ERROR
+Request failed ERR_SQLITE_ERROR
+▶ sqlite upgrade page-only catalogue twice
+  ✔ parser-only readiness rejects v3 until queue migrations complete (13.37175ms)
+✔ sqlite upgrade page-only catalogue twice (43.162916ms)
+Request failed 42P01
+Request failed 42703
+Request failed 42703
+▶ postgres upgrade page-only catalogue twice
+  ✔ parser-only readiness rejects v3 until queue migrations complete (60.175792ms)
+✔ postgres upgrade page-only catalogue twice (379.877542ms)
+(node:57642) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+▶ sqlite HTTP knowledge base queries
+  ✔ scope, input bounds and read-only operations (12.96ms)
+  ✔ summary inventories labels and relations for the first screen (3.10775ms)
+  ✔ neighbors expand one hop around a known node id (11.712042ms)
+  ✔ lists published communities for the first screen (5.637291ms)
+  ✔ filters neighbors before limiting and pins subsequent pages (6.536041ms)
+  ✔ reports bounded traversal and distinguishes test paths from production code (66.952542ms)
+  ✔ disambiguation, cycles, depth, test inclusion and pagination (11.783083ms)
+  ✔ versioned contracts between repositories, shortest path and stale snapshots (16.495708ms)
+  ✔ backfill uses existing pages, avoids changing revision, survives rollback (5.11925ms)
+✔ sqlite HTTP knowledge base queries (172.532958ms)
+▶ postgres HTTP knowledge base queries
+  ✔ scope, input bounds and read-only operations (17.131375ms)
+  ✔ summary inventories labels and relations for the first screen (15.986208ms)
+  ✔ neighbors expand one hop around a known node id (26.026583ms)
+  ✔ lists published communities for the first screen (29.406ms)
+  ✔ filters neighbors before limiting and pins subsequent pages (40.400708ms)
+  ✔ reports bounded traversal and distinguishes test paths from production code (189.252917ms)
+  ✔ disambiguation, cycles, depth, test inclusion and pagination (44.424334ms)
+  ✔ versioned contracts between repositories, shortest path and stale snapshots (114.282333ms)
+  ✔ backfill uses existing pages, avoids changing revision, survives rollback (34.806041ms)
+✔ postgres HTTP knowledge base queries (568.180209ms)
+(node:57644) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+✔ sqlite staged publication and durable impact (362.404666ms)
+✔ postgres staged publication and durable impact (2860.639542ms)
+(node:57650) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+▶ sqlite roles, cancellation, retry, progress stream and versioned cache
+  ✔ parser and query roles serve disjoint route classes (21.8015ms)
+  ✔ cancellation of queued and running tasks, then retry (5.038625ms)
+  ✔ progress stream emits snapshots and ends on a terminal state (1508.35875ms)
+  ✔ SSE reconnect replays terminal state after progress resets on another attempt (14.194ms)
+  ✔ per-knowledge-base quota bounds one tenant from monopolising the pool (1.230667ms)
+  ﹣ redis cache is versioned and optional (0.055667ms) # SKIP
+✔ sqlite roles, cancellation, retry, progress stream and versioned cache (5555.204625ms)
+▶ postgres roles, cancellation, retry, progress stream and versioned cache
+  ✔ parser and query roles serve disjoint route classes (30.32475ms)
+  ✔ cancellation of queued and running tasks, then retry (74.631792ms)
+  ✔ progress stream emits snapshots and ends on a terminal state (1509.570041ms)
+  ✔ SSE reconnect replays terminal state after progress resets on another attempt (70.169ms)
+  ✔ per-knowledge-base quota bounds one tenant from monopolising the pool (57.209167ms)
+  ﹣ redis cache is versioned and optional (0.058583ms) # SKIP
+✔ postgres roles, cancellation, retry, progress stream and versioned cache (5692.461292ms)
+(node:57674) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+▶ sqlite snapshot read leases
+  ✔ a snapshot being read survives a concurrent publish and reclamation (47.798917ms)
+  ✔ a completed read releases its lease (37.743125ms)
+  ✔ a claimed snapshot refuses readers instead of racing its deletion (1.25325ms)
+  ✔ a timed-out worker retains its lease until it closes (12.853125ms)
+  ✔ a reader that resolved a superseded revision never forks (1.034375ms)
+  ✔ failed readers release their lease; expired leases do not block reclamation (36.929584ms)
+✔ sqlite snapshot read leases (145.664125ms)
+▶ postgres snapshot read leases
+  ✔ a snapshot being read survives a concurrent publish and reclamation (83.146792ms)
+  ✔ a waiting reclaimer sees the reader commit its lease (40.65ms)
+  ✔ reclaimers lock overlapping candidates in the same order (16.565875ms)
+  ✔ a stale candidate cannot recreate a completed claim (12.031417ms)
+  ✔ a completed read releases its lease (52.974375ms)
+  ✔ a claimed snapshot refuses readers instead of racing its deletion (18.358ms)
+  ✔ a timed-out worker retains its lease until it closes (20.915084ms)
+  ✔ a reader that resolved a superseded revision never forks (12.685708ms)
+  ✔ failed readers release their lease; expired leases do not block reclamation (71.274875ms)
+✔ postgres snapshot read leases (365.581458ms)
+ℹ tests 97
+ℹ suites 0
+ℹ pass 95
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 2
+ℹ todo 0
+ℹ duration_ms 40253.387125

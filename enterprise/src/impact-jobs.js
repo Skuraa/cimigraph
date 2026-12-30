@@ -198,7 +198,7 @@ export function impactJobs(db) {
           db.driver === 'postgres' ? 'BEGIN ISOLATION LEVEL REPEATABLE READ' : undefined,
         );
       } catch (e) {
-        if (!job || e.code === '40001' || e.code === '40P01') throw e;
+        if (!job || ['40001', '40P01', 'GRAPH_STORAGE_UNAVAILABLE'].includes(e.code)) throw e;
         const p = JSON.parse(job.progress);
         p.reason =
           e instanceof ApiError && [404, 409].includes(e.status)

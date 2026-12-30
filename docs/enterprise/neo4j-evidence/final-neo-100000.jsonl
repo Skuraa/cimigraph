@@ -1,0 +1,11 @@
+{"backend":"neo4j","size":100000,"concurrency":4,"samples":120}
+{"phase":"full","ms":28103.235709,"stats":{"nodes":100000,"edges":99999},"pages":400}
+{"phase":"storage-after-full","pg":{"cimigraph_nodes":24576,"cimigraph_edges":24576,"cimigraph_pages":16384}}
+{"phase":"single-symbol-update","ms":14896.139791000001,"stats":{"nodes":100000,"edges":99999}}
+{"phase":"storage-after-update","pg":{"cimigraph_nodes":24576,"cimigraph_edges":24576,"cimigraph_pages":16384}}
+{"route":"provider/symbols/search","args":{"query":"fn10","exact":true},"signature":"9addc9b215594f23a85053631aaaecc88c6754eb052eee7322c879a9a87f7ec9","bytes":163,"firstMs":254.51004100000137,"p50":7.001540999997815,"p95":65.82866700000159,"p99":80.53633300000365,"requestsPerSecond":237.16399297203722}
+{"route":"provider/symbols/search","args":{"query":"fn10","limit":50},"signature":"a7829ef9169378809f7986e05be8195222cc3f970964f20ddf39d24f06f3f104","bytes":4698,"firstMs":224.38787500000035,"p50":15.084625000003143,"p95":85.05429200000071,"p99":88.62858299999789,"requestsPerSecond":111.79744910828668}
+{"route":"provider/neighbors","args":{"uid":"0","limit":100},"signature":"74760e702c7adfaa4d18637e770f6ebc3c895aca15481447d6c3f80a8a7ca943","bytes":14857,"firstMs":397.37466599999607,"p50":12.959083999994618,"p95":79.36891699999978,"p99":84.33287500000006,"requestsPerSecond":132.07345049669715}
+{"route":"provider/impact","args":{"targetUid":"0","maxDepth":3,"limit":200,"crossRepository":true},"signature":"90779501aede53cfd92d4142d22001f053574cbdb954867954e0f78698de553e","bytes":116776,"firstMs":619.8323749999981,"p50":106.54662500000268,"p95":176.49104200000147,"p99":184.9814170000027,"requestsPerSecond":34.42737021536915}
+{"route":"consumer/trace","args":{"fromUid":"entry","toGraphId":"provider","toUid":"0","crossRepository":true},"signature":"811600d4de8538bb1a5babb184ac71f73d1f3bb18cfad08f97e9ce8c1ff00928","bytes":1225,"firstMs":166.88783300000068,"p50":18.288625000001048,"p95":72.29916600000433,"p99":75.35958299999766,"requestsPerSecond":135.29673947237487}
+{"phase":"durable-report","batches":58,"readyMs":850.8380000000034,"pagedMs":911.9463750000068,"byDepth":{"1":600,"2":600,"3":601,"4":601,"5":600,"6":600},"count":3602,"signature":"bb763e14826a8c7fc4533b6b7fc2f8a5008697ad0cd9e06dfaf7bc44efe8f60d"}

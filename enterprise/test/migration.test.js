@@ -147,6 +147,7 @@ for (const driver of ['sqlite', 'postgres'])
             await q('DROP INDEX cimigraph_retry_parent');
             await q('ALTER TABLE cimigraph_index_jobs DROP COLUMN retry_of');
             await q('ALTER TABLE cimigraph_index_limits DROP COLUMN max_per_kb');
+            await q('ALTER TABLE cimigraph_versions DROP COLUMN backend');
             await q('DELETE FROM cimigraph_schema WHERE version>3');
           });
           assert.equal((await jobs.get('kb', retried.jobId)).status, 'queued');

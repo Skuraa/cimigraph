@@ -1,3 +1,4 @@
+import { openNeo4j } from './neo4j.js';
 import { migrateImpact } from './impact-jobs.js';
 import { migrateQueue, migrateQueueV3, migrateQueueV4, migrateQueueV5 } from './index-queue.js';
 import { migrateSnapshots } from './snapshots.js';
@@ -7,6 +8,7 @@ import { migrateVersions } from './versions.js';
 export async function openDatabase(env = process.env) {
   const driver = env.CIMIGRAPH_DRIVER || 'postgres';
   if (driver === 'sqlite') {
+    if (env.CIMIGRAPH_GRAPH_BACKEND === 'neo4j') throw new Error('Neo4j requires PostgreSQL');
     const { DatabaseSync } = await import('node:sqlite');
     const db = new DatabaseSync(env.CIMIGRAPH_SQLITE || 'cimigraph.sqlite');
     db.exec('PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000; PRAGMA journal_mode=WAL');
@@ -31,6 +33,7 @@ export async function openDatabase(env = process.env) {
       'Set DATABASE_URL for postgres or choose CIMIGRAPH_DRIVER=sqlite for local use.',
     );
   }
+  const neo4j = await openNeo4j(env);
   const { Pool } = await import('pg');
   const pool = new Pool({
     connectionString: env.DATABASE_URL,
@@ -41,22 +44,30 @@ export async function openDatabase(env = process.env) {
     application_name: 'cimigraph',
   });
   pool.on('error', (err) => console.error('Idle database connection failed', err.code));
-  const bind =
-    (client) =>
-    async (sql, params = []) => {
-      let i = 0;
-      return (
-        await client.query(
-          sql.replaceAll('?', () => '$' + ++i),
-          params,
-        )
-      ).rows;
-    };
+  const bind = (client) =>
+    Object.assign(
+      async (sql, params = []) => {
+        let i = 0;
+        return (
+          await client.query(
+            sql.replaceAll('?', () => '$' + ++i),
+            params,
+          )
+        ).rows;
+      },
+      { neo4j },
+    );
   return {
     driver,
     query: bind(pool),
+    neo4j,
     read(fn) {
-      return this.transaction(fn, 'BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
+      return this.transaction(
+        fn,
+        neo4j
+          ? 'BEGIN ISOLATION LEVEL REPEATABLE READ'
+          : 'BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY',
+      );
     },
     async transaction(fn, begin = 'BEGIN') {
       const client = await pool.connect();
@@ -66,7 +77,7 @@ export async function openDatabase(env = process.env) {
         client.release();
       }
     },
-    close: () => pool.end(),
+    close: () => Promise.all([pool.end(), neo4j?.close()]),
   };
 }
 
@@ -126,5 +137,10 @@ export async function migrate(db) {
       await migrateSnapshots(query);
       await query('INSERT INTO cimigraph_schema VALUES (6)');
     }
+    if (!(await has(7))) {
+      await query("ALTER TABLE cimigraph_versions ADD COLUMN backend TEXT NOT NULL DEFAULT 'sql'");
+      await query('INSERT INTO cimigraph_schema VALUES (7)');
+    }
   });
+  await db.neo4j?.migrate();
 }

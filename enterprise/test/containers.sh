@@ -52,7 +52,6 @@ git add demo.ts
 git -c user.email=test@example.invalid -c user.name=Test commit -qm demo
 cd /app/enterprise
 node src/migrate.js
-node src/index-repository.js kb-demo billing /work/repo
 mkdir /work/queue
 export CIMIGRAPH_INDEX_ROOT=/work/queue
 export CIMIGRAPH_INDEX_SOURCES='[{"knowledgeBaseId":"kb-demo","gitUrl":"https://code.example.org/billing.git","branch":"main"}]'
@@ -70,24 +69,20 @@ chmod -R a-w /work/snapshots
 node --input-type=module <<'JS'
 import assert from 'node:assert/strict';
 import { openDatabase } from './src/database.js';
-import { nativeQuery } from './src/native.js';
+import { graphQuery } from './src/query.js';
 import { catalog } from './src/catalog.js';
-import { snapshotReads } from './src/snapshots.js';
 const db = await openDatabase();
 const store = catalog(db);
-const item = await store.get('kb-demo', 'billing');
-const managed = await store.get('kb-demo', 'managed');
-assert.equal(managed.lastCommit, item.lastCommit);
-assert.equal(managed.stats.nodes, item.stats.nodes);
+const item = await store.get('kb-demo', 'managed');
 console.log('Indexer worker container passed');
-assert.equal(item.name, 'billing');
-const page = JSON.parse(await store.page('kb-demo', 'billing', item.revision, 0));
+assert.equal(item.name, 'managed');
+const page = JSON.parse(await store.page('kb-demo', 'managed', item.revision, 0));
 assert.equal(page.length, item.stats.nodes + item.stats.edges);
 assert.ok(page.some(record => record.data.type === 'CALLS'));
-const result = await nativeQuery(store, snapshotReads(db), 'kb-demo', 'impact', {
-  graphId: 'billing', target: 'foo', direction: 'upstream',
+const result = await graphQuery(db, 'kb-demo', 'impact', {
+  graphId: 'managed', target: 'foo', direction: 'upstream',
 });
-assert.equal(result.result.byDepth[1][0].name, 'bar');
+assert.equal(result.byDepth[1][0].name, 'bar');
 await db.close();
 console.log('CLI container passed');
 JS

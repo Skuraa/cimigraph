@@ -2,6 +2,7 @@ import { deltaWriter } from './delta.js';
 import { touchVersion, retireVersion } from './versions.js';
 import { dbTime, lockGraph, retireSnapshot } from './index-queue.js';
 import { project } from './projection.js';
+import { pinGraphs } from './neo4j.js';
 import { randomUUID } from 'node:crypto';
 
 import { ApiError, identifier } from './api-error.js';
@@ -39,6 +40,24 @@ export function catalog(db) {
       return describe(row);
     },
     async page(kb, id, revision, page) {
+      if (db.neo4j) {
+        for (let attempt = 0; ; attempt++) {
+          try {
+            return await db.read(async (query) => {
+              const [graph] = await pinGraphs(query, kb, id);
+              if (!graph) throw new ApiError(404, 'Graph not found');
+              if (graph.revision !== revision)
+                throw new ApiError(409, 'Graph changed. Refresh metadata.');
+              const payload = await db.neo4j.page(graph.storage, page);
+              if (!payload) throw new ApiError(404, 'Page not found');
+              return payload;
+            });
+          } catch (error) {
+            if (error.code !== '40001') throw error;
+            if (attempt >= 2) throw new ApiError(409, 'Graph changed. Refresh metadata.');
+          }
+        }
+      }
       // One statement, one MVCC snapshot. Never mix versions during pagination.
       const [row] = await db.query(
         `SELECT g.revision,p.payload FROM cimigraph_graphs g
@@ -70,7 +89,7 @@ export function catalog(db) {
         if (!rows.length) throw new ApiError(412, 'Graph missing or revision changed');
         await retireVersion(db, query, rows[0].storage_id);
         const meta = JSON.parse(rows[0].metadata);
-        if (meta.sourceId && meta.snapshotId) await retireSnapshot(db, query, meta.snapshotId);
+        if (meta.snapshotId) await retireSnapshot(db, query, meta.snapshotId);
       });
     },
     async publish(
@@ -79,7 +98,7 @@ export function catalog(db) {
       info,
       records,
       expectedRevision,
-      { snapshotId, fromIndex = false, sourceId, onPublish } = {},
+      { snapshotId, fromIndex = false, sourceId, onPublish, timings } = {},
     ) {
       identifier(kb);
       identifier(id);
@@ -112,16 +131,20 @@ export function catalog(db) {
           throw new ApiError(expectedRevision ? 412 : 409, 'Graph ID or revision conflict');
         return old;
       }
+      let started = performance.now();
       const previous = await checkBinding(db.query);
       let staged = false;
+      const neo = db.neo4j;
       async function stage(page, payload) {
         if (!staged)
-          await db.query(`INSERT INTO cimigraph_versions VALUES (?,${dbTime(db)}+3600000)`, [
-            storage,
-          ]);
+          await db.query(
+            `INSERT INTO cimigraph_versions(storage_id,expires,backend) VALUES (?,${dbTime(db)}+3600000,?)`,
+            [storage, neo ? 'neo4j' : 'sql'],
+          );
         staged = true;
         await db.transaction(async (query) => {
           await touchVersion(db, query, storage);
+          if (neo) return neo.stage(storage, page, payload, fromIndex);
           await project(query, storage, JSON.parse(payload), fromIndex);
           await query('INSERT INTO cimigraph_pages(graph_id,page,payload) VALUES (?,?,?)', [
             storage,
@@ -130,7 +153,7 @@ export function catalog(db) {
           ]);
         });
       }
-      const writer = deltaWriter(db, previous, fromIndex, stage);
+      const writer = neo ? null : deltaWriter(db, previous, fromIndex, stage);
       try {
         const stats = { nodes: 0, edges: 0 };
         for (const key of ['files', 'communities', 'processes', 'embeddings']) {
@@ -141,7 +164,9 @@ export function catalog(db) {
           bytes = 0,
           chunk = [];
         async function flush() {
-          await writer.write(pages++, '[' + chunk.join(',') + ']');
+          const before = performance.now();
+          await (writer ? writer.write : stage)(pages++, '[' + chunk.join(',') + ']');
+          if (timings) timings.importMs = (timings.importMs ?? 0) + performance.now() - before;
           bytes = 0;
           chunk = [];
         }
@@ -175,7 +200,19 @@ export function catalog(db) {
             throw new ApiError(400, 'Graph record count mismatch: ' + key);
           }
         }
-        const patch = await writer.finish(pages);
+        if (timings) timings.exportMs = performance.now() - started - (timings.importMs ?? 0);
+        started = performance.now();
+        if (neo) {
+          for (let page = 0; !fromIndex && page < pages; page++) {
+            await db.transaction(async (query) => {
+              await touchVersion(db, query, storage);
+              await neo.attachEdges(storage, page);
+            });
+          }
+          await neo.validate(storage, pages, stats);
+        }
+        const patch = await writer?.finish(pages);
+        if (timings) timings.finalizeImportMs = performance.now() - started;
         const metadata = {
           name,
           lastCommit,
@@ -187,7 +224,8 @@ export function catalog(db) {
           ...(sourceId ? { sourceId } : {}),
           ...(snapshotId ? { snapshotId } : {}),
         };
-        return await db.transaction(async (query) => {
+        started = performance.now();
+        const result = await db.transaction(async (query) => {
           await lockGraph(db, query, id);
           const old = await checkBinding(query);
           if (!patch) await touchVersion(db, query, storage, true);
@@ -205,7 +243,7 @@ export function catalog(db) {
             );
             if (!rows.length) throw new ApiError(412, 'Graph revision conflict');
             const meta = JSON.parse(old.metadata);
-            if (meta.sourceId && meta.snapshotId) await retireSnapshot(db, query, meta.snapshotId);
+            if (meta.snapshotId) await retireSnapshot(db, query, meta.snapshotId);
             if (patch) await patch.apply(query);
             else await retireVersion(db, query, old.storage_id);
           } else {
@@ -217,12 +255,14 @@ export function catalog(db) {
           if (onPublish) await onPublish(query, revision);
           return { knowledgeBaseId: kb, graphId: id, revision, ...metadata };
         });
+        if (timings) timings.switchMs = performance.now() - started;
+        return result;
       } catch (error) {
         // A lost COMMIT acknowledgement must never retire a live revision.
         if (staged)
           await db
             .query(
-              `UPDATE cimigraph_versions SET expires=0 WHERE storage_id=? AND expires IS NOT NULL`,
+              `UPDATE cimigraph_versions SET expires=${neo ? dbTime(db) : '0'} WHERE storage_id=? AND expires IS NOT NULL`,
               [storage],
             )
             .catch(() => {});

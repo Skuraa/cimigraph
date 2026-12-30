@@ -68,10 +68,7 @@ test('the tool table maps every projection and native operation', () => {
     'impact_report_cancel',
   ])
     assert.ok(names.includes(expected), expected);
-  // All 15 read-only engine operations are exposed with the native_ prefix;
-  // mutating tools and raw cypher are deliberately absent.
-  assert.equal(names.filter((n) => n.startsWith('native_')).length, 15);
-  assert.equal(names.filter((n) => n === 'native_rename' || n === 'native_cypher').length, 0);
+  assert.deepEqual(names.filter((n) => n.startsWith('native_')), ['native_read_file']);
 });
 
 test('advertised schemas accept complete requests and reject missing business inputs', async () => {
@@ -103,32 +100,8 @@ test('advertised schemas accept complete requests and reject missing business in
   assert.equal(valid('context', { ...graph, target: 'pay', relationTypes: [] }), false);
   assert.equal(valid('list_graphs', {}), true, 'no-argument schemas stay permissive');
   assert.equal(valid('symbols_search', { query: 'pay' }), true);
-  for (const name of [
-    'native_explain',
-    'native_route_map',
-    'native_tool_map',
-    'native_shape_check',
-    'native_check',
-  ])
-    assert.equal(valid(name, graph), true, name + ' needs no business arguments');
-  assert.equal(valid('native_trace', { ...graph, from: 'send' }), false);
-  assert.equal(valid('native_impact', { ...graph, direction: 'upstream' }), false);
-  assert.equal(valid('native_rename_preview', { ...graph, new_name: 'charge' }), false);
-  for (const [name, args] of Object.entries({
-    native_query: { search_query: 'pay' },
-    native_impact: { direction: 'upstream', target_uid: 'pay' },
-    native_context: { uid: 'pay' },
-    native_trace: { from_uid: 'send', to: 'pay' },
-    native_api_impact: { file: 'pay.ts' },
-    native_pdg_query: { target: 'pay', mode: 'flows' },
-    native_read_file: { path: 'pay.ts' },
-    native_grep: { pattern: 'pay' },
-    native_detect_changes: { base_ref: 'ABCd1234' },
-    native_rename_preview: { symbol_uid: 'pay', new_name: 'charge' },
-  })) {
-    assert.equal(valid(name, graph), false, name + ' requires business inputs');
-    assert.equal(valid(name, { ...graph, ...args }), true, name);
-  }
+  assert.equal(valid('native_read_file', graph), false);
+  assert.equal(valid('native_read_file', { ...graph, path: 'pay.ts' }), true);
 });
 
 test('mutating report tools are not advertised as read-only', async () => {
@@ -151,7 +124,7 @@ test('mutating report tools are not advertised as read-only', async () => {
     const { tools } = await mcp.listTools();
     const byName = new Map(tools.map((t) => [t.name, t.annotations]));
     assert.equal(byName.get('symbols_search').readOnlyHint, true);
-    assert.equal(byName.get('native_grep').readOnlyHint, true);
+    assert.equal(byName.get('native_read_file').readOnlyHint, true);
     const create = byName.get('impact_report_create');
     assert.equal(create.readOnlyHint, false);
     assert.equal(create.destructiveHint, false);
@@ -201,7 +174,7 @@ test('errors keep their HTTP status and unknown tools are refused', async () => 
   await assert.rejects(dispatchTool(client, 'impact', { graphId: 'absent', target: 'x' }), {
     status: 404,
   });
-  await assert.rejects(dispatchTool(client, 'native_grep', { graphId: 'orders' }), {
+  await assert.rejects(dispatchTool(client, 'native_read_file', { graphId: 'orders', path: 'x.ts' }), {
     status: 403, // read-only token lacks engine permission
   });
   await assert.rejects(dispatchTool(client, 'cypher', {}), { status: 404 });
@@ -243,8 +216,8 @@ test('stdio server speaks MCP end to end against the same API', async () => {
     assert.equal(result.isError, undefined);
     assert.equal(JSON.parse(result.content[0].text).items[0].id, 'pay');
     const denied = await client.callTool({
-      name: 'native_grep',
-      arguments: { graphId: 'orders', pattern: 'x' },
+      name: 'native_read_file',
+      arguments: { graphId: 'orders', path: 'x.ts' },
     });
     assert.equal(denied.isError, true);
     assert.match(denied.content[0].text, /403/);

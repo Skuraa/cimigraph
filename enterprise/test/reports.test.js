@@ -8,6 +8,7 @@ import { graphQuery, replaceLinks } from '../src/query.js';
 import { createApi } from '../src/service-http.js';
 import { impactJobs } from '../src/impact-jobs.js';
 import { collectVersions } from '../src/versions.js';
+import { pinGraphs } from '../src/neo4j.js';
 
 const node = (id) => ({
   type: 'node',
@@ -37,6 +38,11 @@ for (const driver of ['sqlite', 'postgres'])
         CIMIGRAPH_DRIVER: driver,
         CIMIGRAPH_SQLITE: ':memory:',
         DATABASE_URL: process.env.TEST_DATABASE_URL,
+        ...(driver === 'postgres' && {
+          CIMIGRAPH_GRAPH_BACKEND: process.env.CIMIGRAPH_GRAPH_BACKEND,
+          CIMIGRAPH_NEO4J_URL: process.env.CIMIGRAPH_NEO4J_URL,
+          CIMIGRAPH_NEO4J_PASSWORD: process.env.CIMIGRAPH_NEO4J_PASSWORD,
+        }),
       };
       const db = await openDatabase(env),
         replica = driver === 'sqlite' ? db : await openDatabase(env);
@@ -103,6 +109,12 @@ for (const driver of ['sqlite', 'postgres'])
         /lease lost/,
       );
       assert.equal((await store.get(kb, id)).revision, current.revision);
+      if (db.neo4j) {
+        // Simulate advancing past the disconnected-write grace window.
+        await db.query(
+          "UPDATE cimigraph_versions SET expires=0 WHERE backend='neo4j' AND expires IS NOT NULL",
+        );
+      }
       while (await collectVersions(db)) {
         /* drain retired revisions */
       }
@@ -139,12 +151,84 @@ for (const driver of ['sqlite', 'postgres'])
         'SELECT storage_id FROM cimigraph_graphs WHERE graph_id=?',
         [small],
       );
-      assert.equal(physical.storage_id, '@' + v1.revision);
+      assert.equal(physical.storage_id, '@' + (db.neo4j ? v2.revision : v1.revision));
       const [edgeCount] = await db.query(
         'SELECT COUNT(*) AS n FROM cimigraph_edges WHERE graph_id=?',
         [physical.storage_id],
       );
-      assert.equal(Number(edgeCount.n), 2);
+      assert.equal(Number(edgeCount.n), db.neo4j ? 0 : 2);
+      if (db.neo4j) {
+        await t.test(
+          'Neo4j reader pins a retired version until its PG transaction ends',
+          async () => {
+            const pinnedGraph = randomUUID();
+            const before = await store.publish(kb, pinnedGraph, { name: 'before' }, [
+              node('before'),
+            ]);
+            const storage = '@' + before.revision;
+            await replica.read(async (query) => {
+              await pinGraphs(query, kb, pinnedGraph);
+              await store.publish(
+                kb,
+                pinnedGraph,
+                { name: 'after' },
+                [node('after')],
+                before.revision,
+              );
+              await db.query('UPDATE cimigraph_versions SET expires=0 WHERE storage_id=?', [
+                storage,
+              ]);
+              while (await collectVersions(db)) {}
+              assert.ok(await db.neo4j.page(storage, 0));
+            });
+            while (await collectVersions(db)) {}
+            assert.equal(await db.neo4j.page(storage, 0), undefined);
+          },
+        );
+        await t.test('only one publisher can replace the same revision', async () => {
+          const graph = randomUUID();
+          const before = await store.publish(kb, graph, { name: 'before' }, [node('before')]);
+          const options = [store, catalog(replica)];
+          const results = await Promise.allSettled(
+            options.map((writer, i) =>
+              writer.publish(
+                kb,
+                graph,
+                { name: 'writer' + i },
+                [node('writer' + i)],
+                before.revision,
+              ),
+            ),
+          );
+          const [winner] = results.filter((r) => r.status === 'fulfilled');
+          const failures = results.filter((r) => r.status === 'rejected');
+          assert.equal(failures.length, 1);
+          assert.equal(failures[0].reason.status, 412);
+          assert.equal((await store.get(kb, graph)).revision, winner.value.revision);
+          const actual = JSON.parse(await store.page(kb, graph, winner.value.revision, 0));
+          assert.equal(actual[0].data.id, winner.value.name);
+          for (const table of ['pages', 'nodes', 'edges']) {
+            const [row] = await db.query(
+              `SELECT count(*) AS count FROM cimigraph_${table} WHERE graph_id=?`,
+              ['@' + winner.value.revision],
+            );
+            assert.equal(Number(row.count), 0);
+          }
+        });
+        await t.test('incomplete candidate cannot become active', async () => {
+          await assert.rejects(
+            store.publish(
+              kb,
+              small,
+              { name: 'bad' },
+              [node('f'), edge('f', 'absent')],
+              v2.revision,
+            ),
+            /Unknown relationship endpoint/,
+          );
+          assert.equal((await store.get(kb, small)).revision, v2.revision);
+        });
+      }
       const patched = await graphQuery(db, kb, 'impact', {
         graphId: small,
         revision: v2.revision,

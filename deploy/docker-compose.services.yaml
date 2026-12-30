@@ -1,10 +1,10 @@
 # Unified service deployment (refactor checklist K01): one command starts the
 # public API plus the internal parser and query services and their data
 # dependencies. One image serves all three API-side roles, selected by
-# CIMIGRAPH_ROLE; the index worker (parser's execution pool) uses the CLI
+# CIMIGRAPH_ROLE; the index worker (parser's execution pool) uses the enterprise engine
 # image. Redis is optional (query cache) behind the 'cache' profile.
 #
-# Provide built CIMIGRAPH_API_IMAGE and CIMIGRAPH_CLI_IMAGE references,
+# Provide built CIMIGRAPH_API_IMAGE and CIMIGRAPH_ENGINE_IMAGE references,
 # DATABASE_URL, POSTGRES_PASSWORD, business CIMIGRAPH_TOKENS and a distinct
 # CIMIGRAPH_INTERNAL_TOKEN. Set CIMIGRAPH_INDEX_SOURCES to permit indexing
 # approved Git sources. Compose provides the shared snapshots volume. Never
@@ -18,7 +18,25 @@ x-internal-env: &internal-env
   CIMIGRAPH_TOKENS: ${CIMIGRAPH_TOKENS:?set CIMIGRAPH_TOKENS}
   CIMIGRAPH_INTERNAL_TOKEN: ${CIMIGRAPH_INTERNAL_TOKEN:?set CIMIGRAPH_INTERNAL_TOKEN}
 
+x-graph-env: &graph-env
+  CIMIGRAPH_GRAPH_BACKEND: neo4j
+  CIMIGRAPH_NEO4J_URL: bolt://neo4j:7687
+  CIMIGRAPH_NEO4J_PASSWORD: ${CIMIGRAPH_NEO4J_PASSWORD:?set CIMIGRAPH_NEO4J_PASSWORD}
+
 services:
+  cimigraph-web:
+    profiles: ['web']
+    image: ${CIMIGRAPH_WEB_IMAGE:-cimigraph-web:local}
+    environment:
+      CIMIGRAPH_BACKEND_URL: /
+      CIMIGRAPH_UPSTREAM_URL: http://cimigraph-api:8080
+      CIMIGRAPH_PROXY_FORWARD_AUTH: '1'
+    ports:
+      - '${CIMIGRAPH_WEB_PORT:-127.0.0.1:14173}:4173'
+    depends_on:
+      cimigraph-api:
+        condition: service_healthy
+
   postgres:
     image: postgres:16-alpine
     environment:
@@ -34,12 +52,30 @@ services:
       timeout: 3s
       retries: 20
 
+  neo4j:
+    image: neo4j:5.26-community
+    environment:
+      NEO4J_AUTH: neo4j/${CIMIGRAPH_NEO4J_PASSWORD:?set CIMIGRAPH_NEO4J_PASSWORD}
+      NEO4J_server_memory_heap_initial__size: ${CIMIGRAPH_NEO4J_HEAP:-512m}
+      NEO4J_server_memory_heap_max__size: ${CIMIGRAPH_NEO4J_HEAP:-512m}
+      NEO4J_server_memory_pagecache_size: ${CIMIGRAPH_NEO4J_PAGE_CACHE:-512m}
+    volumes:
+      - neo4jdata:/data
+    healthcheck:
+      test: ['CMD-SHELL', 'cypher-shell -u neo4j -p "$${NEO4J_AUTH#*/}" "RETURN 1"']
+      interval: 5s
+      timeout: 5s
+      retries: 30
+
   migrate:
     image: ${CIMIGRAPH_API_IMAGE:?set CIMIGRAPH_API_IMAGE to a built API image}
     command: ['node', 'src/migrate.js']
     environment:
+      <<: *graph-env
       DATABASE_URL: ${CIMIGRAPH_MIGRATION_URL:-${DATABASE_URL:?set DATABASE_URL}}
     depends_on:
+      neo4j:
+        condition: service_healthy
       postgres:
         condition: service_healthy
 
@@ -80,18 +116,18 @@ services:
   # Query service: published graphs, analysis queries, asynchronous reports,
   # native read-only tools. Keeps answering when the parser is stopped.
   cimigraph-query:
-    image: ${CIMIGRAPH_CLI_IMAGE:?set CIMIGRAPH_CLI_IMAGE to a built CLI image}
+    image: ${CIMIGRAPH_ENGINE_IMAGE:?set CIMIGRAPH_ENGINE_IMAGE to a built enterprise engine image}
     working_dir: /app/enterprise
     command: ['node', 'src/server.js']
     environment:
-      <<: *internal-env
+      <<: [*internal-env, *graph-env]
       DATABASE_URL: ${DATABASE_URL:?set DATABASE_URL}
       CIMIGRAPH_ROLE: query
       HOST: 0.0.0.0
       PORT: 8080
       CIMIGRAPH_SNAPSHOT_ROOT: /data/cimigraph
       # With `--profile cache`, point this at redis://cache:6379; without it,
-      # leave empty — PostgreSQL answers every query on its own.
+      # leave empty to query Neo4j directly.
       CIMIGRAPH_REDIS_URL: ${CIMIGRAPH_REDIS_URL:-}
     # No ports: reachable only on the compose network via cimigraph-api.
     depends_on:
@@ -119,7 +155,7 @@ services:
   cimigraph-parser:
     image: ${CIMIGRAPH_API_IMAGE:?set CIMIGRAPH_API_IMAGE to a built API image}
     environment:
-      <<: *internal-env
+      <<: [*internal-env, *graph-env]
       DATABASE_URL: ${DATABASE_URL:?set DATABASE_URL}
       CIMIGRAPH_ROLE: parser
       # JSON array; the empty default rejects every Git source.
@@ -144,9 +180,10 @@ services:
   # Git credentials (GIT_ASKPASS) live here and nowhere else — mount the
   # askpass script from your secret store at /run/git/askpass when needed.
   cimigraph-indexer:
-    image: ${CIMIGRAPH_CLI_IMAGE:?set CIMIGRAPH_CLI_IMAGE to a built CLI image}
+    image: ${CIMIGRAPH_ENGINE_IMAGE:?set CIMIGRAPH_ENGINE_IMAGE to a built enterprise engine image}
     command: ['node', '/app/enterprise/src/index-worker.js']
     environment:
+      <<: *graph-env
       HOME: /tmp
       DATABASE_URL: ${DATABASE_URL:?set DATABASE_URL}
       CIMIGRAPH_INDEX_ROOT: /data/cimigraph
@@ -160,3 +197,4 @@ services:
 volumes:
   pgdata:
   snapshots:
+  neo4jdata:

@@ -252,6 +252,10 @@ export const en = {
     'Start MCP server. Default: stdio. Use --http for a remote HTTP server (Streamable HTTP at POST /mcp + legacy SSE at GET /sse, POST /messages).',
   'help.command.list.description': 'List all indexed repositories',
   'help.command.status.description': 'Show index status for current repo',
+  'help.option.doctor.json': 'Print index health as JSON',
+  'help.option.doctor.plan': 'List index recovery actions without making changes',
+  'help.option.doctor.storage': 'Index directory for health checks',
+  'help.option.doctor.workers': 'Concurrent writers sharing this memory limit',
   'help.command.doctor.description':
     'Show runtime platform capabilities and embedding configuration',
   'help.command.update.description':

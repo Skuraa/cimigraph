@@ -4,24 +4,6 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { ApiError, identifier } from './catalog.js';
 
-// No write tools, ad hoc Cypher, registry browsing, group routing or client-selected checkouts.
-const operations = new Set([
-  'impact',
-  'context',
-  'trace',
-  'query',
-  'explain',
-  'pdg_query',
-  'api_impact',
-  'tool_map',
-  'route_map',
-  'shape_check',
-  'detect_changes',
-  'check',
-  'read_file',
-  'grep',
-  'rename_preview',
-]);
 let active = 0;
 
 // `reads` protects the snapshot from reclamation while the worker holds a
@@ -34,7 +16,7 @@ export async function nativeQuery(
   body,
   { worker = new URL('./native-worker.js', import.meta.url), forkWorker = fork } = {},
 ) {
-  if (!operations.has(op)) throw new ApiError(404, 'Unknown read operation');
+  if (op !== 'read_file') throw new ApiError(404, 'Unknown read operation');
   const { graphId, revision, ...args } = body;
   const graph = await store.get(kb, identifier(graphId));
   if (revision !== undefined && revision !== graph.revision)
@@ -73,7 +55,6 @@ export async function nativeQuery(
           CIMIGRAPH_NO_UPDATE_NOTIFIER: '1',
           CIMIGRAPH_SHARED_STORE: 'off',
           GIT_OPTIONAL_LOCKS: '0',
-          CIMIGRAPH_LBUG_MAX_DB_SIZE: process.env.CIMIGRAPH_LBUG_MAX_DB_SIZE || '17179869184',
         },
         stdio: ['ignore', 'ignore', 'ignore', 'ipc'],
         execArgv: [],

@@ -47,13 +47,15 @@ RUN npm prune --omit=dev --prefix cimigraph
 # `npm prune` removes anything not in package.json's dependency tree — which
 # includes the VENDORED tree-sitter grammars (materialized into node_modules/ by
 # postinstall, but not declared as deps) and their freshly-built native bindings.
-# The `serve` image analyzes/parses uploaded repos at runtime, so those grammars
+# The enterprise worker parses repositories at runtime, so those grammars
 # must survive into the runtime layer. Re-run the grammar postinstall here in the
 # builder (which still has python3/make/g++ and the hoisted node-addon-api /
 # node-gyp-build) to re-materialize + rebuild them after the prune. This is
 # load-bearing for tree-sitter-c (a core, REQUIRED grammar now vendored, #2116):
 # as a former `dependency` it used to survive prune; vendored, it would not.
-RUN npm run postinstall --prefix cimigraph
+RUN npm run postinstall --prefix cimigraph \
+    && rm -rf /app/cimigraph/node_modules/@ladybugdb \
+       /app/cimigraph/dist/cli /app/cimigraph/dist/server /app/cimigraph/dist/mcp
 
 COPY enterprise/package.json enterprise/package-lock.json ./enterprise/
 RUN npm ci --prefix enterprise --omit=dev --ignore-scripts --no-fund --no-audit
@@ -79,57 +81,12 @@ RUN mkdir -p /data/cimigraph && chown -R node:node /data
 COPY --from=builder --chown=node:node /app/cimigraph/dist ./cimigraph/dist
 COPY --from=builder --chown=node:node /app/cimigraph/node_modules ./cimigraph/node_modules
 COPY --from=builder --chown=node:node /app/cimigraph/package.json ./cimigraph/package.json
-COPY --from=builder --chown=node:node /app/cimigraph/scripts/install-duckdb-extension.mjs ./cimigraph/scripts/install-duckdb-extension.mjs
-COPY --from=builder --chown=node:node /app/cimigraph/vendor ./cimigraph/vendor
-
-# Expose the `cimigraph` binary on PATH so the documented Docker workflow
-# (`docker compose exec cimigraph-server cimigraph index /workspace/<repo>`)
-# works without users having to invoke `node /app/cimigraph/dist/cli/index.js`.
-# `npm prune --omit=dev` in the builder stage strips `node_modules/.bin/`
-# entries, so the `cimigraph` bin declared in package.json (`dist/cli/index.js`,
-# which already carries `#!/usr/bin/env node` and 755 perms) is otherwise
-# unreachable from $PATH.
-RUN ln -s /app/cimigraph/dist/cli/index.js /usr/local/bin/cimigraph
-
-# Verify the packaged FTS binary under the runtime user. ExtensionManager loads
-# this same vendored path before trying HOME, including under load-only policy.
-# The CDN can replace a versioned artifact with an ABI-incompatible rebuild;
-# downloading it here would bypass the binary pinned and tested in this tree.
-# A missing or unloadable packaged extension must still fail the build.
-ENV HOME=/home/node \
-    CIMIGRAPH_LBUG_MAX_DB_SIZE=17179869184
-RUN su node -s /bin/sh -c "HOME=/home/node node /app/cimigraph/scripts/install-duckdb-extension.mjs fts --verify-bundled"
-
-# Published runtime assets (in package.json `files`). Placed AFTER the DuckDB
-# FTS verification above so editing hook/skill content does not invalidate that
-# cache layer; they have no input dependency on it.
-# `hooks/`: dist/cli/resolve-invocation.js does
-# `require('../../hooks/claude/resolve-analyze-cmd.cjs')` at module load — the
-# single source of truth for the npm-11 npx-crash invocation decision (#1939).
-# Without it, `cimigraph analyze` inside the image crashes with MODULE_NOT_FOUND
-# before it does any work (#2130). `skills/`: the CLI reads the bundled SKILL.md
-# templates from `<pkg>/skills/` for `cimigraph analyze --skills` and `cimigraph
-# setup`/`uninstall`; absent, those degrade silently (placeholder content / zero
-# skills installed). (The web UI bundle `web/`, also in `files`, is deliberately
-# NOT shipped: this builder never builds cimigraph-web, so the image is API-only;
-# the UI is the separate Dockerfile.web image / hosted app.)
-COPY --from=builder --chown=node:node /app/cimigraph/hooks ./cimigraph/hooks
-COPY --from=builder --chown=node:node /app/cimigraph/skills ./cimigraph/skills
-
+COPY --from=builder --chown=node:node /app/cimigraph/vendor/leiden ./cimigraph/vendor/leiden
 COPY --from=builder /app/enterprise ./enterprise
 COPY enterprise/src ./enterprise/src
 
 USER node
-
-# The web UI defaults to http://localhost:4747 - keep that contract.
-ENV CIMIGRAPH_HOME=/data/cimigraph \
-    CIMIGRAPH_NO_UPDATE_NOTIFIER=1 \
-    NODE_ENV=production \
-    PORT=4747
-
-EXPOSE 4747
-
-# Bind 0.0.0.0 for the host's mapped port, honoring an injected $PORT (Render
-# sets one). `sh -c` expands it; `exec` keeps the server PID 1 so SIGTERM still
-# reaches it. Platforms can rely on this instead of a dockerCommand override.
-CMD ["sh", "-c", "exec cimigraph serve --host 0.0.0.0 --port \"${PORT:-4747}\""]
+WORKDIR /app/enterprise
+ENV HOME=/home/node NODE_ENV=production PORT=8080
+EXPOSE 8080
+CMD ["node", "src/server.js"]

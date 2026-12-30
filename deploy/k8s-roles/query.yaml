@@ -41,6 +41,13 @@ spec:
           image: cimigraph-api
           command: ['node', 'src/migrate.js']
           env:
+            - { name: CIMIGRAPH_GRAPH_BACKEND, value: neo4j }
+            - name: CIMIGRAPH_NEO4J_URL
+              valueFrom:
+                secretKeyRef: { name: cimigraph-neo4j, key: url }
+            - name: CIMIGRAPH_NEO4J_PASSWORD
+              valueFrom:
+                secretKeyRef: { name: cimigraph-neo4j, key: password }
             - name: DATABASE_URL
               valueFrom:
                 secretKeyRef:
@@ -61,6 +68,13 @@ spec:
           ports:
             - { name: http, containerPort: 8080 }
           env:
+            - { name: CIMIGRAPH_GRAPH_BACKEND, value: neo4j }
+            - name: CIMIGRAPH_NEO4J_URL
+              valueFrom:
+                secretKeyRef: { name: cimigraph-neo4j, key: url }
+            - name: CIMIGRAPH_NEO4J_PASSWORD
+              valueFrom:
+                secretKeyRef: { name: cimigraph-neo4j, key: password }
             - name: CIMIGRAPH_ROLE
               value: query
             - name: HOST

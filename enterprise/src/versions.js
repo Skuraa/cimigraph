@@ -67,10 +67,14 @@ export async function retireVersion(db, q, storage) {
 export async function collectVersions(db) {
   return db.transaction(async (q) => {
     const [row] = await q(
-      `SELECT storage_id FROM cimigraph_versions WHERE expires<=${dbTime(db)}
+      `SELECT storage_id,backend FROM cimigraph_versions WHERE expires<=${dbTime(db)} AND (backend<>'neo4j' OR expires<=${dbTime(db)}-60000)
       ORDER BY expires LIMIT 1` + (db.driver === 'postgres' ? ' FOR UPDATE SKIP LOCKED' : ''),
     );
     if (!row) return false;
+    if (row.backend === 'neo4j') {
+      if (!db.neo4j) throw new Error('Neo4j backend required to reclaim graph');
+      if (await db.neo4j.collect(row.storage_id)) return true;
+    }
     // Bound each transaction, including rollback cost, for very large graphs.
     const rid = db.driver === 'postgres' ? 'ctid' : 'rowid';
     for (const name of ['edges', 'nodes', 'pages']) {

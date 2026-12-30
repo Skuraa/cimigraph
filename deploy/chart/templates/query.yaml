@@ -40,6 +40,7 @@ spec:
           imagePullPolicy: {{ .Values.image.pullPolicy }}
           command: ['node', 'src/server.js']
           env:
+            {{- include "cimigraph.graphEnvironment" . | nindent 12 }}
             - name: HOST
               value: 0.0.0.0
             - name: PORT

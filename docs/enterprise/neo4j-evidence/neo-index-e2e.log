@@ -1,0 +1,11 @@
+▶ split-role gateway, real Git worker, incremental snapshots and native queries
+  ✔ worker records cancellation observed by its child before the parent heartbeat (427.675709ms)
+✔ split-role gateway, real Git worker, incremental snapshots and native queries (24473.936186ms)
+ℹ tests 2
+ℹ suites 0
+ℹ pass 2
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 24659.798248

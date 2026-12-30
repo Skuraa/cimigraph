@@ -1,0 +1,1 @@
+{"driver":"postgres","nodes":100000,"edges":99999,"pages":400,"createMs":8542,"rebuildMs":7888,"patchMs":333,"samples":328,"impactDuringRebuildP95ms":15.963}

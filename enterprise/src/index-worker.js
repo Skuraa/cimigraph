@@ -85,8 +85,12 @@ try {
         nextCleanup = Date.now() + 3600000;
         for (const { snapshot_id: id } of await queue.prune()) {
           if (!/^[a-f0-9-]{36}$/.test(id)) continue;
-          await rm(join(root, id), { recursive: true, force: true });
-          await queue.reclaimed(id);
+          try {
+            await rm(join(root, id), { recursive: true, force: true });
+            await queue.reclaimed(id);
+          } catch (error) {
+            console.error('Snapshot cleanup failed', id, error.code || error.name);
+          }
         }
       }
       const job = await queue.claim();

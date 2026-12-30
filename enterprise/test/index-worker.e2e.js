@@ -15,7 +15,7 @@ import { createGateway } from '../src/http.js';
 import { indexingClient } from '../integration/knowledge-base.js';
 
 test(
-  'split-role gateway, real Git worker, incremental snapshots and native queries',
+  'split-role gateway, real Git worker, source snapshots and Neo4j queries',
   { timeout: 180000 },
   async (t) => {
     const dir = mkdtempSync(join(tmpdir(), 'cimigraph-worker-'));
@@ -170,16 +170,13 @@ test(
     await worker();
     const result = await client.status(update.jobId);
     assert.equal(result.status, 'succeeded');
-    assert.equal(result.strategy, 'incremental');
+    assert.equal(result.strategy, 'full');
     assert.equal(result.commit, updatedSha);
     assert.equal(result.progress, 100);
     assert.equal(await caller(), 'newPrice');
     const current = await read();
     assert.match(await sourceText(current.revision), /newPrice/);
-    const meta = JSON.parse(
-      readFileSync(join(root, current.snapshotId, '.cimigraph', 'meta.json'), 'utf8'),
-    );
-    assert.ok(meta.graphCompaction.incrementalWrites > 0);
+    assert.equal(existsSync(join(root, current.snapshotId, '.cimigraph', 'lbug')), false);
     assert.match(readFileSync(join(root, original.snapshotId, 'order.ts'), 'utf8'), /oldPrice/);
     await db.query('UPDATE cimigraph_retired_indexes SET retired=1 WHERE snapshot_id=?', [
       original.snapshotId,
@@ -200,6 +197,22 @@ test(
     await worker();
     assert.equal((await client.status(manual.jobId)).strategy, 'full');
     assert.notEqual((await read()).revision, current.revision);
+    const sealed = await read();
+    writeFileSync(join(root, sealed.snapshotId, '.cimigraph', 'enterprise-snapshot.json'), '');
+    const repair = await client.refresh('repair-damaged-snapshot');
+    await worker();
+    const repaired = await client.status(repair.jobId);
+    assert.equal(repaired.status, 'succeeded');
+    assert.equal(repaired.strategy, 'full');
+    assert.notEqual((await read()).revision, sealed.revision);
+    assert.match(await sourceText((await read()).revision), /newPrice/);
+
+    const configure = await client.refresh('enable-pdg');
+    await worker({ CIMIGRAPH_INDEX_PDG: '1' });
+    const configured = await client.status(configure.jobId);
+    assert.equal(configured.status, 'succeeded');
+    assert.equal(configured.strategy, 'full');
+
     const queue = indexQueue(db, policy);
     const beforeCancel = await read();
     commit('shouldNotPublish');

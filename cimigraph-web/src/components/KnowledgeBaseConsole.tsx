@@ -172,6 +172,31 @@ export function KnowledgeBaseConsole() {
     }
   }
 
+  async function submit(form: FormData) {
+    if (!client) return;
+    const ctrl = begin();
+    if (!ctrl) return;
+    try {
+      const graphId = String(form.get('graphId')).trim();
+      const job = await client.submitIndexJob(
+        {
+          graphId,
+          requestId: refreshRequestId(graphId),
+          gitUrl: String(form.get('gitUrl')).trim(),
+          branch: String(form.get('branch')).trim(),
+        },
+        AbortSignal.any([ctrl.signal, AbortSignal.timeout(10000)]),
+      );
+      if (ctrl.signal.aborted) return;
+      setSelected(job.jobId);
+      upsertJob(job);
+    } catch (e) {
+      if (!ctrl.signal.aborted) fail(e);
+    } finally {
+      end(ctrl);
+    }
+  }
+
   async function refresh(graphId: string, displayed: IndexSource, full: boolean) {
     if (!client) return;
     const ctrl = begin();
@@ -377,6 +402,35 @@ export function KnowledgeBaseConsole() {
           </button>
         </form>
 
+        <form
+          className="mt-4 flex flex-wrap items-end gap-3"
+          onSubmit={(event) => {
+            event.preventDefault();
+            void submit(new FormData(event.currentTarget));
+          }}
+        >
+          <label>
+            {t('图谱 ID', 'Graph ID')}
+            <input name="graphId" required className="mx-2 rounded border px-2" />
+          </label>
+          <label>
+            {t('Git 仓库地址', 'Git repository URL')}
+            <input name="gitUrl" type="url" required className="mx-2 rounded border px-2" />
+          </label>
+          <label>
+            {t('分支', 'Branch')}
+            <input
+              name="branch"
+              defaultValue="main"
+              required
+              className="mx-2 rounded border px-2"
+            />
+          </label>
+          <button className={button} disabled={busy || !client}>
+            {t('提交构图', 'Submit indexing')}
+          </button>
+        </form>
+
         {error && (
           <p role="alert" className="mt-4 text-amber-300">
             {error}
@@ -387,6 +441,15 @@ export function KnowledgeBaseConsole() {
             {notice}
           </p>
         )}
+
+        <nav className="mt-4 flex gap-4">
+          <a className="underline" href={`?view=graph&kb=${encodeURIComponent(kb.trim())}`}>
+            {t('查看图谱', 'Browse graphs')}
+          </a>
+          <a className="underline" href={`?view=impact&kb=${encodeURIComponent(kb.trim())}`}>
+            {t('方法影响分析', 'Method impact')}
+          </a>
+        </nav>
 
         {graphs.length > 0 && (
           <section className="mt-6 grid gap-3 sm:grid-cols-2">
@@ -471,6 +534,8 @@ export function KnowledgeBaseConsole() {
                     >
                       {job.status} · {job.progress}%
                       {job.stage && job.stage !== job.status ? ` · ${job.stage}` : ''}
+                      {job.strategy ? ` · ${job.strategy}` : ''}
+                      {job.revision ? ` · ${job.revision}` : ''}
                     </span>
                     {!TERMINAL_JOB_STATUS.includes(job.status) && (
                       <button

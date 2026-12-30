@@ -1,16 +1,28 @@
+import { readFileSync, writeFileSync } from 'node:fs';
 // One disposable process per attempt. Only the parent renews the lease; this
 // process runs the engine orchestrator directly (no CLI subprocess), so the
 // executor depends on the engine library, not on the CLI entry point.
 import { execFileSync } from 'node:child_process';
-import { cpSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:fs';
+import { cpSync, mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import { join, isAbsolute } from 'node:path';
 import { tmpdir } from 'node:os';
 import { openDatabase } from './database.js';
 import { catalog } from './catalog.js';
-import { indexQueue, sourcePolicy } from './index-queue.js';
-import { exportRecords } from './export-records.js';
-
+import { indexQueue, lockGraph, sourcePolicy } from './index-queue.js';
 async function execute(db, job, home) {
+  const started = performance.now();
+  const timings = process.env.CIMIGRAPH_INDEX_TIMINGS === '1' ? {} : undefined;
+  const logTimings = (strategy) => {
+    if (timings)
+      console.error(
+        JSON.stringify({
+          jobId: job.job_id,
+          strategy,
+          ...timings,
+          totalMs: performance.now() - started,
+        }),
+      );
+  };
   const policy = sourcePolicy(process.env.CIMIGRAPH_INDEX_SOURCES);
   const queue = indexQueue(db, policy);
   const { kb_id: kb, graph_id: id, git_url: url, branch } = job;
@@ -25,14 +37,15 @@ async function execute(db, job, home) {
     old?.sourceId === job.source_id && /^[a-f0-9-]{36}$/.test(old.snapshotId)
       ? join(root, old.snapshotId)
       : undefined;
-  const reuse =
-    !job.force_full &&
-    previous &&
-    existsSync(join(previous, '.git', 'objects')) &&
-    existsSync(join(previous, '.cimigraph', 'lbug'));
   // The analysis runs in THIS process: scrub service credentials first so the
   // engine and anything it shells out to cannot see them.
-  for (const key of ['DATABASE_URL', 'CIMIGRAPH_TOKENS']) delete process.env[key];
+  for (const key of [
+    'DATABASE_URL',
+    'CIMIGRAPH_TOKENS',
+    'CIMIGRAPH_NEO4J_PASSWORD',
+    'CIMIGRAPH_NEO4J_URL',
+  ])
+    delete process.env[key];
   process.env.HOME = home;
   process.env.CIMIGRAPH_HOME = home;
   process.env.CIMIGRAPH_NO_UPDATE_NOTIFIER = '1';
@@ -67,20 +80,30 @@ async function execute(db, job, home) {
         stdio: ['ignore', 'pipe', 'pipe'],
       },
     ).trim();
-  const { getStoragePaths, loadMeta, saveMeta } =
-    await import('../../cimigraph/dist/storage/repo-manager.js');
-  const { getIndexIncompleteReasons } =
-    await import('../../cimigraph/dist/core/index-freshness.js');
-  const { getDefaultBranch } = await import('../../cimigraph/dist/storage/git.js');
-  const { storagePath, lbugPath } = getStoragePaths(repo);
-  const priorDir = previous && join(previous, '.cimigraph');
-  const base = reuse && (await loadMeta(priorDir));
-  const verified =
-    base &&
-    base.lastCommit === old.lastCommit &&
-    base.repoPath === previous &&
-    base.storagePath === priorDir &&
-    !getIndexIncompleteReasons(base).length;
+  const storagePath = join(repo, '.cimigraph');
+  const pdg = process.env.CIMIGRAPH_INDEX_PDG === '1';
+  const engine = JSON.parse(readFileSync(new URL('../../cimigraph/package.json', import.meta.url)));
+  const settings = JSON.stringify({
+    format: 2,
+    version: engine.version,
+    pdg,
+    maxFileSize: process.env.CIMIGRAPH_MAX_FILE_SIZE ?? null,
+  });
+  let verified = false;
+  if (previous && !job.force_full) {
+    try {
+      const manifest = JSON.parse(
+        readFileSync(join(previous, '.cimigraph', 'enterprise-snapshot.json'), 'utf8'),
+      );
+      verified =
+        manifest.settings === settings &&
+        manifest.commit === old.lastCommit &&
+        git('-C', previous, 'rev-parse', 'HEAD') === old.lastCommit &&
+        !git('-C', previous, 'diff-files', '--name-only', '--');
+    } catch {
+      // Unreadable or obsolete snapshots are rebuilt.
+    }
+  }
   const ref = 'refs/heads/' + branch;
   if (
     verified &&
@@ -89,13 +112,19 @@ async function execute(db, job, home) {
     const commit = old.lastCommit;
     await queue.heartbeat(job, 'unchanged', 95, commit, 'unchanged');
     rmSync(repo, { force: true, recursive: true });
-    await queue.complete(db.query, job, 'skipped', old.revision);
+    await db.transaction(async (query) => {
+      await lockGraph(db, query, id);
+      const current = await catalog({ query }).get(kb, id);
+      if (current.revision !== old.revision || current.sourceId !== job.source_id)
+        throw new Error('Graph changed before skip');
+      await queue.complete(query, job, 'skipped', old.revision);
+    });
+    logTimings('unchanged');
     return;
   }
   git('init', '-q');
   if (verified) {
     cpSync(join(previous, '.git', 'objects'), join(repo, '.git', 'objects'), { recursive: true });
-    git('update-ref', 'refs/heads/prior', old.lastCommit);
   }
   // Always resolve the branch tip, even for delayed or out-of-order push notifications.
   git('fetch', '--quiet', '--no-tags', '--', mirror || url, ref);
@@ -108,98 +137,67 @@ async function execute(db, job, home) {
   )
     throw new Error('Unsupported Git tree');
   git('checkout', '--quiet', '--detach', commit);
-  let incremental = false;
-  if (verified) {
-    try {
-      git('merge-base', '--is-ancestor', old.lastCommit, commit);
-      incremental = true;
-    } catch (e) {
-      if (e.status !== 1) throw e;
-    }
-    git('update-ref', '-d', 'refs/heads/prior');
-  }
-  if (incremental) {
-    cpSync(priorDir, storagePath, { recursive: true });
-    await saveMeta(storagePath, { ...base, repoPath: repo, storagePath });
-  }
-  await queue.heartbeat(job, 'analyze', 30, commit, incremental ? 'incremental' : 'full');
-  // The engine orchestrator, called in-process with the options the CLI would
-  // have assembled for `analyze <repo> --index-only --name <owner> [--force]`.
-  const { runFullAnalysis } = await import('../../cimigraph/dist/core/run-analyze.js');
-  const { resolveHostAnalysisResources, analysisMayEmbed } =
+  const analyzeAt = performance.now();
+  if (timings) timings.gitAndSnapshotMs = analyzeAt - started;
+  await queue.heartbeat(job, 'analyze', 30, commit, 'full');
+  const { analyzeGraph } = await import('../../cimigraph/dist/engine/analyze-graph.js');
+  const { resolveHostAnalysisResources } =
     await import('../../cimigraph/dist/core/analysis-host-resources.js');
-  // .cimigraphrc route aliases/wrappers must survive the in-process switch —
-  // same resolution the server-side launcher performs for its own worker. The
-  // loader is engine configuration, not a command-line module.
   const { loadAnalyzeConfig } = await import('../../cimigraph/dist/config/analyze-config.js');
   const config = loadAnalyzeConfig(repo);
   const heapMb = Number(process.env.CIMIGRAPH_INDEX_ANALYZE_HEAP_MB) || 4096;
-  const resources = resolveHostAnalysisResources({
-    mainHeapMb: heapMb,
-    includeEmbeddings: await analysisMayEmbed(repo, { force: !incremental }),
-  });
-  // Persist monotonic milestones only. Raw engine output can contain repository data.
+  const resources = resolveHostAnalysisResources({ mainHeapMb: heapMb, includeEmbeddings: false });
   let progress = 30;
-  let writes = Promise.resolve(),
-    failed = false;
-  const analysis = await runFullAnalysis(
+  let writes = Promise.resolve();
+  let failed = false;
+  const analysis = await analyzeGraph(
     repo,
+    ({ percent }) => {
+      if (!Number.isFinite(percent) || percent < 0) return;
+      const next = Math.min(84, 30 + Math.floor(percent * 0.54));
+      if (next <= progress) return;
+      progress = next;
+      writes = writes.then(() => queue.heartbeat(job, 'analyze', next)).catch(() => {
+        failed = true;
+      });
+    },
     {
-      force: !incremental,
-      useParseCache: true,
-      skipAgentsMd: true, // --index-only: no file injection
-      skipSkills: true,
-      refreshCounts: true,
-      registryName: job.owner,
-      pdg: process.env.CIMIGRAPH_INDEX_PDG === '1',
-      primaryWorktreeBranch: branch,
-      defaultBranch: getDefaultBranch(repo) ?? 'main',
+      workerResources: resources.parse,
+      pdg,
+      fetchWrappers: config?.fetchWrappers,
       routeHookConfig: {
         routeFrameworkAliases: config?.routeFrameworkAliases,
         routeHandlerWrappers: config?.routeHandlerWrappers,
-      },
-      graphPublication: 'auto',
-      resources,
-      // This process exits right after publishing to PostgreSQL; skipping the
-      // native close avoids LadybugDB's post-write destructor double-free.
-      skipNativeCloseOnExit: true,
-    },
-    {
-      onProgress: (_phase, percent) => {
-        if (!Number.isFinite(percent) || percent < 0) return;
-        const next = Math.min(84, 30 + Math.floor(percent * 0.54));
-        if (next <= progress) return;
-        progress = next;
-        writes = writes
-          .then(() => queue.heartbeat(job, 'analyze', next))
-          .catch(() => {
-            failed = true;
-          });
       },
     },
   );
   await writes;
   if (failed) throw new Error('Analysis failed or lease lost');
-  const meta = await loadMeta(analysis.storagePath || storagePath);
-  if (!meta || meta.lastCommit !== commit || getIndexIncompleteReasons(meta).length)
-    throw new Error('Incomplete index');
+  mkdirSync(storagePath);
+  writeFileSync(
+    join(storagePath, 'enterprise-snapshot.json'),
+    JSON.stringify({ settings, commit }),
+  );
+  if (timings) timings.analyzeMs = performance.now() - analyzeAt;
   await queue.heartbeat(job, 'publish', 85);
   await store.publish(
     kb,
     id,
-    { name: old?.name || id, lastCommit: commit, indexedAt: meta.indexedAt, stats: meta.stats },
-    exportRecords(lbugPath),
+    { name: old?.name || id, lastCommit: commit, stats: analysis.stats },
+    analysis.records,
     old?.revision,
     {
       snapshotId: job.owner,
       sourceId: job.source_id,
       fromIndex: true,
+      timings,
       async onPublish(q, revision) {
         // If another worker reclaimed this job, roll back the pointer switch or delta with the job update.
         await queue.complete(q, job, 'succeeded', revision);
       },
     },
   );
+  logTimings('full');
 }
 process.once('message', async (job) => {
   const home = mkdtempSync(join(tmpdir(), 'cimigraph-index-'));

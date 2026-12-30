@@ -1,0 +1,40 @@
+(node:57580) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+▶ sqlite HTTP knowledge base queries
+  ✔ scope, input bounds and read-only operations (13.49625ms)
+  ✔ summary inventories labels and relations for the first screen (3.847584ms)
+  ✔ neighbors expand one hop around a known node id (11.2135ms)
+  ✔ lists published communities for the first screen (7.4745ms)
+  ✔ filters neighbors before limiting and pins subsequent pages (6.90875ms)
+  ✔ reports bounded traversal and distinguishes test paths from production code (62.808083ms)
+  ✔ disambiguation, cycles, depth, test inclusion and pagination (10.037792ms)
+  ✔ versioned contracts between repositories, shortest path and stale snapshots (14.317125ms)
+  ✔ backfill uses existing pages, avoids changing revision, survives rollback (5.427292ms)
+✔ sqlite HTTP knowledge base queries (166.826667ms)
+▶ postgres HTTP knowledge base queries
+  ✔ scope, input bounds and read-only operations (223.891625ms)
+  ✔ summary inventories labels and relations for the first screen (873.287292ms)
+  ✔ neighbors expand one hop around a known node id (995.084ms)
+  ✔ lists published communities for the first screen (321.728583ms)
+  ✔ filters neighbors before limiting and pins subsequent pages (114.245917ms)
+  ✔ reports bounded traversal and distinguishes test paths from production code (3379.768416ms)
+  ✔ disambiguation, cycles, depth, test inclusion and pagination (1704.578417ms)
+  ✔ versioned contracts between repositories, shortest path and stale snapshots (1016.607042ms)
+  ﹣ backfill uses existing pages, avoids changing revision, survives rollback (0.075083ms) # SKIP
+✔ postgres HTTP knowledge base queries (13309.36525ms)
+(node:57651) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+✔ sqlite staged publication and durable impact (364.404334ms)
+▶ postgres staged publication and durable impact
+  ✔ Neo4j reader pins a retired version until its PG transaction ends (238.713083ms)
+  ✔ only one publisher can replace the same revision (106.037666ms)
+  ✔ incomplete candidate cannot become active (156.320458ms)
+✔ postgres staged publication and durable impact (12291.39225ms)
+ℹ tests 25
+ℹ suites 0
+ℹ pass 24
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 1
+ℹ todo 0
+ℹ duration_ms 26593.825583

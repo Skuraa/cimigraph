@@ -59,7 +59,9 @@ export function createApi(db, tokens, policy, roles = {}) {
       const url = new URL(req.url, 'http://localhost');
       if (req.method === 'GET' && url.pathname === '/livez') return send(res, 200, { ok: true });
       if (req.method === 'GET' && url.pathname === '/readyz') {
-        await db.query('SELECT storage_id FROM cimigraph_graphs LIMIT 0');
+        await db.query(
+          'SELECT g.storage_id,v.backend FROM cimigraph_graphs g, cimigraph_versions v LIMIT 0',
+        );
         if (indexRole)
           await db.query(
             'SELECT cancel_requested, retry_of, max_per_kb FROM cimigraph_index_jobs, cimigraph_index_limits LIMIT 0',
@@ -74,6 +76,7 @@ export function createApi(db, tokens, policy, roles = {}) {
           await db.query(
             'SELECT 1 FROM cimigraph_snapshot_reads, cimigraph_snapshot_claims LIMIT 0',
           );
+        await db.neo4j?.ready();
         return send(res, 200, { ok: true });
       }
       if (expected) {

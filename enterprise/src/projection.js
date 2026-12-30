@@ -47,7 +47,7 @@ export async function batch(query, table, rows) {
   );
 }
 
-export async function project(query, graph, records, fromIndex = false) {
+export function projectionRows(graph, records, fromIndex = false) {
   const nodes = [],
     edges = [];
   for (const { type, data: d } of records) {
@@ -106,6 +106,11 @@ export async function project(query, graph, records, fromIndex = false) {
       ]);
     }
   }
+  return { nodes, edges };
+}
+
+export async function project(query, graph, records, fromIndex) {
+  const { nodes, edges } = projectionRows(graph, records, fromIndex);
   await batch(query, 'nodes', nodes);
   await batch(query, 'edges', edges);
 }

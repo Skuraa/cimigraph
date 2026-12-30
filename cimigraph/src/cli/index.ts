@@ -382,32 +382,6 @@ program
   .action(createLazyAction(() => import('./index-repo.js'), 'indexCommand'));
 
 program
-  .command('serve')
-  .description('Start local HTTP server for web UI connection')
-  .option('-p, --port <port>', 'Port number', '4747')
-  .option('--host <host>', 'Bind address (default: 127.0.0.1, use 0.0.0.0 for remote access)')
-  .action(createLbugLazyAction(() => import('./serve.js'), 'serveCommand'));
-
-program
-  .command('mcp')
-  .description(
-    'Start MCP server. Default: stdio. Use --http for a remote HTTP server ' +
-      '(Streamable HTTP at POST /mcp + legacy SSE at GET /sse, POST /messages).',
-  )
-  .option('--http', 'Serve MCP over HTTP instead of stdio (for remote clients)')
-  .option('-p, --port <port>', 'HTTP port (only with --http). Default: 3000', '3000')
-  .option(
-    '--host <host>',
-    'HTTP bind address (only with --http). Default: 127.0.0.1 (loopback). Use 0.0.0.0 to expose to all interfaces.',
-    '127.0.0.1',
-  )
-  .option(
-    '--auth-token <token>',
-    "Require this bearer token in the Authorization header (only with --http); may also be set via the CIMIGRAPH_MCP_AUTH_TOKEN env var, which also enables MCP Bearer auth on cimigraph serve's /api/mcp route. Required for a non-loopback bind (--host 0.0.0.0/::), which otherwise refuses to start.",
-  )
-  .action(createLbugLazyAction(() => import('./mcp.js'), 'mcpCommand'));
-
-program
   .command('list')
   .description('List all indexed repositories')
   .action(createLazyAction(() => import('./list.js'), 'listCommand'));

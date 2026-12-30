@@ -13,9 +13,10 @@ const skip =
 // Rendering needs neither a Docker daemon nor credentials from the operator's environment.
 const fixtures = {
   CIMIGRAPH_API_IMAGE: 'api:test',
-  CIMIGRAPH_CLI_IMAGE: 'cli:test',
+  CIMIGRAPH_ENGINE_IMAGE: 'cli:test',
   DATABASE_URL: 'postgresql://cimigraph:example@postgres/cimigraph',
   POSTGRES_PASSWORD: 'example',
+  CIMIGRAPH_NEO4J_PASSWORD: 'compose-fixture',
   CIMIGRAPH_TOKENS:
     '[{"token":"compose-fixture-caller-not-for-production","knowledgeBases":[],"write":false}]',
   CIMIGRAPH_INTERNAL_TOKEN: 'compose-fixture-internal-not-for-production',
@@ -27,7 +28,7 @@ const render = (env, profile = []) =>
     { env: { ...dockerEnv, ...env }, encoding: 'utf8' },
   );
 
-for (const image of ['CIMIGRAPH_API_IMAGE', 'CIMIGRAPH_CLI_IMAGE']) {
+for (const image of ['CIMIGRAPH_API_IMAGE', 'CIMIGRAPH_ENGINE_IMAGE']) {
   test(`compose requires an explicit ${image} instead of a placeholder`, { skip }, () => {
     const { [image]: omitted, ...env } = fixtures;
     const output = render(env);
@@ -81,7 +82,7 @@ test(
       const query = services['cimigraph-query'];
       const worker = services['cimigraph-indexer'];
       assert.ok(!('DATABASE_URL' in api.environment));
-      assert.equal(query.image, fixtures.CIMIGRAPH_CLI_IMAGE);
+      assert.equal(query.image, fixtures.CIMIGRAPH_ENGINE_IMAGE);
       assert.equal(worker.image, query.image);
       assert.equal(query.environment.CIMIGRAPH_REDIS_URL, cached ? 'redis://cache:6379' : '');
       assert.equal(worker.environment.CIMIGRAPH_INDEX_SOURCES, '[]');
@@ -95,6 +96,28 @@ test(
       assert.notEqual(writerMount.read_only, true);
       assert.equal(query.read_only, true);
       assert.ok(query.tmpfs.some((entry) => entry.startsWith('/tmp:')));
+    }
+  },
+);
+
+test(
+  'Compose waits for the private graph store and shares its config only internally',
+  { skip },
+  () => {
+    const output = render(fixtures);
+    assert.equal(output.status, 0, output.stderr);
+    const { services } = JSON.parse(output.stdout);
+    assert.equal(services.neo4j.ports, undefined);
+    assert.ok(
+      services.neo4j.volumes.some(
+        ({ source, target }) => source === 'neo4jdata' && target === '/data',
+      ),
+    );
+    assert.equal(services.migrate.depends_on.neo4j.condition, 'service_healthy');
+    assert.equal(services['cimigraph-api'].environment.CIMIGRAPH_NEO4J_PASSWORD, undefined);
+    for (const name of ['migrate', 'cimigraph-query', 'cimigraph-parser', 'cimigraph-indexer']) {
+      assert.equal(services[name].environment.CIMIGRAPH_GRAPH_BACKEND, 'neo4j');
+      assert.equal(services[name].environment.CIMIGRAPH_NEO4J_URL, 'bolt://neo4j:7687');
     }
   },
 );

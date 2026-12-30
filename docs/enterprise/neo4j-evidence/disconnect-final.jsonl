@@ -1,0 +1,2 @@
+{"event":"write-failed-after-first-batch","code":"GRAPH_STORAGE_UNAVAILABLE","status":503}
+{"event":"recovered","old":"f7ba2ff1-93c2-439f-b0a0-4941108abd52","removedCandidate":"@7f8b9a56-c449-40e0-a6fb-f45f27cfcec1","next":"dfbd1b06-56ab-4194-b774-a4db6838d854"}

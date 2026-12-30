@@ -1,0 +1,3 @@
+{"jobId":"51cc4201-3411-44de-94e3-9b898ddba18c","strategy":"full","gitAndSnapshotMs":2184.759093,"analyzeMs":107703.60205300001,"importMs":46880.24491699983,"exportMs":14168.820574000187,"finalizeImportMs":764.2505579999997,"switchMs":5.470344999979716,"totalMs":171711.488725}
+{"jobId":"bdb8d7a4-9f89-41fc-b229-fb20c06c02c9","strategy":"incremental","gitAndSnapshotMs":1860.799865,"analyzeMs":49796.679402,"importMs":39246.950033,"exportMs":14813.431978,"finalizeImportMs":766.699192,"switchMs":7.373210000005201,"totalMs":106495.804158}
+{"jobId":"0ae524c5-91ad-48eb-b03c-0c7763eb4826","strategy":"unchanged","totalMs":487.46914400000003}

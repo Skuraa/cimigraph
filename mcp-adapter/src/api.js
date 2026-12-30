@@ -98,7 +98,11 @@ const projectionTools = [
       path: `/api/v1/knowledge-bases/${kb}/symbols/search`,
       body: strip(a, ['kb']),
     }),
-    { query: { type: 'string', description: 'Symbol name (substring, or exact with exact=true)' } },
+    {
+      query: { type: 'string', description: 'Symbol name (substring, or exact with exact=true)' },
+      includeTests: { type: 'boolean' },
+      exact: { type: 'boolean' },
+    },
     ['query'],
   ],
   [
@@ -197,99 +201,12 @@ const projectionTools = [
  */
 const NATIVE_OPERATIONS = [
   [
-    'query',
-    'Code search over the published snapshot (full-text or vector)',
-    ['search_query'],
-    { search_query: { type: 'string', description: 'Search expression' } },
-  ],
-  [
-    'impact',
-    'Native impact analysis with risk and evidence',
-    ['direction'],
-    {
-      direction: { type: 'string', enum: ['upstream', 'downstream'] },
-      target: { type: 'string' },
-      name: { type: 'string', description: 'Alias for target' },
-      symbol: { type: 'string', description: 'Alias for target' },
-      target_uid: { type: 'string', description: 'Exact symbol ID' },
-    },
-    atLeastOneOf('target', 'name', 'symbol', 'target_uid'),
-  ],
-  [
-    'context',
-    'Native symbol context',
-    [],
-    { name: { type: 'string' }, uid: { type: 'string', description: 'Exact symbol ID' } },
-    atLeastOneOf('name', 'uid'),
-  ],
-  [
-    'trace',
-    'Native call-path analysis within one published snapshot',
-    [],
-    {
-      from: { type: 'string' },
-      from_uid: { type: 'string' },
-      to: { type: 'string' },
-      to_uid: { type: 'string' },
-    },
-    { allOf: [atLeastOneOf('from', 'from_uid'), atLeastOneOf('to', 'to_uid')] },
-  ],
-  ['explain', 'Taint/explain findings for a symbol (requires --pdg snapshots)', [], {}],
-  [
-    'pdg_query',
-    'Program-dependence query (requires --pdg snapshots)',
-    ['target', 'mode'],
-    {
-      target: { type: 'string', description: 'File path or symbol to inspect' },
-      mode: { type: 'string', enum: ['controls', 'flows'] },
-    },
-  ],
-  [
-    'api_impact',
-    'Route-level impact analysis',
-    [],
-    { route: { type: 'string' }, file: { type: 'string' } },
-    atLeastOneOf('route', 'file'),
-  ],
-  ['tool_map', 'Tool surface map of the snapshot', [], {}],
-  ['route_map', 'HTTP route map of the snapshot', [], {}],
-  ['shape_check', 'Response-shape consistency of routes', [], {}],
-  [
-    'detect_changes',
-    'Diff the snapshot against a base commit',
-    ['base_ref'],
-    {
-      base_ref: {
-        type: 'string',
-        pattern: '^[0-9a-fA-F]{7,40}$',
-        description: 'Commit to compare against',
-      },
-    },
-  ],
-  ['check', 'Import-cycle check', [], {}],
-  [
     'read_file',
     'Read one file from the published snapshot',
     ['path'],
     { path: { type: 'string', description: 'File path inside the snapshot' } },
   ],
-  [
-    'grep',
-    'Grep the published snapshot',
-    ['pattern'],
-    { pattern: { type: 'string', description: 'Regular expression' } },
-  ],
-  [
-    'rename_preview',
-    'Preview a semantic rename (never applied)',
-    ['new_name'],
-    {
-      new_name: { type: 'string', description: 'Proposed new symbol name' },
-      symbol_name: { type: 'string', description: 'Current symbol name' },
-      symbol_uid: { type: 'string', description: 'Exact symbol ID' },
-    },
-    atLeastOneOf('symbol_name', 'symbol_uid'),
-  ],
+
 ];
 
 const OPTIONAL_GRAPH = {

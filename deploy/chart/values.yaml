@@ -27,6 +27,7 @@ query:
     limits: { cpu: '2', memory: 2Gi }
 
 indexer:
+  heapMb: 1536
   replicas: 2
   heapMb: 4096
   resources:
@@ -46,6 +47,11 @@ databaseUrl:
   existingSecret: cimigraph-db
   key: database-url
   migrationKey: migration-url
+
+neo4j:
+  existingSecret: cimigraph-neo4j
+  urlKey: url
+  passwordKey: password
 
 tokens:
   existingSecret: cimigraph-auth

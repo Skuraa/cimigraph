@@ -30,3 +30,18 @@ capabilities:
 {{- define "cimigraph.secretName" -}}
 {{- if .config.create -}}{{ .fullname }}-{{ .name }}{{- else -}}{{ required "missing existing Secret name" .config.existingSecret }}{{- end -}}
 {{- end -}}
+
+{{- define "cimigraph.graphEnvironment" -}}
+- name: CIMIGRAPH_GRAPH_BACKEND
+  value: neo4j
+- name: CIMIGRAPH_NEO4J_URL
+  valueFrom:
+    secretKeyRef:
+      name: {{ .Values.neo4j.existingSecret }}
+      key: {{ .Values.neo4j.urlKey }}
+- name: CIMIGRAPH_NEO4J_PASSWORD
+  valueFrom:
+    secretKeyRef:
+      name: {{ .Values.neo4j.existingSecret }}
+      key: {{ .Values.neo4j.passwordKey }}
+{{- end -}}

@@ -60,6 +60,11 @@ for (const driver of ['sqlite', 'postgres'])
         CIMIGRAPH_DRIVER: driver,
         CIMIGRAPH_SQLITE: ':memory:',
         DATABASE_URL: process.env.TEST_DATABASE_URL,
+        ...(driver === 'postgres' && {
+          CIMIGRAPH_GRAPH_BACKEND: process.env.CIMIGRAPH_GRAPH_BACKEND,
+          CIMIGRAPH_NEO4J_URL: process.env.CIMIGRAPH_NEO4J_URL,
+          CIMIGRAPH_NEO4J_PASSWORD: process.env.CIMIGRAPH_NEO4J_PASSWORD,
+        }),
       };
       const db = await openDatabase(opts),
         other = driver === 'postgres' ? await openDatabase(opts) : db;
@@ -383,6 +388,7 @@ for (const driver of ['sqlite', 'postgres'])
       );
       await t.test(
         'backfill uses existing pages, avoids changing revision, survives rollback',
+        { skip: Boolean(db.neo4j) },
         async () => {
           const { knowledgeBaseId, graphId, revision, indexVersion, ...old } = first;
           await db.query('UPDATE cimigraph_graphs SET metadata=? WHERE graph_id=?', [

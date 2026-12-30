@@ -15,7 +15,7 @@ docker push "$REGISTRY/api:$TAG"
 docker push "$REGISTRY/cli:$TAG"
 ```
 
-默认官方 Node 镜像无法访问时，可给两次构建追加 `--build-arg NODE_IMAGE=public.ecr.aws/docker/library/node:24-bookworm-slim`。生产发布应锁定已验证的镜像摘要并为命名空间配置私有仓库拉取权限。默认企业 API 无需 Node 原生解析器。CLI 镜像含分析引擎，Job 覆盖其默认命令，不会启动本地服务或 MCP。
+默认官方 Node 镜像无法访问时，可给两次构建追加 `--build-arg NODE_IMAGE=public.ecr.aws/docker/library/node:24-bookworm-slim`。生产发布应锁定已验证的镜像摘要并为命名空间配置私有仓库拉取权限。默认企业 API 无需 Node 原生解析器。分析镜像含解析器，默认入口是企业服务。
 
 ## 2. 数据库和凭据
 
@@ -35,7 +35,7 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON cimigraph_graphs, cimigraph_pages,
 GRANT SELECT, UPDATE ON cimigraph_index_limits TO cimigraph_app;
 ```
 
-Kustomize 在应用清单前先由运维执行迁移并补齐授权，查询 Pod 的 initContainer 幂等复核，解析 Pod 和 Worker 不持有迁移凭据。Compose 由一次性迁移服务执行，Helm 由 Hook Job 执行。PostgreSQL 事务级 advisory lock 串行化迁移；SQL 执行超时 30 秒，事务空闲超时 60 秒。大批量写入时应监测锁等待。
+Kustomize 和 Helm 使用外部 Neo4j，图存储连接由 `cimigraph-neo4j` Secret 提供。Kustomize 在应用清单前先由运维用同一 Neo4j 配置执行迁移并补齐授权，查询 Pod 的 initContainer 幂等复核，解析 Pod 和 Worker 不持有迁移凭据。Compose 由一次性迁移服务执行，Helm 由 Hook Job 执行。PostgreSQL 事务级 advisory lock 串行化迁移；SQL 执行超时 30 秒，事务空闲超时 60 秒。大批量写入时应监测锁等待。
 
 从密钥管理器将数据库连接、业务令牌、独立内部令牌和[批准 Git 来源](indexing.md#本地启动与-k8s-发布)加载到仓库外的 `$SECRET_DIR`。两个 URL 文件和内部令牌文件末尾不要加换行。业务令牌 JSON 按调用方分开签发，并限制知识库和 `write`、`index`、`engine` 权限。令牌均须为 32 至 256 个可打印非空格 ASCII 字符，业务令牌不得与内部令牌相同。以下配置只适用于新命名空间；已有实例先盘点，勿覆盖其 Secret。
 
@@ -47,6 +47,9 @@ kubectl create namespace "$NAMESPACE"
 kubectl -n "$NAMESPACE" create secret generic cimigraph-db \
   --from-file=database-url="$SECRET_DIR/database-url" \
   --from-file=migration-url="$SECRET_DIR/migration-url"
+kubectl -n "$NAMESPACE" create secret generic cimigraph-neo4j \
+  --from-file=url="$SECRET_DIR/neo4j-url" \
+  --from-file=password="$SECRET_DIR/neo4j-password"
 kubectl -n "$NAMESPACE" create secret generic cimigraph-auth \
   --from-file=tokens="$SECRET_DIR/tokens"
 kubectl -n "$NAMESPACE" create secret generic cimigraph-internal \
@@ -77,7 +80,7 @@ kubectl -n "$NAMESPACE" port-forward service/cimigraph-api 8080:8080
 
 ## 4. 发布一张或多张图
 
-图谱发布统一走 [受管索引任务](indexing.md)：平台提交 `POST .../index-jobs`，由 [Worker 池](../../deploy/k8s-roles/indexer.yaml) 领取、构建并在发布事务内切换版本。一次性 Kubernetes Job 直接写库的旧入口已退役删除；如仍需离线导入未绑定的本地目录，可在受信环境运行 `npm run index --prefix enterprise -- KB_ID GRAPH_ID DIRECTORY`，它经过与受管路径相同的发布校验（归属、版本条件、受管图保护），但绕过队列并发控制，不应与受管图谱混用。
+图谱发布统一走 [受管索引任务](indexing.md)：平台提交 `POST .../index-jobs`，由 [Worker 池](../../deploy/k8s-roles/indexer.yaml) 领取、构建并在发布事务内切换版本。
 
 ## 5. 上线后的业务检查
 
@@ -102,9 +105,9 @@ DATABASE_URL="$MIGRATION_URL" npm run migrate --prefix enterprise -- --backfill
 
 ## 原生只读查询
 
-角色化 Kustomize 和 Compose 的查询服务使用 CLI 镜像；Helm 需显式启用 `snapshotStorage.nativeQuery=true`。只有查询服务读取快照，索引执行池写入同一共享卷；网关和解析 API 不挂载快照。通过公共 API 调用[原生工具](query.md)，不直连查询 Service。
+角色化 Kustomize 和 Compose 的查询服务使用企业分析镜像；Helm 需显式启用 `snapshotStorage.nativeQuery=true`。只有查询服务读取快照，索引执行池写入同一共享卷；网关和解析 API 不挂载快照。通过公共 API 调用[源码读取工具](query.md)，不直连查询 Service。
 
-- 仅给需要原生结果的可信后端令牌授予 `"engine":true`，并限制 `knowledgeBases`。只读调用方使用 `"write":false`。这项权限包含读取源码，不能把令牌交给浏览器。
+- 仅给需要源码的可信后端令牌授予 `"engine":true`，并限制 `knowledgeBases`。只读调用方使用 `"write":false`。这项权限包含读取源码，不能把令牌交给浏览器。
 - 查询和 Worker 必须使用同一绝对快照路径：Kustomize 默认 `/snapshots`，Compose 为 `/data/cimigraph`，Helm 可配置。仅受管索引任务生成快照，手动 PUT 和补建投影不会生成。输入为获批 Git 仓库的提交；快照模式拒绝符号链接、子模块和已提交的根索引目录。
 - 查询每副本最多并行两个原生工作进程，单次 30 秒，结果最大 4 MiB，需要可写 `/tmp`。客户端应对 503 退避。快照保留、读租约与 v6 切换见[索引说明](indexing.md)。备份和恢复须同时覆盖数据库与引用的快照卷。
 - Web 的同源 `/api/v1/knowledge-bases/` 必须路由到统一网关，不能整段转发给查询 Service，否则索引请求不会到达解析服务。平台网关仍须校验用户的知识库权限。
@@ -128,14 +131,14 @@ DATABASE_URL="$MIGRATION_URL" npm run migrate --prefix enterprise -- --backfill
 
 ## Compose 安装
 
-仅 `cimigraph-api` 发布端口（默认 8080）；解析与查询只在 Compose 网络内可达。先从密钥管理器配置 `DATABASE_URL`、`CIMIGRAPH_TOKENS`、`CIMIGRAPH_INTERNAL_TOKEN`、`POSTGRES_PASSWORD` 和 `CIMIGRAPH_INDEX_SOURCES`。内置 PostgreSQL 地址使用服务名 `postgres`；可另设 `CIMIGRAPH_MIGRATION_URL`。不提供来源策略时默认拒绝所有 Git 来源，不阻止服务启动。
+仅 `cimigraph-api` 发布端口（默认 8080）；解析与查询只在 Compose 网络内可达。先从密钥管理器配置 `DATABASE_URL`、`CIMIGRAPH_TOKENS`、`CIMIGRAPH_INTERNAL_TOKEN`、`POSTGRES_PASSWORD`、`CIMIGRAPH_NEO4J_PASSWORD` 和 `CIMIGRAPH_INDEX_SOURCES`。内置 PostgreSQL 地址使用服务名 `postgres`；可另设 `CIMIGRAPH_MIGRATION_URL`。不提供来源策略时默认拒绝所有 Git 来源，不阻止服务启动。
 
 ```sh
-CIMIGRAPH_API_IMAGE="$REGISTRY/api:$TAG" CIMIGRAPH_CLI_IMAGE="$REGISTRY/cli:$TAG" \
+CIMIGRAPH_API_IMAGE="$REGISTRY/api:$TAG" CIMIGRAPH_ENGINE_IMAGE="$REGISTRY/cli:$TAG" \
   docker compose -f deploy/docker-compose.services.yaml up -d
 ```
 
-必须提供已构建的 API 和 CLI 镜像，否则 Compose 在渲染时拒绝继续。Compose 等 PostgreSQL 接受 TCP 连接后运行一次 `node src/migrate.js`，成功后启动解析、查询与索引器。查询服务根文件系统和快照卷只读，原生工作进程使用可写 `/tmp`。需要缓存时同时加 `--profile cache` 和 `CIMIGRAPH_REDIS_URL=redis://cache:6379`。旧 Web 不随 Compose 启动。不同实例使用独立的 Compose 项目名、端口、数据库和卷；不要让两套执行池连接同一队列。
+必须提供已构建的 API 和企业分析镜像，否则 Compose 在渲染时拒绝继续。Compose 等 PostgreSQL 和 Neo4j 就绪后运行一次 `node src/migrate.js`，成功后启动解析、查询与索引器。查询服务根文件系统和快照卷只读，原生工作进程使用可写 `/tmp`。需要缓存时同时加 `--profile cache` 和 `CIMIGRAPH_REDIS_URL=redis://cache:6379`。旧 Web 不随 Compose 启动。不同实例使用独立的 Compose 项目名、端口、数据库和卷；不要让两套执行池连接同一队列。
 
 ## Helm 安装
 

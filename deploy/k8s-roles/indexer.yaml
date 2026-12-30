@@ -26,6 +26,14 @@ spec:
           image: cimigraph-cli
           command: ['node', '/app/enterprise/src/index-worker.js']
           env:
+            - { name: CIMIGRAPH_GRAPH_BACKEND, value: neo4j }
+            - name: CIMIGRAPH_NEO4J_URL
+              valueFrom:
+                secretKeyRef: { name: cimigraph-neo4j, key: url }
+            - name: CIMIGRAPH_NEO4J_PASSWORD
+              valueFrom:
+                secretKeyRef: { name: cimigraph-neo4j, key: password }
+            - { name: CIMIGRAPH_INDEX_ANALYZE_HEAP_MB, value: "1536" }
             - { name: HOME, value: /tmp }
             - { name: CIMIGRAPH_INDEX_ROOT, value: /snapshots }
             - { name: GIT_ASKPASS, value: /run/git/askpass }

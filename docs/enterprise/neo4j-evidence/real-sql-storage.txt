@@ -1,0 +1,3 @@
+cimigraph_pages|20627456
+cimigraph_nodes|123518976
+cimigraph_edges|168607744

@@ -591,7 +591,7 @@ paths:
       - $ref: '#/components/parameters/operation'
     post:
       operationId: kbNative
-      summary: 在指定图谱快照运行只读引擎工具，需要 engine 权限
+      summary: 读取指定图谱快照的受 Git 跟踪源码，需要 engine 权限
       requestBody:
         required: true
         content:
@@ -599,7 +599,7 @@ paths:
             schema: { $ref: '#/components/schemas/NativeRequest' }
       responses:
         '200':
-          description: 原生引擎结果
+          description: 源码读取结果
           content:
             application/json:
               schema: { $ref: '#/components/schemas/NativeResult' }
@@ -613,7 +613,7 @@ paths:
       - $ref: '#/components/parameters/operation'
     post:
       operationId: graphNative
-      summary: 在指定图谱快照运行只读引擎工具，需要 engine 权限
+      summary: 读取指定图谱快照的受 Git 跟踪源码，需要 engine 权限
       requestBody:
         required: true
         content:
@@ -621,7 +621,7 @@ paths:
             schema: { $ref: '#/components/schemas/NativeRequest' }
       responses:
         '200':
-          description: 原生引擎结果
+          description: 源码读取结果
           content:
             application/json:
               schema: { $ref: '#/components/schemas/NativeResult' }
@@ -853,24 +853,7 @@ components:
       required: true
       schema:
         type: string
-        enum:
-          [
-            impact,
-            context,
-            trace,
-            query,
-            explain,
-            pdg_query,
-            api_impact,
-            tool_map,
-            route_map,
-            shape_check,
-            detect_changes,
-            check,
-            read_file,
-            grep,
-            rename_preview,
-          ]
+        enum: [read_file]
     kb:
       name: knowledgeBaseId
       in: path

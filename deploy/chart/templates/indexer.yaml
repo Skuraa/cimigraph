@@ -31,6 +31,9 @@ spec:
           imagePullPolicy: {{ .Values.image.pullPolicy }}
           command: ['node', '/app/enterprise/src/index-worker.js']
           env:
+            {{- include "cimigraph.graphEnvironment" . | nindent 12 }}
+            - name: CIMIGRAPH_INDEX_ANALYZE_HEAP_MB
+              value: {{ .Values.indexer.heapMb | quote }}
             - name: HOME
               value: /tmp
             - name: DATABASE_URL

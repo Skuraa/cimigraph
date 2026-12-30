@@ -41,6 +41,7 @@ spec:
           imagePullPolicy: {{ .Values.image.pullPolicy }}
           command: ['node', 'src/server.js']
           env:
+            {{- include "cimigraph.graphEnvironment" . | nindent 12 }}
             - name: CIMIGRAPH_ROLE
               value: parser
             - name: DATABASE_URL

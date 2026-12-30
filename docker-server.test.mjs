@@ -14,7 +14,7 @@ const serverScript = join(__dirname, 'docker-server.mjs');
 function getFreePort() {
   return new Promise((resolve) => {
     const s = createServer();
-    s.listen(0, '127.0.0.1', () => {
+    s.listen(0, '0.0.0.0', () => {
       const { port } = s.address();
       s.close(() => resolve(port));
     });

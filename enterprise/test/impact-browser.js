@@ -68,7 +68,7 @@ test('fanout report from browser through web proxy to API', async (t) => {
   await page.goto(web.resolvedUrls.local[0] + '?view=impact&kb=shop');
   await page.locator('[type=password]').fill(token);
   await page.getByPlaceholder('calculateDiscount').fill('price');
-  await page.locator('form button').click();
+  await page.getByRole('button', { name: '搜索', exact: true }).click();
   await page.getByText('price', { exact: true }).click();
   const click = (name) => page.getByRole('button', { name, exact: true }).click();
   await click('分析全部调用方');

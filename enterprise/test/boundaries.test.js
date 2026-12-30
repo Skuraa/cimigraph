@@ -8,13 +8,11 @@ import { join } from 'node:path';
 // engine-owned areas of that build, never its command line or MCP layers.
 const root = join(import.meta.dirname, '..', 'src');
 const engineOwned = ['config', 'core', 'engine', 'storage'];
-// The trusted offline import deliberately drives the command line.
-const adapters = new Set(['index-repository.js']);
 
 test('service modules import only engine-owned areas of the engine build', () => {
   const offenders = [];
   for (const file of readdirSync(root).filter(
-    (name) => name.endsWith('.js') && !adapters.has(name),
+    (name) => name.endsWith('.js'),
   )) {
     for (const [match, area] of readFileSync(join(root, file), 'utf8').matchAll(
       /cimigraph\/dist\/([a-z-]+)\//g,

@@ -315,6 +315,7 @@ export function KnowledgeGraphExplorer() {
           graphId: graph.graphId,
           revision: graph.revision,
           query: term.trim(),
+          includeTests: withTests,
           limit: SEARCH_LIMIT,
           ...(offset ? { offset } : {}),
         },
@@ -744,7 +745,13 @@ export function KnowledgeGraphExplorer() {
                   type="checkbox"
                   checked={withTests}
                   disabled={busy}
-                  onChange={(e) => setWithTests(e.target.checked)}
+                  onChange={(e) => {
+                    stop();
+                    setMatches([]);
+                    setSearchOffset(null);
+                    setSearchTruncated(false);
+                    setWithTests(e.target.checked);
+                  }}
                 />
                 {t('包含测试代码', 'Include test code')}
               </label>

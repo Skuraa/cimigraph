@@ -43,8 +43,6 @@ const allHelpCommands = [
   ['setup'],
   ['analyze'],
   ['index'],
-  ['serve'],
-  ['mcp'],
   ['list'],
   ['status'],
   ['doctor'],

@@ -48,7 +48,7 @@ submit_index '{"requestId":"orders-20261229-001","gitUrl":"https://code.example.
 
 - 请求体上限 8 KiB。requestId 在同一个知识库内唯一，使用 1 至 128 个字母、数字、下划线、连字符和非首位点号。建议由业务事件 ID 和图谱 ID 派生。相同参数重试返回之前的任务，复用 ID 但参数不同返回 409。确需重新执行失败任务时使用新的 ID。
 - gitUrl 和 branch 每次必传，必须与服务端批准的来源完全一致。已绑定的图谱不接受另一个仓库或分支：平台改换仓库时分配新的 graphId，或先解绑再重新提交。默认 full=false。自动更新跟踪配置分支的最新提交，延迟的推送不会指定旧提交回滚。多个事件各自排队，可能共同指向最新提交，后续检查发现无变化时跳过。
-- 仅当旧快照的绑定、目录、提交和索引完整性匹配，且旧提交为新提交祖先时，才复制旧索引并交给原生引擎增量更新。首次发布、分支历史改写、缓存缺失或强制刷新走全量。strategy 反映调度策略，原生引擎仍可能根据变动范围升级为全量写入。SQL 查询索引和数据页仍然整图原子替换。
+- 解析器直接生成图记录，候选版本分批写进 Neo4j 后由 PG 事务切换。提交变化和强制刷新走全量构图。来源、提交和快照清单均匹配时，无变化刷新会跳过。共享卷保存 Git 源码快照和清单。
 - HTTP 429 表示排队已满，按照 Retry-After 的秒数退避并重用原请求 ID。实际 Git 拉取失败或分析失败标为 failed，保留上一已发布版本。定时对账可以补齐漏掉的推送。
 
 ## 查询与解绑
@@ -116,7 +116,7 @@ curl -fsS -H "Authorization: Bearer $ADMIN_TOKEN" "$BASE_URL/api/v1/index-limits
 
 返回 maxRunning、maxQueued、maxPerKb、running、queued。参数范围依次为 1 至 256、1 至 100000 和 1 至 256；三个字段必须同时提供。maxPerKb 限制单个知识库同时运行的构建任务数，防止一个租户占满执行池。调低上限时已运行任务正常收尾，多余的排队任务继续保留。提高并发不会自动增加 Worker 数量。
 
-- 所有副本在同一个 PostgreSQL 库中锁定限额行后领取任务。按创建时间选择可运行的任务，每个图谱最多一个运行任务。实际正常并发不超过 Worker 数和全局限额中的较小者。选择只运行一个 Worker 时，同时将 Deployment 副本数和 maxRunning 设为 1。
+- 所有副本在同一个 PostgreSQL 库中锁定限额行后领取任务。优先服务最久未领取任务的知识库，同库按创建时间领取，每个图谱最多一个运行任务。实际正常并发不超过 Worker 数和全局限额中的较小者。选择只运行一个 Worker 时，同时将 Deployment 副本数和 maxRunning 设为 1。
 - [Worker 清单](../../deploy/k8s-roles/indexer.yaml) 默认 2 副本，每个进程单任务，单 Pod 请求 1 CPU、2 GiB，限制 2 CPU、4 GiB。两个稳定运行的 Pod 合计上限为 4 CPU、8 GiB，另需计入 API、数据库、临时卷及快照存储。Kustomize 和 Helm 的执行池采用 `Recreate`，替换同一 Deployment 时旧版 Pod 先退出，任务执行会短暂停顿；必须先排空在执行的任务，不同执行池不可同时连到同一队列。集群存在硬资源预算时，再使用独立命名空间的 ResourceQuota 或相应平台配额约束终止中的 Pod 和其他工作负载。
 - Worker 每 15 秒续租，租约 90 秒。异常退出后由其他 Worker 检查过期任务，最多尝试 3 次。单次执行最长 1 小时。图谱写入和成功状态在同一事务中提交，过期执行进程失去发布权。租约负责控制发布权，物理资源上限由容器和集群配额保障。非受管旧 Job 不计入队列。
 
@@ -159,7 +159,7 @@ node enterprise/src/index-worker.js
 
 **Kubernetes**。按[角色化部署说明](deployment.md#3-上线角色化服务)选择 Kustomize 或 [Helm](deployment.md#helm-安装)。两种入口均包含执行池，不额外应用 Worker 清单。准备 UID 1000 可读写的 RWX 卷 `cimigraph-snapshots`，预留 Git 历史、原生索引、24 小时内的替换快照以及构建空间。Worker 写入卷，原生查询只由查询服务只读挂载同一路径。通过公共 API 统一提交任务和查询，不向知识库授予 Kubernetes API 权限。存量安装先按[切换与回滚](deployment.md#存量部署切换与回滚)排空旧入口。
 
-变更配置后重启 API 和 Worker 以加载新环境变量，tokens 文件须保留仍在使用的其他令牌。私有 Git 使用只读凭据和平台提供的 GIT_ASKPASS，可选 Secret cimigraph-index-git 的 askpass 文件按可执行文件挂载到 /run/git/askpass。按批准的主机和仓库控制凭据范围。需要内部 CA 时将证书挂载到 Worker 并配置 GIT_SSL_CAINFO。离线环境可由管理员在 Worker 设置 CIMIGRAPH_INDEX_MIRRORS，将批准的 URL 映射到只读本地镜像的绝对路径。该路径不接受 HTTP 传参。
+变更配置后滚动重启使用该配置的角色（API、解析、查询或 Worker）以加载新环境变量，tokens 文件须保留仍在使用的其他令牌。私有 Git 使用只读凭据和平台提供的 GIT_ASKPASS，可选 Secret cimigraph-index-git 的 askpass 文件按可执行文件挂载到 /run/git/askpass。按批准的主机和仓库控制凭据范围。需要内部 CA 时将证书挂载到 Worker 并配置 GIT_SSL_CAINFO。离线环境可由管理员在 Worker 设置 CIMIGRAPH_INDEX_MIRRORS，将批准的 URL 映射到只读本地镜像的绝对路径。该路径不接受 HTTP 传参。
 
 只将 index-jobs、index-source 和 index-limits 开放给相应的内网服务。配置网关时注意普通查询和管理路径的访问边界。定时任务与 Webhook 在知识库侧接入后再开启流量。直接写库的一次性 Kubernetes Job 入口已退役，勿与受管队列混用。
 

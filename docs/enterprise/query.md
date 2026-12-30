@@ -69,28 +69,13 @@ curl -fsS -X PUT "$KB/graphs/web/links" -H "Authorization: Bearer $WRITE_TOKEN" 
 
 从 orders 的 calculateDiscount 向上追踪到第 4 层时，可以沿 CONTRACT 边到达 web。反向查路径可以从 web 使用 trace，传 toGraphId=orders。只有当前知识库的版本匹配契约可以参与遍历。任一端重发后旧契约失效，遇到旧边会标记 staleLinks。删除图谱会级联删除相关契约。未登记的跨仓关系无法发现，每次发布后应重新同步。
 
-## 需要原生引擎的分析
+## 读取发布版本的源码
 
-在 [快照部署](deployment.md#原生只读查询) 下，对获授权的服务开放 `POST $KB/graphs/{graphId}/tools/{operation}`，也可使用 `$KB/tools/{operation}` 并在请求体指定 graphId。响应含 knowledgeBaseId、graphId、revision、engine=native 和原始 result。工具的业务错误和降级说明保留在 result.error、status、warning 或 note，调用方应检查。示例查询原生风险和流程证据。
+拥有 `engine` 权限的调用方可以从 Git 快照读取跟踪文件。响应保留 `knowledgeBaseId`、`graphId`、`revision`、`engine` 和 `result`。行范围使用零基下标，`endLine` 计入结果。
 
 ```sh
-curl -fsS "$KB/graphs/orders/tools/impact" -H "Authorization: Bearer $ENGINE_TOKEN" \
-  -H 'Content-Type: application/json' \
-  -d '{"target":"calculateDiscount","file_path":"src/pricing.ts","direction":"upstream","includeTests":true}'
+curl -fsS "$KB/graphs/orders/tools/read_file" -H "Authorization: Bearer $ENGINE_TOKEN" \
+  -H 'Content-Type: application/json' -d '{"path":"src/order.ts","startLine":0,"endLine":30}'
 ```
 
-| 原生操作 | 请求体示例 | 功能 |
-|---|---|---|
-| impact | 见上例 | 原生影响、风险、流程与证据质量 |
-| context | `{"name":"priceOrder"}` | 符号上下文 |
-| trace | `{"from":"submitOrder","to":"priceOrder"}` | 调用路径 |
-| query | `{"search_query":"priceOrder"}` | 代码检索，依赖全文或向量索引 |
-| explain、pdg_query | `{"target":"priceOrder"}`、`{"target":"priceOrder","mode":"flows"}` | 污点与程序依赖，需要 --pdg |
-| api_impact | `{"route":"/order"}` | 路由影响 |
-| route_map、tool_map、shape_check | `{}` | 路由、工具、响应字段一致性 |
-| check | `{}` | 循环依赖 |
-| detect_changes | `{"base_ref":"<可解析的提交哈希>"}` | 对比快照 HEAD，仅支持 7 至 40 位十六进制基准提交 |
-| grep、read_file | `{"pattern":"priceOrder"}`、`{"path":"src/order.ts"}` | 检索与读取快照内的代码。read_file 行范围使用原生的零基下标 |
-| rename_preview | `{"symbol_name":"priceOrder","new_name":"computePrice"}` | 只预览语义变更 |
-
-图谱清单沿用 GET /graphs。其他参数参见[工具定义](../../cimigraph/src/mcp/tools.ts)与[HTTP 限制](../../enterprise/src/native-worker.js)。不接受 repo、branch、worktree、组路由、任意 Cypher、写文件或远程刷新。单图原生工具和跨图关系查询的返回结构、关系过滤及证据丰富程度不同，调用时根据用途选择。原生权限可能暴露源码，仅发给可信后端。没有快照返回 409，未授权返回 403，资源忙或快照不可用返回 503，超时返回 504。读取期间发布了新版本，或在取得租约时发现快照正被回收，返回 409，调用方应刷新图谱元数据后重试。读租约只保护本次查询，不支持按历史 revision 读取。
+无有效快照或读取期间发布了新版本时返回 409。权限不足返回 403，未被 Git 跟踪的文件返回 404。符号、上下文、影响和调用链使用上面的企业图查询接口。
