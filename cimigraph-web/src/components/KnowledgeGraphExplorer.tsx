@@ -8,6 +8,7 @@ import {
   loadPublishedGraph,
   type GraphSummary,
   type NeighborEdge,
+  type NeighborHood,
   type PublishedGraph,
   type SymbolItem,
 } from '@/services/knowledge-base-client';
@@ -29,6 +30,7 @@ const belongsTo = (symbol: SymbolItem, graph: PublishedGraph) =>
 // Hard cap on the incremental graph even while expanding (W03 canvas budget).
 const EXPANSION_NODE_CAP = 500;
 const SEARCH_LIMIT = 20;
+const NEIGHBOR_LIMIT = 50;
 
 type Mode = { kind: 'pick' } | { kind: 'loading' } | { kind: 'full' } | { kind: 'incremental' };
 
@@ -40,6 +42,9 @@ interface Placed {
   x: number;
   y: number;
 }
+// Every neighbor edge remembers the node it was expanded from, so deeper
+// rings hang off their true source instead of the original anchor.
+type Edge = NeighborEdge & { from: string };
 
 export function KnowledgeGraphExplorer() {
   const { i18n } = useTranslation();
@@ -54,7 +59,10 @@ export function KnowledgeGraphExplorer() {
   const [term, setTerm] = useState('');
   const [matches, setMatches] = useState<SymbolItem[]>([]);
   const [anchor, setAnchor] = useState<SymbolItem | null>(null);
-  const [edges, setEdges] = useState<NeighborEdge[]>([]);
+  const [edges, setEdges] = useState<Edge[]>([]);
+  // Continuation for a truncated neighborhood: the uid being paged and the
+  // server-provided nextOffset (null when the neighborhood is complete).
+  const [more, setMore] = useState<{ uid: string; offset: number } | null>(null);
   const [active, setActive] = useState(0);
   const [full, setFull] = useState<ReturnType<typeof createKnowledgeGraph> | null>(null);
   const [notice, setNotice] = useState('');
@@ -62,6 +70,9 @@ export function KnowledgeGraphExplorer() {
   const [busy, setBusy] = useState(false);
   const seq = useRef(0);
   const pending = useRef(new Set<AbortController>());
+  // Mirror of `edges` so merges and cap decisions read one list even when two
+  // responses resolve in the same tick; every mutation updates both.
+  const edgesRef = useRef<Edge[]>([]);
   const stop = () => {
     seq.current++; // every in-flight callback compares against this
     for (const ctrl of pending.current) ctrl.abort();
@@ -123,7 +134,9 @@ export function KnowledgeGraphExplorer() {
     setGraph(null);
     setFull(null);
     setAnchor(null);
+    edgesRef.current = [];
     setEdges([]);
+    setMore(null);
     setMatches([]);
     setActive(0);
     setNotice('');
@@ -222,43 +235,95 @@ export function KnowledgeGraphExplorer() {
     }
   }
 
+  // Fetch one neighbors page for `uid` and verify it belongs to the pinned
+  // revision. Returns null when a newer interaction already took over.
+  async function fetchHood(
+    uid: string,
+    offset: number | undefined,
+    ctrl: AbortController,
+    run: number,
+  ): Promise<NeighborHood | null> {
+    if (!client || !graph) throw new KnowledgeBaseError(409, 'No graph is selected');
+    const scope = { graphId: graph.graphId, revision: graph.revision, uid, limit: NEIGHBOR_LIMIT };
+    const hood = await client.neighbors(
+      offset === undefined ? scope : { ...scope, offset },
+      ctrl.signal,
+    );
+    if (run !== seq.current) return null;
+    if (
+      hood.snapshot !== graph.revision ||
+      !belongsTo(hood.anchor, graph) ||
+      hood.anchor.id !== uid ||
+      !hood.edges.every((edge) => belongsTo(edge.node, graph))
+    )
+      throw new KnowledgeBaseError(409, 'Neighbor page is from a different revision');
+    return hood;
+  }
+
+  function applyHood(hood: NeighborHood, uid: string) {
+    const prev = edgesRef.current;
+    const seen = new Set(prev.map((e) => `${e.from}:${e.direction}:${e.type}:${e.node.id}`));
+    const fresh: Edge[] = [];
+    for (const e of hood.edges) {
+      const key = `${uid}:${e.direction}:${e.type}:${e.node.id}`;
+      if (seen.has(key)) continue; // dedup against history and within the page
+      seen.add(key);
+      fresh.push({ ...e, from: uid });
+    }
+    const merged = [...prev, ...fresh];
+    const ids = new Set([uid, ...merged.flatMap((e) => [e.from, e.node.id])]);
+    if (ids.size > EXPANSION_NODE_CAP) {
+      // The whole page is rejected: show the cap notice and drop the
+      // continuation, so 加载更多 cannot keep fetching pages it must discard.
+      setNotice(
+        t(
+          `已达到画布节点上限（${EXPANSION_NODE_CAP}），先关闭图谱再重新选择。`,
+          `Canvas node cap reached (${EXPANSION_NODE_CAP}). Close and reselect.`,
+        ),
+      );
+      setMore(null);
+      return;
+    }
+    edgesRef.current = merged;
+    setEdges(merged);
+    setActive(ids.size);
+    // The response body crosses an unchecked JSON cast: a missing or
+    // non-numeric nextOffset is "no continuation", never an undefined offset
+    // that would silently re-fetch the first page forever.
+    const next = typeof hood.nextOffset === 'number' ? hood.nextOffset : null;
+    setMore(next === null ? null : { uid, offset: next });
+    if (hood.truncated && next === null) {
+      setNotice(
+        t('邻域被截断，且服务未提供续页。', 'Neighborhood truncated without a continuation.'),
+      );
+    }
+  }
+
   async function expand(symbol: SymbolItem) {
     if (!client || !graph || !belongsTo(symbol, graph)) return;
     const ctrl = begin();
     const run = seq.current;
     try {
-      const hood = await client.neighbors(
-        { graphId: graph.graphId, revision: graph.revision, uid: symbol.id, limit: 50 },
-        ctrl.signal,
-      );
-      if (run !== seq.current) return;
-      if (
-        hood.snapshot !== graph.revision ||
-        !belongsTo(hood.anchor, graph) ||
-        hood.anchor.id !== symbol.id ||
-        !hood.edges.every((edge) => belongsTo(edge.node, graph))
-      )
-        throw new KnowledgeBaseError(409, 'Neighbor page is from a different revision');
-      setEdges((prev) => {
-        const seen = new Set(prev.map((e) => `${e.direction}:${e.type}:${e.node.id}`));
-        const merged = [
-          ...prev,
-          ...hood.edges.filter((e) => !seen.has(`${e.direction}:${e.type}:${e.node.id}`)),
-        ];
-        const ids = new Set([symbol.id, ...merged.map((e) => e.node.id)]);
-        if (ids.size > EXPANSION_NODE_CAP) {
-          setNotice(
-            t(
-              `已达到画布节点上限（${EXPANSION_NODE_CAP}），先关闭图谱再重新选择。`,
-              `Canvas node cap reached (${EXPANSION_NODE_CAP}). Close and reselect.`,
-            ),
-          );
-          return prev;
-        }
-        setActive(ids.size);
-        return merged;
-      });
+      const hood = await fetchHood(symbol.id, undefined, ctrl, run);
+      if (!hood) return;
+      applyHood(hood, symbol.id);
       setAnchor((prev) => prev ?? symbol);
+    } catch (e) {
+      if (run === seq.current && !ctrl.signal.aborted) failure(e);
+    } finally {
+      end(ctrl);
+    }
+  }
+
+  // Continue a truncated neighborhood from the server-provided nextOffset.
+  async function loadMore() {
+    if (!client || !graph || !more) return;
+    const ctrl = begin();
+    const run = seq.current;
+    try {
+      const hood = await fetchHood(more.uid, more.offset, ctrl, run);
+      if (!hood) return;
+      applyHood(hood, more.uid);
     } catch (e) {
       if (run === seq.current && !ctrl.signal.aborted) failure(e);
     } finally {
@@ -294,23 +359,44 @@ export function KnowledgeGraphExplorer() {
       return out;
     }
     if (anchor) {
-      const out: Placed[] = [
-        { id: anchor.id, label: anchor.kind, name: anchor.name, depth: 0, x: 480, y: 360 },
-      ];
-      const ringNodes: SymbolItem[] = [];
-      for (const e of edges) if (!ringNodes.some((n) => n.id === e.node.id)) ringNodes.push(e.node);
-      ringNodes.forEach((n, i) => {
-        const angle = (i / Math.max(ringNodes.length, 1)) * Math.PI * 2;
-        out.push({
-          id: n.id,
-          label: n.kind,
-          name: n.name,
-          depth: 1,
-          x: 480 + Math.cos(angle) * 180,
-          y: 360 + Math.sin(angle) * 180,
+      const info = new Map<string, SymbolItem>([[anchor.id, anchor]]);
+      for (const e of edges) if (!info.has(e.node.id)) info.set(e.node.id, e.node);
+      const pos = new Map<string, { x: number; y: number; depth: number }>([
+        [anchor.id, { x: 480, y: 360, depth: 0 }],
+      ]);
+      const siblings = new Map<string, Edge[]>();
+      for (const e of edges) {
+        const list = siblings.get(e.from) ?? [];
+        list.push(e);
+        siblings.set(e.from, list);
+      }
+      // Edges are appended in expansion order, so a source node is always
+      // placed before the edges that hang off it.
+      for (const e of edges) {
+        if (pos.has(e.node.id)) continue;
+        const parent = pos.get(e.from);
+        if (!parent) continue;
+        const peers = siblings.get(e.from) ?? [];
+        const idx = peers.findIndex((p) => p.node.id === e.node.id);
+        const angle = (idx / Math.max(peers.length, 1)) * Math.PI * 2;
+        const radius = parent.depth === 0 ? 180 : 140;
+        pos.set(e.node.id, {
+          x: Math.min(920, Math.max(40, parent.x + Math.cos(angle) * radius)),
+          y: Math.min(680, Math.max(40, parent.y + Math.sin(angle) * radius)),
+          depth: parent.depth + 1,
         });
+      }
+      return [...pos.entries()].map(([id, p]) => {
+        const item = info.get(id);
+        return {
+          id,
+          label: item?.kind ?? 'Symbol',
+          name: item?.name ?? id,
+          depth: p.depth,
+          x: p.x,
+          y: p.y,
+        };
       });
-      return out;
     }
     return [];
   }, [mode, full, anchor, edges]);
@@ -450,8 +536,10 @@ export function KnowledgeGraphExplorer() {
                     className="flex w-full items-center justify-between border-b border-border-default px-4 py-3 text-left text-sm last:border-0 hover:bg-hover"
                     onClick={() => {
                       stop();
+                      edgesRef.current = [];
                       setEdges([]);
                       setAnchor(null);
+                      setMore(null);
                       setActive(0);
                       void expand(m);
                     }}
@@ -496,12 +584,13 @@ export function KnowledgeGraphExplorer() {
               {mode.kind === 'incremental' &&
                 anchor &&
                 edges.map((e, i) => {
+                  const from = position.get(e.from);
                   const to = position.get(e.node.id);
-                  return to ? (
+                  return from && to ? (
                     <line
                       key={i}
-                      x1={480}
-                      y1={360}
+                      x1={from.x}
+                      y1={from.y}
                       x2={to.x}
                       y2={to.y}
                       stroke={e.direction === 'out' ? '#8b5cf6' : '#64748b'}
@@ -550,7 +639,8 @@ export function KnowledgeGraphExplorer() {
                   <button
                     key={i}
                     type="button"
-                    className="flex w-full items-center justify-between border-b border-border-default px-4 py-2 text-left text-sm last:border-0 hover:bg-hover"
+                    disabled={busy}
+                    className="flex w-full items-center justify-between border-b border-border-default px-4 py-2 text-left text-sm last:border-0 hover:bg-hover disabled:opacity-50"
                     onClick={() => void expand(e.node)}
                   >
                     <span className="min-w-0 font-mono break-all">
@@ -562,6 +652,16 @@ export function KnowledgeGraphExplorer() {
                   </button>
                 ))}
               </div>
+            )}
+            {mode.kind === 'incremental' && more && (
+              <button
+                type="button"
+                className={button + ' mt-3'}
+                disabled={busy}
+                onClick={() => void loadMore()}
+              >
+                {t('加载更多邻域', 'Load more neighbours')}
+              </button>
             )}
           </section>
         )}

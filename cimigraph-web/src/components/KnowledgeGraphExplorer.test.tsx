@@ -271,3 +271,173 @@ it('drops the whole-graph view when the pinned revision is gone server-side', as
   expect(screen.queryByTestId('canvas')).toBeNull();
   expect(screen.queryByPlaceholderText('符号名')).toBeNull(); // no incremental fallback on 409
 });
+
+const hoodEdge = (name: string) => ({
+  type: 'CALLS',
+  direction: 'out' as const,
+  confidence: 1,
+  node: {
+    ...symbol,
+    graphId: 'big',
+    revision: big.revision,
+    id: name,
+    name,
+    filePath: name + '.ts',
+  },
+});
+
+it('pages neighbors with nextOffset when the first page is truncated', async () => {
+  const bodies: Record<string, unknown>[] = [];
+  const fetch = vi.fn().mockImplementation((url: string, init?: RequestInit) => {
+    if (url.includes('/graphs?')) return Response.json({ items: [big], nextCursor: null });
+    if (url.endsWith('/summary')) return summary();
+    if (url.endsWith('/symbols/search'))
+      return Response.json({
+        snapshot: big.revision,
+        hasMore: false,
+        items: [{ ...symbol, graphId: 'big', revision: big.revision }],
+      });
+    if (url.endsWith('/neighbors')) {
+      const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
+      bodies.push(body);
+      const first = bodies.length === 1;
+      return Response.json({
+        snapshot: big.revision,
+        anchor: { ...symbol, graphId: 'big', revision: big.revision },
+        truncated: first,
+        nextOffset: first ? 50 : null,
+        edges: [hoodEdge(first ? 'send' : 'ship')],
+      });
+    }
+    throw new Error('unexpected ' + url);
+  });
+  boot(fetch);
+  fireEvent.click(await screen.findByText('big'));
+  fireEvent.change(await screen.findByPlaceholderText('符号名'), { target: { value: 'pay' } });
+  fireEvent.click(screen.getByText('搜索符号'));
+  fireEvent.click(await screen.findByText('pay'));
+  expect(await screen.findByText(/→ CALLS · send/)).toBeTruthy();
+  fireEvent.click(screen.getByText('加载更多邻域'));
+  expect(await screen.findByText(/→ CALLS · ship/)).toBeTruthy();
+  expect(screen.queryByText('加载更多邻域')).toBeNull();
+  expect(bodies).toEqual([
+    expect.objectContaining({ graphId: 'big', revision: big.revision, uid: 'pay', limit: 50 }),
+    expect.objectContaining({
+      graphId: 'big',
+      revision: big.revision,
+      uid: 'pay',
+      offset: 50,
+    }),
+  ]);
+});
+
+it('draws expanded edges from the node they belong to', async () => {
+  const fetch = vi.fn().mockImplementation((url: string, init?: RequestInit) => {
+    if (url.includes('/graphs?')) return Response.json({ items: [big], nextCursor: null });
+    if (url.endsWith('/summary')) return summary();
+    if (url.endsWith('/symbols/search'))
+      return Response.json({
+        snapshot: big.revision,
+        hasMore: false,
+        items: [{ ...symbol, graphId: 'big', revision: big.revision }],
+      });
+    if (url.endsWith('/neighbors')) {
+      const body = JSON.parse(String(init?.body)) as { uid: string };
+      return Response.json({
+        snapshot: big.revision,
+        anchor: {
+          ...symbol,
+          graphId: 'big',
+          revision: big.revision,
+          id: body.uid,
+          name: body.uid,
+        },
+        truncated: false,
+        nextOffset: null,
+        edges: [hoodEdge(body.uid === 'pay' ? 'send' : 'ship')],
+      });
+    }
+    throw new Error('unexpected ' + url);
+  });
+  boot(fetch);
+  fireEvent.click(await screen.findByText('big'));
+  fireEvent.change(await screen.findByPlaceholderText('符号名'), { target: { value: 'pay' } });
+  fireEvent.click(screen.getByText('搜索符号'));
+  fireEvent.click(await screen.findByText('pay'));
+  expect(await screen.findByText(/→ CALLS · send/)).toBeTruthy();
+  fireEvent.click(screen.getByText(/→ CALLS · send/)); // expand the ring node
+  await screen.findByText(/→ CALLS · ship/);
+  const starts = [...document.querySelectorAll('svg line')].map(
+    (line) => `${line.getAttribute('x1')},${line.getAttribute('y1')}`,
+  );
+  expect(starts).toContain('480,360'); // pay → send still starts at the anchor
+  expect(starts).toContain('660,360'); // send → ship starts at send's position
+});
+
+it('stops paging when the next page would exceed the canvas cap', async () => {
+  const fetch = vi.fn().mockImplementation((url: string, init?: RequestInit) => {
+    if (url.includes('/graphs?')) return Response.json({ items: [big], nextCursor: null });
+    if (url.endsWith('/summary')) return summary();
+    if (url.endsWith('/symbols/search'))
+      return Response.json({
+        snapshot: big.revision,
+        hasMore: false,
+        items: [{ ...symbol, graphId: 'big', revision: big.revision }],
+      });
+    if (url.endsWith('/neighbors')) {
+      const body = JSON.parse(String(init?.body)) as { offset?: number };
+      const first = body.offset === undefined;
+      return Response.json({
+        snapshot: big.revision,
+        anchor: { ...symbol, graphId: 'big', revision: big.revision },
+        truncated: true, // both pages claim more follows
+        nextOffset: first ? 50 : 100,
+        edges: first
+          ? Array.from({ length: 499 }, (_, i) => hoodEdge('n' + i))
+          : [hoodEdge('over')],
+      });
+    }
+    throw new Error('unexpected ' + url);
+  });
+  boot(fetch);
+  fireEvent.click(await screen.findByText('big'));
+  fireEvent.change(await screen.findByPlaceholderText('符号名'), { target: { value: 'pay' } });
+  fireEvent.click(screen.getByText('搜索符号'));
+  fireEvent.click(await screen.findByText('pay'));
+  expect(await screen.findByText('加载更多邻域')).toBeTruthy();
+  fireEvent.click(screen.getByText('加载更多邻域'));
+  expect(await screen.findByText(/已达到画布节点上限/)).toBeTruthy();
+  expect(screen.queryByText('加载更多邻域')).toBeNull(); // rejected page: no continuation
+  expect(screen.queryByText(/→ CALLS · over/)).toBeNull();
+  expect(screen.getByTestId('canvas').textContent).toContain('500/500');
+});
+
+it('treats a missing nextOffset as terminal and warns about truncation', async () => {
+  const fetch = vi.fn().mockImplementation((url: string) => {
+    if (url.includes('/graphs?')) return Response.json({ items: [big], nextCursor: null });
+    if (url.endsWith('/summary')) return summary();
+    if (url.endsWith('/symbols/search'))
+      return Response.json({
+        snapshot: big.revision,
+        hasMore: false,
+        items: [{ ...symbol, graphId: 'big', revision: big.revision }],
+      });
+    if (url.endsWith('/neighbors'))
+      // nextOffset omitted entirely — the JSON cast cannot promise the field.
+      return Response.json({
+        snapshot: big.revision,
+        anchor: { ...symbol, graphId: 'big', revision: big.revision },
+        truncated: true,
+        edges: [hoodEdge('send')],
+      });
+    throw new Error('unexpected ' + url);
+  });
+  boot(fetch);
+  fireEvent.click(await screen.findByText('big'));
+  fireEvent.change(await screen.findByPlaceholderText('符号名'), { target: { value: 'pay' } });
+  fireEvent.click(screen.getByText('搜索符号'));
+  fireEvent.click(await screen.findByText('pay'));
+  expect(await screen.findByText(/→ CALLS · send/)).toBeTruthy();
+  expect(screen.queryByText('加载更多邻域')).toBeNull(); // undefined is not a continuation
+  expect((await screen.findByRole('status')).textContent).toMatch(/截断/);
+});
