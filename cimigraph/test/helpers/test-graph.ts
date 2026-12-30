@@ -2,7 +2,7 @@
  * Test helper: In-memory knowledge graph builder
  *
  * Provides a convenient API for constructing test graphs
- * without touching the filesystem or LadybugDB.
+ * using the in-memory graph.
  */
 import { createKnowledgeGraph } from '../../src/core/graph/graph.js';
 import type { KnowledgeGraph } from '../../src/core/graph/types.js';

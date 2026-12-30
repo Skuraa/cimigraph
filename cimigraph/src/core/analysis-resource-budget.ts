@@ -26,16 +26,12 @@ export interface AnalysisResourceRequest {
   includeParsing?: boolean;
   /** Whether this invocation may generate embeddings. Defaults to true. */
   includeEmbeddings?: boolean;
-  /** Legacy vector export needs native pools without a model or input queue. */
-  includeVectorExport?: boolean;
   /** False when the parser pool cannot enforce a worker's own heap cap (V8's
    * flags are frozen, or the heap flags read do not explain the main heap);
    * every worker then inherits the main heap and is charged for it. Defaults
    * to true. */
   workerHeapCapEnforced?: boolean;
   graphPoolBytes?: number;
-  /** LadybugDB COPY accounting uses OS-page-sized granules. */
-  graphPoolGranuleRatio?: number;
   /** Resident parent process, charged once per child phase. */
   supervisorBytes?: number;
   /** Estimated peak model/sidecar allocation; zero for an HTTP provider. */
@@ -76,16 +72,7 @@ export interface AnalysisResourceBudget {
   };
 }
 
-/**
- * The 6 GiB PDG guard, measured on the release corpus with one requested
- * parser worker. It has two effects: one native database thread for COPY and
- * full-text indexing (`run-analyze.ts`), and on Linux with glibc two allocator
- * arenas for the first analyze child (`cli/analyze.ts`), which also runs the
- * parser pool. It follows the worker count the operator requested, so when
- * admission fits several automatic workers beside a small explicit main heap,
- * they parse under two arenas too: slower than allocator defaults, at a lower
- * peak RSS (docs/optimize/pdg-spill-time-memory-report.md).
- */
+/** Bound worker allocation for single-parser jobs under a 6 GiB budget. */
 export function isConstrainedPdgBuild(
   pdg: boolean | undefined,
   budget: AnalysisResourceBudget,
@@ -109,9 +96,7 @@ function bytes(mb: number, label: string): number {
   return integer(integer(mb, label, 0) * MIB, `${label} in bytes`, 0);
 }
 
-export const UNBOUNDED_GRAPH_POOL_MESSAGE =
-  "Zero graph pool bytes selects LadybugDB's native 80%-of-RAM default, which bounded analysis cannot reserve. " +
-  `Unset CIMIGRAPH_LBUG_BUFFER_POOL_SIZE for automatic sizing or set a positive byte limit of at least ${MIN_GRAPH_POOL_BYTES}.`;
+export const UNBOUNDED_GRAPH_POOL_MESSAGE = "Graph memory budget must be positive.";
 
 /** Resolve before opening a writable database or starting parser/model work. */
 export function resolveAnalysisResourceBudget(
@@ -140,28 +125,18 @@ export function resolveAnalysisResourceBudget(
   const supervisorMb = Math.ceil(
     integer(request.supervisorBytes ?? 0, 'supervisor reservation', 0) / MIB,
   );
-  const poolScale = integer(request.graphPoolGranuleRatio ?? 1, 'graph pool granule ratio');
   const graphPoolBytes =
     request.graphPoolBytes === undefined
       ? bytes(
-          Math.max(GRAPH_POOL_MB * poolScale, Math.min(4096, Math.floor(totalMb * 0.15))),
+          Math.max(GRAPH_POOL_MB, Math.min(4096, Math.floor(totalMb * 0.15))),
           'graph pool',
         )
       : integer(request.graphPoolBytes, 'graph pool bytes', MIN_GRAPH_POOL_BYTES);
-  // Zero is the native engine's unbounded override, never a bounded allocation.
   const graphPoolMb = Math.ceil(graphPoolBytes / MIB);
-  // Legacy export needs the same native vector pool but never loads the
-  // model or queues embedding inputs.
   const includeEmbeddings = request.includeEmbeddings !== false;
-  const includeVectorPool = includeEmbeddings || request.includeVectorExport === true;
-  // Automatic sizing must stay unchanged: the 4096 MiB ceiling keeps the
-  // default pool fixed on large hosts and preserves the existing admission
-  // decision. Only an explicit --resource-budget lets the HNSW buffer pool
-  // grow past that ceiling, since that is the regime where larger repos need
-  // more embedding capacity.
   const scaledVectorPoolMb = Math.floor(totalMb / 8);
   const sizedVectorPoolMb = automatic ? Math.min(4096, scaledVectorPoolMb) : scaledVectorPoolMb;
-  const vectorPoolMb = includeVectorPool ? Math.max(VECTOR_POOL_MB, sizedVectorPoolMb) : 0;
+  const vectorPoolMb = includeEmbeddings ? Math.max(VECTOR_POOL_MB, sizedVectorPoolMb) : 0;
   const modelMb = includeEmbeddings ? integer(request.modelMemoryMb, 'model reservation', 0) : 0;
   if (modelMb > 0 && modelMb < 512)
     throw new Error(
@@ -275,8 +250,7 @@ export function resolveAnalysisResourceBudget(
       `Parser workers do not fit resource budget ${totalMb} MiB; reduce workers or explicit heap reservations`,
     );
   }
-  // Both embedding generation and legacy export share the main heap.
-  const embeddingReservedMb = includeVectorPool ? mainHeapMb + embeddingFixedMb : 0;
+  const embeddingReservedMb = includeEmbeddings ? mainHeapMb + embeddingFixedMb : 0;
   return Object.freeze({
     totalBytes,
     automatic,

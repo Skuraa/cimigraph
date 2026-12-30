@@ -15,8 +15,7 @@ type AnalysisOptions = Pick<
 
 /**
  * Analyze a checked-out repository and expose the complete graph to a storage
- * adapter. Keep the graph in memory for now: the CSV emit modes offload edges
- * into files whose reader belongs to the existing local database publisher.
+ * adapter. The worker publishes nodes before relationships from this graph.
  */
 export async function analyzeGraph(
   repoPath: string,

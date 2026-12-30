@@ -13,7 +13,6 @@ import fs from 'node:fs';
 import { createHash } from 'node:crypto';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { runWebBuild } from './build-web.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '..');
@@ -36,38 +35,6 @@ function getBuildTimeoutMs() {
 }
 
 const BUILD_TIMEOUT_MS = getBuildTimeoutMs();
-
-// Published-package guard: when installed from the npm registry the
-// monorepo sibling `cimigraph-shared` does not exist and `dist/` is
-// already pre-built. Skip the build to avoid a misleading ENOENT
-// crash (#1795).
-if (!fs.existsSync(SHARED_ROOT)) {
-  if (fs.existsSync(DIST)) {
-    console.log('[build] skipping — dist/ already present (published package).');
-    process.exit(0);
-  }
-  console.error(
-    `[build] cimigraph-shared not found at ${SHARED_ROOT} and no dist/ exists.\n` +
-      'Are you running from the monorepo checkout? Run `npm install` from the repo root first.',
-  );
-  process.exit(1);
-}
-
-const HOOK_LAUNCHER_SOURCE = path.resolve(
-  ROOT,
-  '..',
-  'cimigraph-claude-plugin',
-  'hooks',
-  'cimigraph-hook.js',
-);
-if (!fs.existsSync(HOOK_LAUNCHER_SOURCE)) {
-  console.error(
-    `[build] Claude hook launcher source not found at ${HOOK_LAUNCHER_SOURCE}.\n` +
-      'Build from the full monorepo checkout, or include ' +
-      'cimigraph-claude-plugin/hooks/cimigraph-hook.js in the build context before running npm ci or npm run build.',
-  );
-  process.exit(1);
-}
 
 // Launch tsc as `node typescript/lib/tsc.js` on every OS. The `.bin/tsc` /
 // `tsc.cmd` shims are Windows-only wrappers; `execFileSync` cannot spawn a
@@ -94,16 +61,16 @@ function runTsc(cwd, flags = []) {
 
 // ── 1. Build cimigraph-shared ───────────────────────────────────────
 console.log('[build] compiling cimigraph-shared…');
+fs.rmSync(path.join(SHARED_ROOT, 'dist'), { recursive: true, force: true });
+fs.rmSync(path.join(SHARED_ROOT, 'tsconfig.tsbuildinfo'), { force: true });
 runTsc(SHARED_ROOT, mapFlags);
 
 // ── 2. Build cimigraph ──────────────────────────────────────────────
+fs.rmSync(DIST, { recursive: true, force: true });
+fs.rmSync(path.join(ROOT, 'tsconfig.tsbuildinfo'), { force: true });
 console.log('[build] compiling cimigraph…');
 runTsc(path.join(ROOT, 'src/core/ingestion/languages/r/semantics'), mapFlags);
 runTsc(ROOT, mapFlags);
-
-// Package the thin launcher from its single authored source. It contains no
-// hook behavior; setup installs it to recover if an npm execution cache moves.
-fs.copyFileSync(HOOK_LAUNCHER_SOURCE, path.join(DIST, 'cli', 'claude-hook-launcher.cjs'));
 
 // ── 3. Copy shared dist ────────────────────────────────────────────
 console.log('[build] copying shared module into dist/_shared…');
@@ -209,19 +176,3 @@ if (fs.existsSync(parseWorkerIn)) {
 } else {
   console.warn('[build] parse-worker.js missing — skipping worker bundle');
 }
-
-// ── 5. Make CLI entry executable ────────────────────────────────────
-const cliEntry = path.join(DIST, 'cli', 'index.js');
-if (process.platform !== 'win32' && fs.existsSync(cliEntry)) {
-  fs.chmodSync(cliEntry, 0o755);
-}
-
-// ── 6. Build & copy web UI (opt-in) ─────────────────────────────────
-// Web UI is a separate package and is only required in the published
-// tarball, so it is built by `prepack --web`, not by `prepare`. Serve
-// falls back to the landing page when web/ is absent. CLI-only builds
-// delete stale web/ except during npm pack/publish prepare, which must
-// keep the prepack output.
-runWebBuild({ root: ROOT, dist: DIST, timeoutMs: BUILD_TIMEOUT_MS });
-
-console.log(`[build] done — rewrote ${rewritten} files.`);

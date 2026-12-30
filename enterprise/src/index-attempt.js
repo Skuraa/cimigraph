@@ -1,9 +1,14 @@
-import { readFileSync, writeFileSync } from 'node:fs';
-// One disposable process per attempt. Only the parent renews the lease; this
-// process runs the engine orchestrator directly (no CLI subprocess), so the
-// executor depends on the engine library, not on the CLI entry point.
+// Each child analyzes one managed checkout. The parent renews the job lease.
 import { execFileSync } from 'node:child_process';
-import { cpSync, mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:fs';
+import {
+  cpSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { join, isAbsolute } from 'node:path';
 import { tmpdir } from 'node:os';
 import { openDatabase } from './database.js';
@@ -47,9 +52,6 @@ async function execute(db, job, home) {
   ])
     delete process.env[key];
   process.env.HOME = home;
-  process.env.CIMIGRAPH_HOME = home;
-  process.env.CIMIGRAPH_NO_UPDATE_NOTIFIER = '1';
-  process.env.CIMIGRAPH_SHARED_STORE = 'off';
   process.env.GIT_CONFIG_NOSYSTEM = '1';
   process.env.GIT_TERMINAL_PROMPT = '0';
   mkdirSync(repo);
@@ -145,7 +147,7 @@ async function execute(db, job, home) {
   const { resolveHostAnalysisResources } =
     await import('../../cimigraph/dist/core/analysis-host-resources.js');
   const { loadAnalyzeConfig } = await import('../../cimigraph/dist/config/analyze-config.js');
-  const config = loadAnalyzeConfig(repo);
+  const config = await loadAnalyzeConfig(repo);
   const heapMb = Number(process.env.CIMIGRAPH_INDEX_ANALYZE_HEAP_MB) || 4096;
   const resources = resolveHostAnalysisResources({ mainHeapMb: heapMb, includeEmbeddings: false });
   let progress = 30;

@@ -9,7 +9,7 @@ import { openDatabase, migrate } from '../src/database.js';
 import { graphQuery } from '../src/query.js';
 
 test(
-  'publish the analyzer output directly to Neo4j without opening LadybugDB',
+  'publish the analyzer output directly to Neo4j',
   {
     skip: process.env.CIMIGRAPH_GRAPH_BACKEND !== 'neo4j' || !process.env.TEST_DATABASE_URL,
   },
@@ -26,14 +26,6 @@ test(
     await migrate(db);
     const root = await mkdtemp(join(tmpdir(), 'cimigraph-direct-'));
     t.after(() => rm(root, { recursive: true, force: true }));
-    const { registerHooks } = await import('node:module');
-    const loader = registerHooks({
-      resolve(specifier, context, nextResolve) {
-        assert.ok(!specifier.includes('@ladybugdb/'), 'LadybugDB must not load');
-        return nextResolve(specifier, context);
-      },
-    });
-    t.after(() => loader.deregister());
     const { analyzeGraph } = await import('../../cimigraph/dist/engine/analyze-graph.js');
     await writeFile(
       join(root, 'index.ts'),

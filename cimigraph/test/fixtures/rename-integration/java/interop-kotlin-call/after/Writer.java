@@ -1,3 +1,0 @@
-class Writer {
-    void close() {}
-}

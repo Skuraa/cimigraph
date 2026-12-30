@@ -1,10 +1,3 @@
-/**
- * Review finding on #3182 (name-fallback-summary.ts:104): the census
- * denominator `callsByLanguage` was never supplied in production. The pipeline
- * now builds `resolvedCalleeNamesByCaller` (caller node → callee simple names)
- * through the edge source that is complete under streaming, and `run-analyze`
- * feeds it to `countCallsByLanguage`.
- */
 import { describe, it, expect } from 'vitest';
 import { createKnowledgeGraph } from '../../../src/core/graph/graph.js';
 import { collectResolvedCalleeNames } from '../../../src/core/ingestion/pipeline.js';
@@ -77,7 +70,7 @@ describe('collectResolvedCalleeNames', () => {
       reason: GLOBAL_NAME_FALLBACK_REASON,
     });
 
-    const index = collectResolvedCalleeNames(g, g);
+    const index = collectResolvedCalleeNames(g);
     expect([...index.keys()].sort()).toEqual(['a', 'c']);
     expect([...index.get('a')!].sort()).toEqual(['b', 'c']);
     expect([...index.get('c')!]).toEqual(['b']);

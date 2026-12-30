@@ -6,7 +6,7 @@
  * so the two can disagree (#3747): `const X = z.object({ k: f(() => 0) }).refine(cb)`
  * is emitted as `Function:<file>:X` but its key's owner is spelled
  * `Const:<file>:X`, and a TS `declare module 'm' {}` owns its members under a
- * `Trait` id no TS capture ever emits. LadybugDB's COPY rejects such an edge and
+ * `Trait` id no TS capture ever emits. Graph publication rejects such an edge and
  * the retry silently drops it.
  *
  * Kept free of worker side effects so it can be unit-tested directly.

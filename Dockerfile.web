@@ -1,8 +1,7 @@
 ARG NODE_IMAGE=node:22-bookworm-slim@sha256:9f6d5975c7dca860947d3915877f85607946403fc55349f39b4bc3688448bb6e
 ARG BUILDPLATFORM
 ARG TARGETPLATFORM
-# Pinned npm version — keep in sync with Dockerfile.cli and
-# cimigraph/Dockerfile.test.
+# Pinned npm version — keep in sync with Dockerfile.engine.
 ARG NPM_VERSION=11.14.1
 
 # node:22-bookworm-slim

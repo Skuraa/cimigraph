@@ -2,7 +2,7 @@
  * Canary for the invariant that `callableValueReferenceBoundaries`' dispatch
  * exclusion silently depends on (#3219 review round 3).
  *
- * The exclusion, in `mcp/local/local-backend.ts`: a target with an inbound
+ * The exclusion, in the query service: a target with an inbound
  * `property-dispatch` CALLS edge is NOT hedged, because the analyzer followed
  * the registration and nothing was missed. It is symbol-level, not edge-level —
  * the graph does not record which registration produced which synthesized call.

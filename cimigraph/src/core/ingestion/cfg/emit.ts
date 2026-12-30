@@ -43,7 +43,7 @@ import type {
 /**
  * Cell-format constants live in the LEAF module `callee-cell-format.ts` and are
  * re-exported here so every existing importer keeps working. The consumer side
- * (`mcp/local/pdg-impact.ts`) imports them from the leaf directly: importing any
+ * (the query service) imports them from the leaf directly: importing any
  * binding from THIS module evaluates it, and with it the whole analyze-only CFG
  * closure — 8 modules on every MCP server start to read two strings (#2802
  * review). Producer and consumer still resolve to one definition, so the drift

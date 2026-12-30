@@ -560,7 +560,7 @@ export const getGitRoot = (fromPath: string): string | null => {
  * directory, identical for the main checkout and every linked
  * worktree — and returns its parent.
  *
- * Why it matters (#1259): when `cimigraph analyze` runs inside a
+ * Why it matters (#1259): when the indexing worker runs inside a
  * worktree (e.g. `/repo/wt-feature/`), deriving `repoName` from
  * `path.basename(getGitRoot(cwd))` registers the project under the
  * worktree's directory slug (`wt-feature`) instead of the canonical
@@ -1358,7 +1358,7 @@ function applyHunkHeader(state: DiffParseState, line: string): void {
  * $hunkStartI)` pair per hunk into a single Cypher `WHERE` clause. A
  * machine-generated file (a cache JSON, a lockfile, a golden fixture) diffs at
  * thousands of hunks with `-U0`, and the resulting expression tree is deep
- * enough that LadybugDB's recursive evaluator copy overflows its worker-thread
+ * enough that graph storage's recursive evaluator copy overflows its worker-thread
  * stack: a bare SIGBUS with no error output where secondary threads get 512 KB
  * (macOS), and a swallowed 30s query timeout where they get more (#2915).
  *

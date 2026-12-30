@@ -2,11 +2,11 @@
 > cimigraph-enterprise@1.0.0 test:compose
 > node --test test/compose.js
 
-✔ compose requires an explicit CIMIGRAPH_API_IMAGE instead of a placeholder (73.912334ms)
-✔ compose requires an explicit CIMIGRAPH_CLI_IMAGE instead of a placeholder (60.895292ms)
-✔ compose gates startup on the database TCP listener and the completed migration (75.02575ms)
-✔ compose uses one public gateway and a read-only query snapshot with writable tmp (148.398ms)
-✔ Neo4j overlay waits for the private graph store and shares its config only internally (75.642333ms)
+✔ compose requires an explicit CIMIGRAPH_API_IMAGE instead of a placeholder (370.110458ms)
+✔ compose requires an explicit CIMIGRAPH_ENGINE_IMAGE instead of a placeholder (150.257209ms)
+✔ compose gates startup on the database TCP listener and the completed migration (200.998ms)
+✔ compose uses one public gateway and a read-only query snapshot with writable tmp (578.714125ms)
+✔ Compose waits for the private graph store and shares its config only internally (172.7415ms)
 ℹ tests 5
 ℹ suites 0
 ℹ pass 5
@@ -14,4 +14,4 @@
 ℹ cancelled 0
 ℹ skipped 0
 ℹ todo 0
-ℹ duration_ms 678.855417
+ℹ duration_ms 1851.509625

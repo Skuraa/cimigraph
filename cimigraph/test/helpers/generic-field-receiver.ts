@@ -203,7 +203,7 @@ import type { ResolutionTests } from './resolution-matrix.js';
 import { compareCodeUnits } from '../../tools/compiler-conformance/compare.mjs';
 import { getRelationships, writeFixtureRepo } from './resolution-graph.js';
 import type { PipelineResult } from '../../src/types/pipeline.js';
-import { cleanupTempDirSync } from './test-db.js';
+import { cleanupTempDirSync } from './temp-dir-cleanup.js';
 
 /** One measured call site: the method the call is written in, and every distinct
  *  CALLS target it emits, by node id. */
@@ -274,7 +274,7 @@ export function registerGenericFields(
           // Not a bare `rmSync`: a pipeline run can still hold a handle open when
           // this fires, which surfaces as EBUSY/EPERM on Windows — `force` does
           // not suppress that — and this suite runs in the sharded Windows CI.
-          // One fixture repo (each with its own LadybugDB) per CASE, so without
+          // One fixture repo per CASE, so without
           // this the suite leaks 41 of them per run.
           cleanupTempDirSync(dir);
         }

@@ -139,7 +139,7 @@ function implicitAccessorInfo(
     // because @Target lives in another file and parsing is per-file, so the
     // target set is not knowable here. Nothing reads Method annotations today:
     // `annotations` is not a column in METHOD_SCHEMA/FUNCTION_SCHEMA
-    // (src/core/lbug/schema.ts), so it lives only in the in-memory graph for one
+    // (graph storage), so it lives only in the in-memory graph for one
     // analyze run, and the sole in-memory reader (springDiFieldMatcher) is gated
     // to `Property` nodes. If that column is ever added, revisit this: the set
     // would then become an agent-visible claim that may over-state the target.

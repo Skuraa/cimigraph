@@ -1,5 +1,4 @@
 import os from 'node:os';
-import { MIN_GRAPH_POOL_BYTES } from '../../analysis-resource-budget.js';
 
 /**
  * Effective RAM in bytes: physical total, or a REAL smaller cgroup limit
@@ -7,7 +6,7 @@ import { MIN_GRAPH_POOL_BYTES } from '../../analysis-resource-budget.js';
  * unconstrained, and only the leaf cgroup's limit is visible (parent-slice
  * caps are not) — so a smaller-than-physical value is trusted and anything
  * else falls back to `os.totalmem()`. Mirrors `computeHeapCapMb`'s
- * constrained handling in `cli/analyze.ts`; container-blind sizing told
+ * constrained handling in the indexing process; container-blind sizing told
  * users "this machine has more memory" inside an 8GB-limited container on
  * a 64GB host, and sized worker heap caps past the whole container.
  */
@@ -26,8 +25,8 @@ export function effectiveRamBytes(): number {
 const HEAP_FLOOR_MB = 16384;
 
 /**
- * The RAM-aware heap cap formula (#2649), single-sourced here so the CLI
- * respawn (`computeHeapCapMb` in `cli/analyze.ts`), and the server's
+ * The RAM-aware heap cap formula (#2649), single-sourced here so the worker
+ * respawn (`computeHeapCapMb` in the indexing process), and the worker's
  * analyze fork size from the same rule: `0.75 × effective RAM`, raised to
  * the floor when RAM allows, never above `0.80 × effective RAM`.
  */
@@ -79,16 +78,6 @@ export const HEAP_LIMIT_SOURCE_ENV = 'CIMIGRAPH_HEAP_LIMIT_SOURCE';
 
 export type HeapLimitSource = 'budget' | 'auto';
 
-/**
- * Read the explicit pool size in bytes and report the whole MiB charged by
- * admission. A missing or invalid byte count has no explicit reservation.
- */
-function explicitBufferPoolMb(): number | null {
-  const bytes = Number(process.env.CIMIGRAPH_LBUG_BUFFER_POOL_SIZE);
-  return Number.isSafeInteger(bytes) && bytes >= MIN_GRAPH_POOL_BYTES
-    ? Math.ceil(bytes / (1024 * 1024))
-    : null;
-}
 
 /** A heap size for messages: MB below 1GB, so a small limit never prints as `0GB`. */
 export function formatHeapSize(bytes: number): string {
@@ -127,16 +116,9 @@ export function heapPressureRemedy(
       // Resource admission sized this heap from what the budget left after its
       // other reservations (#4283). Outside admission an `auto` heap sits at the
       // auto cap and never reaches this branch, so there is no pin to drop.
-      const poolMb = explicitBufferPoolMb();
-      const poolAdvice =
-        poolMb === null
-          ? ''
-          : `CIMIGRAPH_LBUG_BUFFER_POOL_SIZE reserves ${poolMb}MB for the graph buffer pool. ` +
-            `If that reservation is too large, lower it or unset it for automatic pool sizing. `;
       return (
         `This machine has more memory available. Resource admission sized the main heap ` +
         `within the total budget after other reservations. ` +
-        poolAdvice +
         `Use --memory-budget <MB> to request a larger heap. If needed, raise --resource-budget ` +
         `or omit an explicit total limit for automatic sizing.`
       );

@@ -39,9 +39,9 @@ JS
 
 docker run --rm -i --network none --read-only --cap-drop=ALL \
   --tmpfs /tmp:rw,mode=1777 --tmpfs /work:rw,mode=1777 \
-  -e HOME=/work -e CIMIGRAPH_HOME=/work/home -e CIMIGRAPH_GRAPH_NAME=billing \
+  -e HOME=/work -e CIMIGRAPH_GRAPH_NAME=billing \
   -e CIMIGRAPH_DRIVER=sqlite -e CIMIGRAPH_SQLITE=/work/index.sqlite \
-  "${CLI_IMAGE:-cimigraph-cli:1.0.0}" sh -es <<'SH'
+  "${ENGINE_IMAGE:-cimigraph-engine:1.0.0}" sh -es <<'SH'
 test "$(id -u)" = 1000
 mkdir /work/repo /work/snapshots
 export CIMIGRAPH_SNAPSHOT_ROOT=/work/snapshots
@@ -84,6 +84,9 @@ const result = await graphQuery(db, 'kb-demo', 'impact', {
 });
 assert.equal(result.byDepth[1][0].name, 'bar');
 await db.close();
-console.log('CLI container passed');
+for (const entry of ['engine/analyze-graph.js', 'engine/read-checkout-file.js']) {
+  await import('/app/cimigraph/dist/' + entry);
+}
+console.log('Engine container passed');
 JS
 SH

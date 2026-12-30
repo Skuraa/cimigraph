@@ -209,12 +209,12 @@ export function lookupExternalCallCount(
  * line to every analyze anyone ever runs — the noise ADV-6 flagged. #2837's
  * reporter turns it on deliberately:
  *
- *     CIMIGRAPH_DEBUG_RECEIVER_DROPS=1 cimigraph analyze
+ *     CIMIGRAPH_DEBUG_RECEIVER_DROPS=1
  */
 // Built on first use, not at import. `createLogger` is eager where the `logger`
 // singleton is a lazy Proxy — it resolves `pino-pretty`, constructs a SonicBoom
 // destination and registers a `beforeExit` hook. This module is imported by
-// `mcp/local/local-backend.ts` for its lookup helpers, so an eager call would
+// the query service for its lookup helpers, so an eager call would
 // put that on MCP server startup for a diagnostic that is off by default.
 let receiverDropLog: ReturnType<typeof createLogger> | undefined;
 const dropLog = (): ReturnType<typeof createLogger> =>

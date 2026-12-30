@@ -2,26 +2,13 @@ import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 import path from 'path';
-import { createRequire } from 'module';
-
-const _require = createRequire(import.meta.url);
-const cimigraphPkg = _require('../cimigraph/package.json');
 
 export default defineConfig({
   plugins: [react({ jsxRuntime: 'automatic' }), tailwindcss()],
-  define: {
-    __REQUIRED_NODE_VERSION__: JSON.stringify(cimigraphPkg.engines.node.replace(/[>=^~\s]/g, '')),
-  },
   resolve: {
     alias: {
-      '@': path.resolve(__dirname, './src'),
-      '@shared': path.resolve(__dirname, '../shared'),
-      'cimigraph-shared': path.resolve(__dirname, '../cimigraph-shared/src/index.ts'),
-      // Fix for Rollup failing to resolve this deep import from @langchain/anthropic
-      '@anthropic-ai/sdk/lib/transform-json-schema': path.resolve(
-        __dirname,
-        'node_modules/@anthropic-ai/sdk/lib/transform-json-schema.mjs',
-      ),
+      '@': path.resolve(import.meta.dirname, './src'),
+      'cimigraph-shared': path.resolve(import.meta.dirname, '../cimigraph-shared/src/index.ts'),
     },
   },
   server: {

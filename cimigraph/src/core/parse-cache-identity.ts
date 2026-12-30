@@ -34,7 +34,6 @@ export const PARSE_CACHE_BASE_FILES = [
   'core/vendor-root.ts',
   'core/parse-cache-identity.ts',
   'core/analyzer-identity.ts',
-  'core/analysis-features.ts',
   'core/embeddings/line-index.ts',
   'config/ignore-service.ts',
   'config/declared-source-paths.ts',
@@ -534,7 +533,7 @@ function collectShared(
     manifest.exports ?? (manifest.main ? `./${manifest.main.replace(/^\.\//, '')}` : undefined),
   );
   const resolved = createRequire(
-    pathToFileURL(path.join(buildRoot, 'core/run-analyze.ts')),
+    pathToFileURL(path.join(buildRoot, 'engine/analyze-graph.ts')),
   ).resolve('cimigraph-shared');
   if (!isSharedInput(realpathSync.native(resolved)))
     throw new Error('Shared parser runtime resolved outside its declared roots');

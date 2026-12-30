@@ -26,7 +26,7 @@ export const toZeroBasedLine = (oneBasedLine: number): number => Math.max(0, one
  *
  * This is the INTERNAL inverse of {@link toZeroBasedLine}, for joining graph
  * rows against that layer. It is NOT the display converter: line numbers on
- * their way out to a human or an LLM go through `mcp/local/line-display.ts`,
+ * their way out to a human or an LLM are converted by the query service,
  * which is documented as a response-boundary concern and passes `undefined`
  * through. Here the arithmetic is the point, so the input must already be a
  * number — a caller holding a possibly-absent value checks it first, exactly as

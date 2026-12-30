@@ -1099,8 +1099,7 @@ function foldPathTerm(
  * shared core caps each folded constant at that length; joining an unbounded
  * number of them made the cap a ~2048x amplifier instead of a ceiling (each
  * `${A}` costs 4 source characters and can yield 8 192), and the result is not
- * transient — it becomes `contractId` and `meta.path` in `contracts.json` and
- * `bridge.lbug`. Measured 200 KB of source to 941 MB of heap before this.
+ * transient — it becomes `contractId` and `meta.path` in `contracts.json` and the published graph. Measured 200 KB of source to 941 MB of heap before this.
  */
 function foldPathExpression(
   fileKey: string,

@@ -2,7 +2,7 @@
  * Wire format of the `BasicBlock.callees` / `BasicBlock.calleeIds` cells.
  *
  * A LEAF module on purpose: it declares two string constants and imports
- * nothing. `cfg/emit.ts` produces those cells and `mcp/local/pdg-impact.ts`
+ * nothing. `cfg/emit.ts` produces those cells and the query service
  * parses them, but `emit.ts` is analyze-only and drags the whole CFG closure
  * (reaching-defs, control-dependence, post-dominators, synthetic-escape,
  * call-site-harvest) behind it — 8 modules evaluated at every MCP server start

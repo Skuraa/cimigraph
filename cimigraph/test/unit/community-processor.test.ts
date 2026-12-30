@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Worker } from 'node:worker_threads';
 import { describe, it, expect, vi } from 'vitest';
-import { tsxLoaderUrl } from '../helpers/cli-entry.js';
+import { tsxLoaderUrl } from '../helpers/worker-loader.js';
 import { createKnowledgeGraph } from '../../src/core/graph/graph.js';
 import type { GraphNode, GraphRelationship } from 'cimigraph-shared';
 import {

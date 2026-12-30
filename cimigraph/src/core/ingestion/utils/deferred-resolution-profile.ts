@@ -3,7 +3,7 @@
  * (imports → heritage → heritage map → legacy call resolution).
  *
  * Enabled when either:
- *   - `CIMIGRAPH_VERBOSE=1` / `cimigraph analyze -v` (primary path for #1741), or
+ *   - `CIMIGRAPH_VERBOSE=1` (primary path for #1741), or
  *   - `CIMIGRAPH_PROFILE_DEFERRED=1` (force on without full verbose ingestion noise)
  *
  * Issue #1741: large Java/Kotlin repos appear stuck at "Resolving calls"

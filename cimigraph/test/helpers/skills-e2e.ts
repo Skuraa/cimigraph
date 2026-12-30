@@ -1,4 +1,4 @@
-import { cleanupTempDirSync } from './test-db.js';
+import { cleanupTempDirSync } from './temp-dir-cleanup.js';
 import { fixtureGitExecutable } from './git-executable.js';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';

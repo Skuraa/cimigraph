@@ -13,7 +13,6 @@ import {
   CLASS_TYPES_TUPLE,
   FREE_CALLABLE_TUPLE,
 } from '../../../src/core/ingestion/model/symbol-table.js';
-import { EMBEDDABLE_LABELS } from '../../../src/core/embeddings/types.js';
 import type { SymbolDefinition } from 'cimigraph-shared';
 import { makeDef as makeBaseDef } from './helpers.js';
 
@@ -127,9 +126,6 @@ describe('BasicBlock taint/PDG substrate label (issue #2080)', () => {
     expect((FREE_CALLABLE_TUPLE as readonly string[]).includes('BasicBlock')).toBe(false);
   });
 
-  it('is not embeddable', () => {
-    expect((EMBEDDABLE_LABELS as readonly string[]).includes('BasicBlock')).toBe(false);
-  });
 });
 
 // ---------------------------------------------------------------------------

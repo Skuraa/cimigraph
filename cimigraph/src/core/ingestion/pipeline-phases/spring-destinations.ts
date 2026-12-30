@@ -57,7 +57,7 @@
  *
  * `name` must never be used to join two destinations, and nothing does — but
  * the stronger claim that nothing reads it at all would be false. `Destination`
- * is in `VALID_NODE_LABELS`, and `mcp/local/local-backend.ts` resolves a
+ * is in `VALID_NODE_LABELS`, and the query service resolves a
  * symbol with an unlabeled `WHERE n.name = $symName`, so a destination can be
  * returned by name like any other node. That is a lookup, not a join: it
  * matches a caller-supplied string against one node, never one destination

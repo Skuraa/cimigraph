@@ -1,5 +1,4 @@
 import { existsSync } from 'node:fs';
-import { createRequire } from 'node:module';
 import {
   createCallableFixtures,
   callableCallSiteLines,
@@ -109,46 +108,7 @@ pub fn main() void {
 const { runSource } = createCallableFixtures(runPipelineFromRepo);
 
 describe('callable value flow', () => {
-  it('runs each applicable compiler provider in its conformance job', () => {
-    const load = createRequire(import.meta.url);
-    const registered = load('../../../../.github/scripts/conformance-providers.cjs') as {
-      id: SupportedLanguages;
-    }[];
-    const languages = registered
-      .map(({ id }) => id)
-      .filter((id) => id !== SupportedLanguages.R && id !== SupportedLanguages.ObjectiveC);
-    expect(
-      Object.entries(CALLABLE_FLOW_PROVIDER_COVERAGE)
-        .filter(([, coverage]) => coverage === 'conformance')
-        .map(([language]) => language)
-        .sort(),
-    ).toEqual(languages.sort());
 
-    // Java checks the copied method reference and its negative control in
-    // the dispatch observations. Python checks its inline cases with CPython.
-    const products: Partial<Record<SupportedLanguages, string>> = {
-      [SupportedLanguages.Java]: 'product/dispatch.ts',
-      [SupportedLanguages.Python]: 'product/callable-value-flow.ts',
-    };
-    for (const id of languages) {
-      const suite = products[id] ?? 'test/resolution/callable-value-flow.test.ts';
-      const file = new URL(`../../../tools/compiler-conformance/${id}/${suite}`, import.meta.url);
-      expect(existsSync(file), `Missing ${id} callable value flow suite: ${suite}`).toBe(true);
-    }
-
-    // The Java dispatch file also runs unrelated cases. Require both a
-    // positive observation and a negative control for this specific reason.
-    const java = load('../../fixtures/java-products/observations.json') as Record<
-      string,
-      unknown[]
-    >;
-    const observations = Object.values(java).flat();
-    for (const result of [{ includes: [expect.any(String)] }, { exact: [] }]) {
-      expect(observations).toContainEqual(
-        expect.objectContaining({ type: 'CALLS', reason: 'callable-value-flow', ...result }),
-      );
-    }
-  });
 
   it('governs every registered language provider', () => {
     expect(Object.keys(CALLABLE_FLOW_PROVIDER_COVERAGE).sort()).toEqual(

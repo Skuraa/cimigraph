@@ -1,9 +1,0 @@
-[
-  {
-    "project": "php-dispatch",
-    "families": ["step", "build", "send", "compare"],
-    "sites": 12,
-    "edges": 11,
-    "diagnostics": ["Call to a member function send() on int"]
-  }
-]

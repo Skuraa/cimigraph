@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFile, execFileSync } from 'node:child_process';
-import { existsSync, mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
+import { readdirSync, existsSync, mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { promisify } from 'node:util';
@@ -184,7 +184,7 @@ test(
     assert.equal(await caller(), 'newPrice');
     const current = await read();
     assert.match(await sourceText(current.revision), /newPrice/);
-    assert.equal(existsSync(join(root, current.snapshotId, '.cimigraph', 'lbug')), false);
+    assert.deepEqual(readdirSync(join(root, current.snapshotId, '.cimigraph')), ['enterprise-snapshot.json']);
     assert.match(readFileSync(join(root, original.snapshotId, 'order.ts'), 'utf8'), /oldPrice/);
     await db.query('UPDATE cimigraph_retired_indexes SET retired=1 WHERE snapshot_id=?', [
       original.snapshotId,

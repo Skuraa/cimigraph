@@ -51,9 +51,6 @@ export async function nativeQuery(
         env: {
           PATH: process.env.PATH,
           HOME: home,
-          CIMIGRAPH_HOME: home,
-          CIMIGRAPH_NO_UPDATE_NOTIFIER: '1',
-          CIMIGRAPH_SHARED_STORE: 'off',
           GIT_OPTIONAL_LOCKS: '0',
         },
         stdio: ['ignore', 'ignore', 'ignore', 'ipc'],

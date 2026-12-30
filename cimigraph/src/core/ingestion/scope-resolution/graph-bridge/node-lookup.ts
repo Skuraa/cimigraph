@@ -307,7 +307,7 @@ export function buildGraphNodeLookup(
  * fallback in `resolveCallerGraphId`), so this set defines the whole FROM/TO
  * surface those edges can produce.
  *
- * That makes it load-bearing for the LadybugDB relation DDL: a label added here
+ * That makes it load-bearing for the graph storage relation DDL: a label added here
  * without the matching `FROM x TO y` pairs in `RELATION_SCHEMA` crashes
  * `analyze` at `checkDeclaredPair` on whichever codebase first emits the pair
  * (#2792). `test/unit/schema-pair-coverage.test.ts` derives the required pairs

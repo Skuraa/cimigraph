@@ -10,7 +10,7 @@
 : "${REGISTRY:?set private registry path}"
 export TAG="$(git rev-parse --short=12 HEAD)"
 docker build -f Dockerfile.enterprise -t "$REGISTRY/api:$TAG" .
-docker build -f Dockerfile.cli -t "$REGISTRY/cli:$TAG" .
+docker build -f Dockerfile.engine -t "$REGISTRY/cli:$TAG" .
 docker push "$REGISTRY/api:$TAG"
 docker push "$REGISTRY/cli:$TAG"
 ```
@@ -155,7 +155,7 @@ helm upgrade --install cimigraph-helm deploy/chart -n "$NAMESPACE" \
 
 ## 存量部署切换与回滚
 
-旧 `deploy/k8s` 与 `deploy/k8s-native` 已移入 `deploy/compat/`，保留原资源身份，只给已在用的 `all` 模式维护或回退，不用于新装，也不与角色化清单混用。CLI 的本地或测试兼容入口不受此迁移影响；兼容模式的最终删除版本尚未确定。
+旧 `deploy/k8s` 与 `deploy/k8s-native` 已移入 `deploy/compat/`，保留原资源身份，只给已在用的 `all` 模式维护或回退，不用于新装，也不与角色化清单混用。兼容模式的最终删除版本尚未确定。
 
 1. **盘点归属。** 确认命名空间、发布工具、统一入口、Deployment、Service、PDB、定时与一次性 Job、所有消费同一数据库队列的 Worker、Secret 和快照 PVC。存量合并部署的 `Deployment/cimigraph-api`、`Service/cimigraph` 和 `PodDisruptionBudget/cimigraph-api` 可能与角色化 Pod 或路由发生重叠；Helm 用 release 名 `cimigraph` 时也可能与静态 Deployment 同名且 selector 不同。不要原地交替 apply 或强行接管 Helm 归属。
 2. **先停写再迁移。** 暂停索引提交、Webhook 和定时调度，排空已受理的任务及原生查询，确认没有运行中的旧 Job 或发布进程，再停止旧 Worker 和旧写入 API。新旧执行器不能同时接管同一队列。Kustomize 和 Helm 的执行池采用 `Recreate`：同一 Deployment 更新时先退出旧版 Pod，索引执行会暂停，但已发布图谱仍可查询。该策略不协调不同 Deployment、release 或 Compose 实例，切换前仍必须排空。备份并验证数据库与快照卷可配套恢复，再执行迁移和授权。

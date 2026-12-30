@@ -1,6 +1,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { READ_FILE_DEFAULT_MAX_LINES } from './tools.js';
+
+const READ_FILE_DEFAULT_MAX_LINES = 2000;
 
 export async function readCheckoutFile(
   root: string,

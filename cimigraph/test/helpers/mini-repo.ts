@@ -12,7 +12,7 @@ import { execSync } from 'child_process';
 import { copyFile, mkdir } from 'fs/promises';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import { createTempDir } from './test-db.js';
+import { createTempDir } from './temp-dir-cleanup.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const FIXTURE_SRC = path.resolve(HERE, '..', 'fixtures', 'mini-repo', 'src');

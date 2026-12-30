@@ -125,7 +125,7 @@ import type { ResolutionTests } from './resolution-matrix.js';
 import { compareCodeUnits } from '../../tools/compiler-conformance/compare.mjs';
 import { getRelationships, writeFixtureRepo } from './resolution-graph.js';
 import type { PipelineResult } from '../../src/types/pipeline.js';
-import { cleanupTempDirSync } from './test-db.js';
+import { cleanupTempDirSync } from './temp-dir-cleanup.js';
 
 /** One receiver form under test, with the exact CALLS targets it emits today. */
 interface Row {

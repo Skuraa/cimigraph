@@ -19,6 +19,12 @@ jobs:
       - run: npm ci --ignore-scripts
       - run: npm ci --prefix cimigraph --foreground-scripts
       - run: node cimigraph/tools/contracts/check.mjs
-      - run: npm test --prefix cimigraph -- test/integration/resolver-coverage.test.ts test/unit/index-health.test.ts test/unit/scope-resolution/reconcile-ownership.test.ts test/unit/scope-resolution/construction-syntax-wiring.test.ts
+      - run: npm test --prefix cimigraph -- test/integration/resolver-coverage.test.ts test/unit/scope-resolution/reconcile-ownership.test.ts test/unit/scope-resolution/construction-syntax-wiring.test.ts
       - run: npm ci --prefix enterprise
+      - run: node --test docker-server.test.mjs
       - run: npm test --prefix enterprise
+      - run: npm ci --prefix cimigraph-web
+      - run: npm run build --prefix cimigraph-web
+      - run: npm test --prefix cimigraph-web
+      - run: npm ci --prefix mcp-adapter
+      - run: npm test --prefix mcp-adapter

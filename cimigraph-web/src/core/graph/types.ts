@@ -8,7 +8,7 @@
  */
 import type { GraphNode, GraphRelationship } from 'cimigraph-shared';
 
-// Web-specific: in-memory graph container (simpler than CLI version)
+// Web-specific: in-memory graph container (used by the published graph explorer)
 export interface KnowledgeGraph {
   nodes: GraphNode[];
   relationships: GraphRelationship[];

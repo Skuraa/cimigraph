@@ -47,8 +47,6 @@ import type { FunctionSummary } from '../../taint/summary-model.js';
 import type { CallSummary } from '../../taint/call-summary-model.js';
 import { buildFunctionNodeIndex } from '../../taint/summary-harvest-driver.js';
 import { buildPropertyNameIndex } from '../passes/unique-name-properties.js';
-import { PdgEmitSink, type PdgEmitManifest } from '../../../lbug/pdg-emit-sink.js';
-import { resolveNativeSafeStorageDir } from '../../../lbug/lbug-config.js';
 import type { ScopeResolver } from '../contract/scope-resolver.js';
 import { reconcileScopeExtractionFailures } from '../scope-extraction-failures.js';
 
@@ -115,14 +113,6 @@ export interface ScopeResolutionOutput {
    * entry once the resolved call graph is known.
    */
   readonly callSummaries: readonly CallSummary[];
-  /**
-   * Streamed PDG-emit COPY manifest (#2202). Present only when streaming was on
-   * (full rebuild + `--pdg` + enabled): the BasicBlock node CSV + per-pair PDG
-   * edge CSVs that were flushed to disk during the emit loop, for the persistence
-   * step to COPY alongside the structural CSVs. Absent ⇒ the PDG layer (if any)
-   * is in the in-memory graph and persists via the normal whole-graph emit.
-   */
-  readonly pdgEmitManifest?: PdgEmitManifest;
 }
 
 const NOOP_OUTPUT: ScopeResolutionOutput = Object.freeze({
@@ -349,51 +339,12 @@ export const scopeResolutionPhase: PipelinePhase<ScopeResolutionOutput> = {
     const sharedPropertyNameIndex =
       totalScopeFiles > 0 ? buildPropertyNameIndex(ctx.graph) : undefined;
 
-    // Streaming/chunked PDG emit (#2202): when enabled (the caller has already
-    // gated this to full-rebuild + `--pdg`), route the BasicBlock + intra-file
-    // PDG-edge layer to CSV-on-disk through one sink shared across every
-    // language pass, so it never accumulates in `ctx.graph` (peak RSS O(chunk)).
-    // Needs the storage dir (the parse-cache store path, the same `.cimigraph`
-    // dir loadGraphToLbug COPYs from); if that is somehow absent we skip
-    // streaming and fall back to the in-memory whole-graph emit.
-    let pdgEmitSink: PdgEmitSink | undefined;
-    if (ctx.options?.streamPdgEmit === true && totalScopeFiles > 0) {
-      if (parsedFileStorePath) {
-        pdgEmitSink = new PdgEmitSink(
-          ctx.graph,
-          // Same ASCII-safe relocation the structural CSVs get (#2202 review #2):
-          // on Windows non-ASCII storage paths the COPY can't open files under
-          // the native path, so the dir is relocated to a hashed os.tmpdir().
-          resolveNativeSafeStorageDir(parsedFileStorePath, 'pdg-csv'),
-          ctx.options?.pdgEmitChunkSize,
-        );
-      } else {
-        logger.warn(
-          '[scope-resolution] streaming PDG emit requested but no storage path is ' +
-            'available; falling back to in-memory whole-graph emit',
-        );
-      }
-    }
-    // Cross-pass per-file dedup set for the streaming sink (#2202): one set
-    // shared across every language pass so a file emitted in two passes (e.g. a
-    // `.ts` module pulled into the Vue context pass) streams its PDG layer once.
-    // Only created when streaming — the in-memory-graph path dedups via its Map.
-    const pdgEmittedFiles = pdgEmitSink !== undefined ? new Set<string>() : undefined;
-
-    // Stream the PDG layer with guaranteed writer cleanup: a throw escaping the
-    // per-language loop (outside run.ts's per-file try/catch — e.g. from
-    // finalize/propagate/a provider hook) must still release the sink's file
-    // descriptors. finalize() runs on the success path; the finally closes the
-    // sink only when finalize did not (idempotent via the sink's `finalized`).
     // R3-1 accumulators — see the warning after the language loop.
     let crossLanguagePropertyReads = 0;
     const crossLanguageAnchorsByName = new Map<string, Set<string>>();
     let ambiguousPropertyReads = 0;
     const ambiguousPropertyNames = new Set<string>();
-    let pdgEmitManifest: PdgEmitManifest | undefined;
-    let pdgSinkSettled = false;
-    try {
-      const loadLanguageInputs = async (
+    const loadLanguageInputs = async (
         lang: SupportedLanguages,
         provider: ScopeResolver,
         primaryFilePaths: readonly string[],
@@ -539,10 +490,6 @@ export const scopeResolutionPhase: PipelinePhase<ScopeResolutionOutput> = {
             pdgMaxCdgEdgesPerFunction: ctx.options?.pdgMaxCdgEdgesPerFunction,
             pdgMaxTaintFindingsPerFunction: ctx.options?.pdgMaxTaintFindingsPerFunction,
             pdgMaxTaintHops: ctx.options?.pdgMaxTaintHops,
-            // Streaming PDG-emit sink (#2202) — undefined ⇒ emit to the in-memory graph.
-            pdgEmitSink,
-            // Cross-pass per-file dedup set (#2202) — undefined when not streaming.
-            pdgEmittedFiles,
             recordResolutionOutcome: (outcome) => {
               resolutionOutcomes.push(outcome);
             },
@@ -681,17 +628,6 @@ export const scopeResolutionPhase: PipelinePhase<ScopeResolutionOutput> = {
         );
       }
 
-      // Finalize the streaming PDG sink (#2202) once after the last language:
-      // flush + close its CSV writers and capture the COPY manifest. forceGc at
-      // the boundary reclaims transient write buffers (mirrors the per-language
-      // release below).
-      pdgEmitManifest = pdgEmitSink?.finalize();
-      pdgSinkSettled = true;
-      if (pdgEmitSink !== undefined) forceGc();
-    } finally {
-      // Release fds if a throw skipped finalize (idempotent with finalize()).
-      if (pdgEmitSink !== undefined && !pdgSinkSettled) pdgEmitSink.close();
-    }
 
     if (totalScopeFiles > 0 && anyRan) {
       ctx.onProgress({
@@ -714,14 +650,10 @@ export const scopeResolutionPhase: PipelinePhase<ScopeResolutionOutput> = {
       }
     }
 
-    // Even when no language ran, surface a finalized manifest (its CSVs are on
-    // disk) so loadGraphToLbug COPYs them rather than orphaning them — empty in
-    // the no-files case, harmless.
     if (!anyRan) {
       return {
         ...NOOP_OUTPUT,
         scopeExtractionFailures: [...scopeExtractionFailures].sort(),
-        ...(pdgEmitManifest ? { pdgEmitManifest } : {}),
       };
     }
 
@@ -737,7 +669,6 @@ export const scopeResolutionPhase: PipelinePhase<ScopeResolutionOutput> = {
       perLanguage,
       functionSummaries,
       callSummaries,
-      pdgEmitManifest,
       propertyInference: {
         ambiguous: ambiguousPropertyReads,
         ambiguousNames: Array.from(ambiguousPropertyNames).sort().slice(0, 25),

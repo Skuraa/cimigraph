@@ -10,7 +10,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { getRelationships, runPipelineFromRepo, writeFixtureRepo } from './helpers.js';
 import type { PipelineResult } from './helpers.js';
-import { cleanupTempDirSync } from '../../helpers/test-db.js';
+import { cleanupTempDirSync } from '../../helpers/temp-dir-cleanup.js';
 import { isLanguageAvailable } from '../../../src/core/tree-sitter/parser-loader.js';
 import { SupportedLanguages } from '../../../src/config/supported-languages.js';
 

@@ -22,7 +22,7 @@ import {
 
 const parseIdentity = await runtimeParseIdentity();
 
-// cimigraph's own server registers through helpers that receive the app and,
+// The Express fixture registers through helpers that receive the app and,
 // for SSE progress, the path (#3487); the app comes from `express()` in the
 // caller, so each registration resolves through exactly one call site.
 describe('Express registrations forwarded through helper parameters', () => {

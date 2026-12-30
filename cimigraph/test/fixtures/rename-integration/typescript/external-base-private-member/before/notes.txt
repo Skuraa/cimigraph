@@ -1,1 +1,0 @@
-The external contract is outside this private member family.

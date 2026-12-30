@@ -7,9 +7,7 @@
     "format:check": "prettier --check .",
     "lint": "eslint .",
     "lint:fix": "eslint --fix .",
-    "typecheck:eslint": "node ./node_modules/@typescript/native/bin/tsc -p eslint-rules",
-    "cimigraph:refresh": "cimigraph analyze --embeddings --skills",
-    "cimigraph:full": "cimigraph analyze --force --embeddings --skills"
+    "typecheck:eslint": "node ./node_modules/@typescript/native/bin/tsc -p eslint-rules"
   },
   "devDependencies": {
     "@types/estree": "^1.0.8",

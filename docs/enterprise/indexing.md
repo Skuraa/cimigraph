@@ -139,23 +139,7 @@ curl -fsS -H "Authorization: Bearer $ADMIN_TOKEN" "$BASE_URL/api/v1/index-limits
 ]
 ```
 
-**本机**。在项目根目录完成 README 的依赖和 CLI 构建。用本机只读凭据文件配置环境变量，API 和 Worker 应使用同一个 SQLITE 文件。SQLite 适合本地试用，发布期间存在单写者限制。
-
-```sh
-export CIMIGRAPH_DRIVER=sqlite
-export CIMIGRAPH_SQLITE="$HOME/cimigraph-worker.sqlite"
-export CIMIGRAPH_INDEX_ROOT="$HOME/.cimigraph-snapshots"
-mkdir -p "$CIMIGRAPH_INDEX_ROOT"
-export CIMIGRAPH_INDEX_SOURCES="$(cat "$SECRET_DIR/sources")"
-export CIMIGRAPH_TOKENS="$(cat "$SECRET_DIR/tokens")"
-npm run migrate --prefix enterprise
-node enterprise/src/server.js &
-API_PID=$!
-unset CIMIGRAPH_TOKENS
-node enterprise/src/index-worker.js
-```
-
-另开终端按前文调用接口。测试结束后停止 Worker，再在启动终端运行 `kill "$API_PID"`。仅在需要原生分析时，给 API 配置 `CIMIGRAPH_SNAPSHOT_ROOT` 为同一目录并为可信后端配置 engine 权限。
+通过[服务部署指南](deployment.md)配置 API、Worker、PostgreSQL 和 Neo4j，使用受管 Git 来源提交索引。
 
 **Kubernetes**。按[角色化部署说明](deployment.md#3-上线角色化服务)选择 Kustomize 或 [Helm](deployment.md#helm-安装)。两种入口均包含执行池，不额外应用 Worker 清单。准备 UID 1000 可读写的 RWX 卷 `cimigraph-snapshots`，预留 Git 历史、原生索引、24 小时内的替换快照以及构建空间。Worker 写入卷，原生查询只由查询服务只读挂载同一路径。通过公共 API 统一提交任务和查询，不向知识库授予 Kubernetes API 权限。存量安装先按[切换与回滚](deployment.md#存量部署切换与回滚)排空旧入口。
 

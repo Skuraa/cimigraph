@@ -7,8 +7,7 @@
  * number as `process-processor`'s `MIN_TRACE_CONFIDENCE` and
  * `community-processor`'s `MIN_CONFIDENCE_LARGE` — so a `confidence < 0.5`
  * gate does NOT exclude them. Anything that must exclude guesses has to read
- * the reason, which is why `KnowledgeGraph.forEachRelationshipFields` passes it
- * and why `GraphEmitSink` retains a reason column.
+ * the reason, which is why `KnowledgeGraph.forEachRelationshipFields` passes it.
  */
 
 /**

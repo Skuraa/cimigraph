@@ -88,7 +88,7 @@ function shouldUsePretty(): boolean {
  *     handlers (SIGINT/SIGTERM) MUST call before `process.exit(N)` so
  *     in-flight buffered records still reach stderr.
  *   - `pino.final(...)` integration in `uncaughtException` / `unhandledRejection`
- *     handlers (see `cimigraph/src/cli/serve.ts` and `cimigraph/src/server/api.ts`).
+ *     handlers in enterprise services.
  *
  * Skipped under `VITEST` so vitest's between-test cleanup doesn't fight
  * `_captureLogger()`'s lifecycle. Tests use an in-memory destination via
@@ -200,7 +200,7 @@ export function _tryBuildPrettyTransport(): LoggerOptions['transport'] | undefin
     options: {
       // Route to stderr (fd 2) so pretty output doesn't contaminate
       // CLI tool data on stdout (fd 1). pino-pretty's default is fd 1,
-      // which would interleave with `cimigraph query | jq` output.
+      // which would interleave with worker output.
       destination: 2,
       colorize: true,
       translateTime: 'SYS:HH:MM:ss.l',

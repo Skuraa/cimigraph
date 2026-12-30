@@ -1,7 +1,7 @@
 import { SupportedLanguages } from 'cimigraph-shared';
 import { normalizeRouterAliases } from './go/route-config.js';
 
-// The CLI reads config before analysis. Register only option descriptors and
+// The worker reads config before analysis. Register only option descriptors and
 // validators here so reading .cimigraphrc does not load parsers or providers.
 export const providerAnalyzeConfig = {
   goRouterAliases: { target: 'routeFrameworkAliases', normalize: normalizeRouterAliases },

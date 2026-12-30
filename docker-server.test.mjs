@@ -312,11 +312,6 @@ it('does not inject config into static assets', async () => {
 const TEST_AUTH_TOKEN = 'proxy-test-token-0123456789abcdefghij';
 const TEST_BEARER = `Bearer ${TEST_AUTH_TOKEN}`;
 
-// The protocol token the upstream expects on /api/mcp. Deliberately unlike the
-// edge token, so "injected the backend credential" and "forwarded the edge one"
-// can never both satisfy an assertion.
-const TEST_MCP_TOKEN = 'backend-mcp-token-0123456789abcdefghij';
-const TEST_MCP_BEARER = `Bearer ${TEST_MCP_TOKEN}`;
 
 // rawRequest never sends credentials; apiRequest does. In a file whose subject
 // is who gets let through, no test should pass because a helper quietly
@@ -420,11 +415,6 @@ async function withProxy(
   const proc = spawnServerWithEnv(dir, port, {
     CIMIGRAPH_UPSTREAM_URL: schemeless ? target : `http://${target}`,
     CIMIGRAPH_SERVE_AUTH_TOKEN: TEST_AUTH_TOKEN,
-    // An ambient CIMIGRAPH_MCP_AUTH_TOKEN in the developer's shell would make the
-    // proxy inject one on /api/mcp, so drop it: spawn omits undefined entries,
-    // which unsets the inherited value. A test that wants injection sets it via
-    // `env` below.
-    CIMIGRAPH_MCP_AUTH_TOKEN: undefined,
     ...env,
   });
   proc.stderr.setEncoding('utf8');
@@ -651,23 +641,6 @@ it('forward-auth mode passes unauthenticated requests through to the upstream', 
   });
 });
 
-it('forward-auth mode applies no MCP token substitution', async () => {
-  // Injection would have to overwrite the credential being forwarded, so the
-  // combination is refused at boot; a substitution-free forward is the only
-  // reachable behavior and must leave every header as the browser sent it.
-  const env = {
-    CIMIGRAPH_PROXY_FORWARD_AUTH: '1',
-    CIMIGRAPH_SERVE_AUTH_TOKEN: undefined,
-  };
-  await withProxy({ env }, async (port, ctx) => {
-    const res = await apiRequest(port, '/api/mcp', {
-      headers: { authorization: 'Bearer forward-mcp-credential-0123456789' },
-    });
-    assert.equal(res.status, 200);
-    assert.equal(ctx.received.headers.authorization, 'Bearer forward-mcp-credential-0123456789');
-  });
-});
-
 it('refuses forward-auth combined with an edge token', async () => {
   // Both set is ambiguous about which credential the upstream sees, and a
   // silent precedence rule would hide the mistake. Fail closed at boot.
@@ -683,21 +656,6 @@ it('refuses forward-auth combined with an edge token', async () => {
     assert.match(stderr, /Refusing to start/);
     assert.match(stderr, /CIMIGRAPH_PROXY_FORWARD_AUTH/);
     assert.match(stderr, /CIMIGRAPH_SERVE_AUTH_TOKEN/);
-  });
-});
-
-it('refuses forward-auth combined with an MCP token', async () => {
-  await withDistDir(async (dir) => {
-    const port = await getFreePort();
-    const { code, stderr } = await runUntilExit(dir, {
-      PORT: String(port),
-      CIMIGRAPH_UPSTREAM_URL: '127.0.0.1:4747',
-      CIMIGRAPH_PROXY_FORWARD_AUTH: '1',
-      CIMIGRAPH_MCP_AUTH_TOKEN: 'backend-mcp-token-0123456789abcdefghij',
-    });
-    assert.equal(code, 1);
-    assert.match(stderr, /Refusing to start/);
-    assert.match(stderr, /CIMIGRAPH_MCP_AUTH_TOKEN/);
   });
 });
 
@@ -1157,77 +1115,11 @@ it('forwards an /api/* request that carries the correct token', async () => {
 it('strips the Authorization header instead of forwarding the edge token', async () => {
   // The edge credential is spent and stripped at this hop. Forwarding it
   // would copy a live credential into another service's logs. With no
-  // CIMIGRAPH_MCP_AUTH_TOKEN configured — the default — nothing replaces it.
+  // upstream credential configured, the header is removed.
   await withProxy({}, async (port, ctx) => {
-    const res = await apiRequest(port, '/api/mcp', { method: 'POST', body: '{}' });
+    const res = await apiRequest(port, '/api/v1/knowledge-bases/demo/graphs', { method: 'POST', body: '{}' });
     assert.equal(res.status, 200, 'the request itself must still be proxied');
     assert.equal(ctx.received.headers.authorization, undefined);
-  });
-});
-
-// -- Upstream MCP token injection (CIMIGRAPH_MCP_AUTH_TOKEN) -----------------
-//
-// A backend running protocol-layer MCP auth expects its own Bearer on
-// /api/mcp, and the edge credential can't serve as one. Both services are
-// configured with the same CIMIGRAPH_MCP_AUTH_TOKEN; this hop spends the edge
-// token and substitutes the backend one, for that route only.
-
-// Stands in for a `serve` with MCP Bearer auth enabled: only the exact backend
-// credential gets through, so a passing two-hop request proves what was sent.
-const mcpBackend = (req, res) => {
-  if (req.headers.authorization !== TEST_MCP_BEARER) {
-    res.writeHead(401, { 'Content-Type': 'application/json; charset=utf-8' });
-    res.end('{"error":"unauthorized"}');
-    return;
-  }
-  res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
-  res.end('{"ok":true}');
-};
-
-it('treats a blank CIMIGRAPH_MCP_AUTH_TOKEN as unset and still strips', async () => {
-  const env = { CIMIGRAPH_MCP_AUTH_TOKEN: '   ' };
-  await withProxy({ env }, async (port, ctx) => {
-    const res = await apiRequest(port, '/api/mcp', { method: 'POST', body: '{}' });
-    assert.equal(res.status, 200);
-    assert.equal(ctx.received.headers.authorization, undefined);
-  });
-});
-
-it('replaces the edge credential with the upstream MCP token on /api/mcp', async () => {
-  const env = { CIMIGRAPH_MCP_AUTH_TOKEN: TEST_MCP_TOKEN };
-  await withProxy({ upstream: mcpBackend, env }, async (port, ctx) => {
-    const res = await apiRequest(port, '/api/mcp', { method: 'POST', body: '{}' });
-    assert.equal(res.status, 200, 'a backend that demands the MCP token must accept this hop');
-    assert.equal(ctx.received.headers.authorization, TEST_MCP_BEARER);
-    assert.notEqual(
-      ctx.received.headers.authorization,
-      TEST_BEARER,
-      'the edge credential must never be forwarded',
-    );
-  });
-});
-
-it('injects the upstream MCP token on /api/mcp subpaths and ignores the query string', async () => {
-  const env = { CIMIGRAPH_MCP_AUTH_TOKEN: TEST_MCP_TOKEN };
-  await withProxy({ upstream: mcpBackend, env }, async (port, ctx) => {
-    for (const path of ['/api/mcp/messages', '/api/mcp?session=abc']) {
-      const res = await apiRequest(port, path, { method: 'POST', body: '{}' });
-      assert.equal(res.status, 200, `${path} must reach the MCP backend authenticated`);
-      assert.equal(ctx.received.headers.authorization, TEST_MCP_BEARER, path);
-    }
-  });
-});
-
-it('leaves non-MCP routes stripped when an upstream MCP token is configured', async () => {
-  // /api/mcpfoo shares a prefix with the MCP route but is not it, and a plain
-  // API route never carries a protocol credential.
-  const env = { CIMIGRAPH_MCP_AUTH_TOKEN: TEST_MCP_TOKEN };
-  await withProxy({ env }, async (port, ctx) => {
-    for (const path of ['/api/mcpfoo', '/api/health']) {
-      const res = await apiRequest(port, path);
-      assert.equal(res.status, 200);
-      assert.equal(ctx.received.headers.authorization, undefined, path);
-    }
   });
 });
 

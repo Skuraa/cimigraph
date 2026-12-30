@@ -22,7 +22,6 @@ import { getProviderForFile } from './languages/index.js';
 import type { KnowledgeGraph } from '../graph/types.js';
 import type { RouteHookConfig } from './language-provider.js';
 import { GLOBAL_NAME_FALLBACK_REASON } from '../graph/edge-reasons.js';
-import { GraphEmitSink, type GraphEmitManifest } from '../lbug/graph-emit-sink.js';
 import { PipelineResult } from '../../types/pipeline.js';
 import type { runScopeResolution } from './scope-resolution/pipeline/run.js';
 import {
@@ -198,39 +197,6 @@ export interface PipelineOptions {
    *  pdg caps. */
   pdgMaxCallSummaryEdges?: number;
   /**
-   * Streaming/chunked PDG graph emit (#2202). When true, the BasicBlock +
-   * intra-file PDG-edge layer (CFG / REACHING_DEF / CDG / POST_DOMINATE /
-   * TAINTED / SANITIZES) is streamed to CSV-on-disk during the scope-resolution
-   * emit loop instead of being materialized in the in-memory graph, bounding
-   * peak RSS to O(chunk) rather than O(graph) at full-kernel scale. Already
-   * gated by the caller to full-rebuild runs only (the incremental writeback
-   * reads BasicBlocks back from the in-memory graph). Memory-only — produces a
-   * byte-identical persisted graph and is NOT part of `RepoMeta.pdg`, so
-   * toggling it never trips `pdgModeMismatch`. Default/false ⇒ today's
-   * whole-graph emit.
-   */
-  streamPdgEmit?: boolean;
-  /**
-   * Streamed structural graph emit (#2680). When true, relationships that no
-   * mid-pipeline phase reads back (CALLS, IMPORTS, ACCESSES, CONTAINS, ...) are
-   * streamed to CSV-on-disk from the parse boundary onward instead of being
-   * retained in the in-memory graph — measured ~2.9x reduction of graph heap.
-   *
-   * NOT free: the `communities`, `processes`, `taintSummaries` and
-   * `callSummaries` phases all consume the whole CALLS graph and are disabled
-   * under this flag. The caller (`run-analyze`) gates it to full rebuilds.
-   * Requires `graphEmitCsvDir`.
-   */
-  streamGraphEmit?: boolean;
-  /** Directory for the streamed structural CSVs. Required when
-   *  `streamGraphEmit` is on; supplied by the caller, which owns storage-path
-   *  resolution (and its native-safe relocation). */
-  graphEmitCsvDir?: string;
-  /** Streamed PDG-emit write buffer (rows) when `streamPdgEmit` is on (#2202).
-   *  `undefined` ⇒ `DEFAULT_PDG_EMIT_CHUNK_ROWS`. Memory-only; does not affect
-   *  emitted bytes. */
-  pdgEmitChunkSize?: number;
-  /**
    * Request parsing with the worker pool disabled. The sequential parser was
    * removed — the worker pool is the sole parse path — so setting this now
    * makes the parse phase throw a `WorkerPoolDisabledError` (equivalent to
@@ -258,14 +224,14 @@ export interface PipelineOptions {
    *     of cached facts and scopes, independently of chunk membership.
    *   - Only misses go to the existing batched worker pool. Workers encode
    *     file-local output into bounded packs staged for publication.
-   * The caller (`run-analyze.ts`) is responsible for loading the cache
+   * The worker is responsible for loading the cache
    * before the pipeline runs and persisting it after. Cache survives
    * `--force` because keys are content-addressed.
    * See `cimigraph/src/storage/parse-cache.ts`.
    */
   parseCache?: import('../../storage/parse-cache.js').ParseCache;
   /**
-   * Worker pool size override, threaded from the CLI `--workers` flag
+   * Worker pool size override, set by the indexing worker
    * via `AnalyzeOptions`. When set, parse-impl passes this directly to
    * `createWorkerPool` so the pool sizing bypasses the env-var fallback
    * in `resolveAutoPoolSize`. The env-var channel
@@ -431,54 +397,19 @@ export const runPipelineFromRepo = async (
   const { graph, integrity } = createPipelineGraph(repoPath);
   const pipelineStart = Date.now();
 
-  // Streamed structural emit (#2680). The sink is a write-routing façade over
-  // `graph`; it streams nothing until `beginStreaming()` fires at the parse
-  // boundary.
-  //
-  // A missing `graphEmitCsvDir` is a caller bug, not a reason to quietly skip
-  // streaming: this is on by default, so a programmatic host that builds its own
-  // `PipelineOptions` (eval-server, the MCP daemon, a test) would otherwise ask
-  // for streaming, silently not get it, and still see a successful run. Fail
-  // loudly instead — the whole point of the surrounding work is that a degraded
-  // outcome must never look like a clean one.
-  let graphEmitSink: GraphEmitSink | undefined;
-  if (options?.streamGraphEmit === true) {
-    if (options.graphEmitCsvDir === undefined) {
-      throw new Error(
-        'streamGraphEmit was requested but graphEmitCsvDir is missing. The caller owns ' +
-          'storage-path resolution (see resolveNativeSafeStorageDir in run-analyze.ts); ' +
-          'pass the directory, or leave streamGraphEmit unset to run without streaming.',
-      );
-    }
-    graphEmitSink = new GraphEmitSink(graph, options.graphEmitCsvDir);
-  }
-
   const phases = buildPhaseList(options);
   const ctx: PipelineContext = {
     repoPath,
-    graph: graphEmitSink ?? graph,
+    graph,
     onProgress,
     options,
     pipelineStart,
-    graphEmit: graphEmitSink,
     recordSourceHash: integrity.recordSourceHash,
   };
 
-  let graphEmitManifest: GraphEmitManifest | undefined;
-  let results;
-  try {
-    results = await runPipeline(phases, ctx);
-    options?.signal?.throwIfAborted();
-    graphEmitManifest = graphEmitSink?.finalize();
-  } finally {
-    // Release per-pair fds when the pipeline threw before finalize ran.
-    graphEmitSink?.close();
-  }
-
-  // Resolved-call index for the name-fallback census: read through the SINK,
-  // whose field-wise scan includes every streamed edge, not through `graph`,
-  // which under streaming holds none of them.
-  const resolvedCalleeNamesByCaller = collectResolvedCalleeNames(graphEmitSink ?? graph, graph);
+  const results = await runPipeline(phases, ctx);
+  options?.signal?.throwIfAborted();
+  const resolvedCalleeNamesByCaller = collectResolvedCalleeNames(graph);
 
   // Extract final results for the PipelineResult contract
   const {
@@ -503,8 +434,6 @@ export const runPipelineFromRepo = async (
   const scopeExtractionFailures = scopeResolutionOutput.scopeExtractionFailures;
   const resolutionOutcomes = scopeResolutionOutput.resolutionOutcomes;
   const undecidedSatisfaction = scopeResolutionOutput.undecidedSatisfaction;
-  // Streamed PDG-emit manifest (#2202): present only when streaming was on.
-  const pdgEmitManifest = scopeResolutionOutput.pdgEmitManifest;
   const propertyInference = scopeResolutionOutput.propertyInference;
 
   // Presence check, not `!skipGraphPhases`: phases can now be filtered out by
@@ -533,12 +462,6 @@ export const runPipelineFromRepo = async (
 
   integrity.logSummary();
   const result: PipelineResult = {
-    // The RAW graph, deliberately — NOT `graphEmitSink`. Phases above received
-    // the sink so their reads are complete, but `loadGraphToLbug` feeds this to
-    // `streamAllCSVsToDisk`, and the sink's complete iterator would then emit
-    // every streamed edge a SECOND time on top of the per-pair CSVs the sink
-    // already wrote and the manifest already COPYs. Returning the sink here
-    // silently doubles every streamed relationship in the persisted graph.
     graph,
     repoPath,
     totalFileCount: totalFiles,
@@ -546,7 +469,6 @@ export const runPipelineFromRepo = async (
       (bytes, file) => bytes + file.size,
       0,
     ),
-    graphEmitManifest,
     communityResult,
     processResult,
     resolutionOutcomes,
@@ -558,7 +480,6 @@ export const runPipelineFromRepo = async (
     parseCacheHitFileCount,
     scopeExtractionFailures,
     unavailableScopeLanguageFiles,
-    pdgEmitManifest,
     propertyInference,
     relationshipIntegrity: integrity.snapshot(),
   };
@@ -568,12 +489,9 @@ export const runPipelineFromRepo = async (
   // with only that flag cleared — the one form of the question that stays
   // correct when a different predicate (`skipGraphPhases`) also disables them,
   // since then they are absent for a reason a deferred run cannot fix and the
-  // filter yields nothing. The sink guard mirrors the `graph` note above: a
-  // streaming run is a full rebuild, which never sets the skip flag, so an
-  // active sink here means the two got combined by mistake — and deferred
-  // phases writing into a finalized sink would emit past its manifest.
+  // filter yields nothing.
   const deferredDerivedPhases =
-    options?.skipDerivedGraphPhases === true && graphEmitSink === undefined
+    options?.skipDerivedGraphPhases === true
       ? buildPhaseList({ ...options, skipDerivedGraphPhases: false }).filter(
           (p) => (p.name === 'communities' || p.name === 'processes') && !results.has(p.name),
         )
@@ -602,18 +520,15 @@ export const runPipelineFromRepo = async (
 /**
  * Caller node id → the simple names of every callee it has a CALLS edge to.
  *
- * `edges` may be the streaming sink or the raw graph; `nodes` is always the raw
- * graph, which holds every node in both modes (only relationships stream). One
  * O(E) field-wise pass, allocation-free per edge except for the per-caller set.
  */
 export function collectResolvedCalleeNames(
-  edges: Pick<KnowledgeGraph, 'forEachRelationshipFields'>,
-  nodes: Pick<KnowledgeGraph, 'getNode'>,
+  graph: Pick<KnowledgeGraph, 'forEachRelationshipFields' | 'getNode'>,
 ): ReadonlyMap<string, ReadonlySet<string>> {
   const out = new Map<string, Set<string>>();
-  edges.forEachRelationshipFields((sourceId, targetId, type, _confidence, reason) => {
+  graph.forEachRelationshipFields((sourceId, targetId, type, _confidence, reason) => {
     if (type !== 'CALLS' || reason === GLOBAL_NAME_FALLBACK_REASON) return;
-    const name = nodes.getNode(targetId)?.properties.name;
+    const name = graph.getNode(targetId)?.properties.name;
     if (typeof name !== 'string' || name === '') return;
     let names = out.get(sourceId);
     if (names === undefined) {

@@ -3,7 +3,7 @@
  *
  * Schema v4 uses length-prefixed canonical frames. Build files and runtime
  * artifacts contribute SHA-256 payload digests, so a validated stat inventory
- * can safely reuse those expensive per-file digests across short-lived CLI and
+ * can safely reuse those expensive per-file digests across short-lived index and
  * server-worker processes. The cache is only an optimization: malformed,
  * mismatched, or missing entries are rehashed, and every identity calculation
  * performs a final return-boundary inventory before returning.
@@ -41,7 +41,37 @@ import os from 'node:os';
 import path from 'node:path';
 import { parseTruthyEnv } from './ingestion/utils/env.js';
 import { fileURLToPath } from 'node:url';
-import type { AnalyzerRunnerIdentity } from '../storage/repo-manager.js';
+export interface AnalyzerRunnerIdentity {
+  schemaVersion: 4;
+  runtime: {
+    executablePath: string;
+    version: string;
+    platform: string;
+    architecture: string;
+    modulesAbi: string;
+    libc: string;
+  };
+  analyzerVersion: string;
+  invokedArtifact: {
+    path: string;
+    digest: string;
+  };
+  build: {
+    kind: 'source' | 'distribution';
+    rootPath: string;
+    canonicalization: 'cimigraph-analyzer-build-v2';
+    digest: string;
+  };
+  dependencyRuntime: {
+    manifestPath: string;
+    lockfilePath: string | null;
+    canonicalization: 'cimigraph-analyzer-dependency-runtime-v4';
+    packageCount: number;
+    artifactCount: number;
+    digest: string;
+  };
+}
+
 
 export const ANALYZER_RUNNER_IDENTITY_SCHEMA_VERSION = 4 as const;
 const BUILD_CANONICALIZATION = 'cimigraph-analyzer-build-v2' as const;
@@ -610,7 +640,7 @@ function resolveExistingPath(candidate: string): string {
  * `realpathSync.native` canonicalizes 8.3 short names and symlinks but does not
  * guarantee the drive-letter case it returns — it can preserve whatever casing
  * the caller's path carried, and `import.meta.url` casing depends on how each
- * entry process (CLI shim vs `npx`/npm wrapper vs server worker) was launched.
+ * entry process (worker process or build tooling) was launched.
  * When `analyze` stamps `build.rootPath` under one casing and `status`
  * recomputes it under another, `analyzerRunnerIdentitiesEqual` deep-compares
  * unequal and `status` reports a freshly-analyzed, untouched repo as stale.
@@ -688,8 +718,7 @@ function manifestLabel(manifest: PackageManifest): string {
  * absolute target instead — `path.win32.relative('C:\\parent', 'D:\\other')` is
  * `'D:\\other'`. That string does not start with `..`, so the `..` checks alone
  * would report an unrelated drive as *inside* the parent. This mirrors the
- * containment guards elsewhere in the repo (`server/api.ts`,
- * `server/git-clone.ts`, `group/extractors/fs-utils.ts`), which all pair the
+ * containment guards elsewhere in the repo (`group/extractors/fs-utils.ts`), which all pair the
  * `..` check with `path.isAbsolute`.
  *
  * `pathApi` is injectable so the win32 semantics are unit-testable from a POSIX
@@ -2718,7 +2747,7 @@ function isAnalyzerRunnerIdentity(value: unknown): value is AnalyzerRunnerIdenti
     isNonEmptyString(runtime.architecture) &&
     isNonEmptyString(runtime.modulesAbi) &&
     isNonEmptyString(runtime.libc) &&
-    isNonEmptyString(identity.cliVersion) &&
+    isNonEmptyString(identity.analyzerVersion) &&
     !!invoked &&
     isNonEmptyString(invoked.path) &&
     typeof invoked.digest === 'string' &&
@@ -2780,7 +2809,7 @@ export function resolveAnalyzerRunnerIdentity(
       const cachedIdentity: AnalyzerRunnerIdentity = {
         schemaVersion: ANALYZER_RUNNER_IDENTITY_SCHEMA_VERSION,
         runtime: runnerRuntimeIdentity(runtimeVariant),
-        cliVersion: previousCache.packageVersion,
+        analyzerVersion: previousCache.packageVersion,
         invokedArtifact: { path: invokedArtifactPath, digest: invokedDigest },
         build: {
           kind,
@@ -2859,7 +2888,7 @@ export function resolveAnalyzerRunnerIdentity(
   const identity: AnalyzerRunnerIdentity = {
     schemaVersion: ANALYZER_RUNNER_IDENTITY_SCHEMA_VERSION,
     runtime: runnerRuntimeIdentity(runtimeVariant),
-    cliVersion: packageVersion,
+    analyzerVersion: packageVersion,
     invokedArtifact: {
       path: invokedArtifactPath,
       digest: invokedDigest,

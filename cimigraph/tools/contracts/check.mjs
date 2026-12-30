@@ -1,4 +1,4 @@
-// Run from the monorepo checkout after the CLI build, with root dev dependencies.
+// Run from the monorepo checkout after the worker build, with root dev dependencies.
 import { createRequire } from 'node:module';
 const ts = createRequire(new URL('../../../package.json', import.meta.url))('typescript');
 import assert from 'node:assert/strict';

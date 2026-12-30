@@ -26,12 +26,6 @@ type FlatConfig = Omit<Linter.Config, 'plugins'> & {
   };
 };
 
-// Selectors that protect MCP-reachable code from corrupting the JSON-RPC
-// stdio frame stream. The MCP-reachable block below uses these directly;
-// the lbug-adapter file-specific block must spread them in too because
-// ESLint flat config REPLACES (not merges) `no-restricted-syntax` when
-// multiple matching configs target the same file. Extracting to a const
-// makes the dependency mechanical instead of documentation-enforced.
 const mcpStdoutWriteSelectors = [
   {
     selector:
@@ -115,43 +109,21 @@ export default [
     },
   },
 
-  // CLI/server packages — `console.log` IS the contract (CLI tool data output
-  // on stdout, e.g. `cimigraph query | jq`; server pretty-printed banners).
-  // Diagnostic logging (`warn`/`error`/`debug`/`info`) goes through pino like
-  // the rest of the codebase.
-  {
-    files: ['cimigraph/src/cli/**/*.ts', 'cimigraph/src/server/**/*.ts'],
-    rules: {
-      'no-console': ['error', { allow: ['log'] }],
-    },
-  },
-
   // Forcing function for the pino migration. Severity is `error` — the
   // codebase-wide migration is complete; new `console.*` in core source
   // must fail lint. CLI/server are exempt above (legitimate stdout output).
   // Tests, bin scripts, and the logger module itself remain exempt.
   {
     files: ['cimigraph/src/**/*.ts'],
-    ignores: ['cimigraph/src/cli/**', 'cimigraph/src/server/**', 'cimigraph/src/core/logger.ts'],
+    ignores: ['cimigraph/src/core/logger.ts'],
     rules: {
       'no-console': 'error',
     },
   },
 
-  // MCP-reachable code: forbid stdout-corrupting writes. The MCP stdio
-  // transport writes JSON-RPC frames to stdout; per the spec, the server
-  // MUST NOT write anything to stdout that is not a valid MCP message.
-  // Diagnostics must go to stderr (console.error). Direct process.stdout.write
-  // bypasses the gate and is also forbidden in these dirs.
-  // cli/mcp.ts is included here even though it lives under cli/ — it is the
-  // MCP entrypoint and inherits stricter discipline than the rest of cli/.
   {
     files: [
-      'cimigraph/src/mcp/**/*.ts',
-      'cimigraph/src/core/lbug/**/*.ts',
-      'cimigraph/src/core/embeddings/**/*.ts',
       'cimigraph/src/core/tree-sitter/**/*.ts',
-      'cimigraph/src/cli/mcp.ts',
     ],
     rules: {
       'no-console': ['error', { allow: ['error'] }],
@@ -210,33 +182,6 @@ export default [
     },
   },
 
-  // Prevent direct conn.close() / db.close() in the LadybugDB adapter (#1376).
-  // All close operations must go through safeClose() so the WAL is always
-  // flushed before the connection is released. The sole authorised call site
-  // inside safeClose itself uses an eslint-disable-next-line override.
-  //
-  // ESLint flat config REPLACES (not merges) `no-restricted-syntax` when
-  // multiple matching configs target the same file. lbug-adapter.ts is also
-  // covered by the MCP-reachable block above, so we spread the shared
-  // mcpStdoutWriteSelectors here alongside the safeClose selectors. Without
-  // this, lbug-adapter would silently lose its MCP stdout-write protection.
-  {
-    files: ['cimigraph/src/core/lbug/lbug-adapter.ts'],
-    rules: {
-      'no-restricted-syntax': [
-        'error',
-        ...mcpStdoutWriteSelectors,
-        {
-          selector: "CallExpression[callee.object.name='conn'][callee.property.name='close']",
-          message: 'Use safeClose() instead of calling conn.close() directly (#1376).',
-        },
-        {
-          selector: "CallExpression[callee.object.name='db'][callee.property.name='close']",
-          message: 'Use safeClose() instead of calling db.close() directly (#1376).',
-        },
-      ],
-    },
-  },
 
   // Disable formatting rules (prettier handles those)
   prettierConfig,

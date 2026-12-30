@@ -223,7 +223,7 @@ function markRuntimeEvidence(
   // Only Route declares structured runtime columns in the persisted schema.
   // Other labels retain the same evidence durably through their description
   // plus the DECLARES edge below; setting undeclared properties would make the
-  // in-memory graph promise data that CSV/LadybugDB silently drops.
+  // in-memory graph promise data that CSV/graph storage silently drops.
   if (target.label === 'Route') {
     // Confirmation is conflict-dominant. Once any runtime observation
     // disagrees with static or runtime ownership, a later duplicate must not

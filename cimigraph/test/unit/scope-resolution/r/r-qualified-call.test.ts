@@ -9,7 +9,7 @@
  *  - the global-name-fallback veto's qualifier rule (`isRGlobalNameFallbackPlausible`).
  */
 import { describe, expect, it, vi } from 'vitest';
-import { cleanupTempDirSync } from '../../../helpers/test-db.js';
+import { cleanupTempDirSync } from '../../../helpers/temp-dir-cleanup.js';
 import { fastestWithin, timeWork } from '../../../helpers/timing-attempts.js';
 import fs from 'node:fs/promises';
 import os from 'node:os';

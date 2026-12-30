@@ -1,6 +1,0 @@
-name: cimigraph_conformance
-publish_to: none
-environment:
-  sdk: '>=3.10.0 <3.11.0'
-dependencies:
-  analyzer: 8.4.1

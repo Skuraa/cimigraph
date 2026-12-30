@@ -1,8 +1,0 @@
-[
-  {
-    "project": "r-dispatch",
-    "families": ["deliver", "standard", "express", "dispatch"],
-    "sites": 8,
-    "edges": 7
-  }
-]

@@ -1,2 +1,0 @@
-package a
-interface Parent

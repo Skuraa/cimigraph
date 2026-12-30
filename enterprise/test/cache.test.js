@@ -8,6 +8,17 @@ import { catalog } from '../src/catalog.js';
 import { migrate, openDatabase } from '../src/database.js';
 import { createApi } from '../src/service-http.js';
 
+// Closing a stalled client can send a TCP reset before the close event.
+// Wait for resource release in both cases and propagate unexpected errors.
+function awaitSocketClose(socket) {
+  return new Promise((resolve, reject) => {
+    socket.once('error', (err) => {
+      if (err.code !== 'ECONNRESET') reject(err);
+    });
+    socket.once('close', resolve);
+  });
+}
+
 // ASCII-only fixture for the RESP commands exercised by these tests. Stall a
 // command without closing TCP, so reconnect-on-socket-error alone cannot pass.
 async function redisFixture(t) {
@@ -72,7 +83,7 @@ test(
     const pending = cache.get('probe');
     await closeCaches();
     const [socket] = await accepted;
-    if (!socket.closed) await once(socket, 'close');
+    if (!socket.closed) await awaitSocketClose(socket);
     assert.equal(await pending, null);
     assert.equal(sockets.size, 0);
   },
@@ -118,7 +129,7 @@ test(
     for (let i = 0; !fixture.seen.includes('SELECT') && i < 100; i++) await sleep(5);
     assert.equal(sockets.size, 1);
     assert.ok(fixture.seen.includes('SELECT'));
-    const closed = once([...sockets][0], 'close');
+    const closed = awaitSocketClose([...sockets][0]);
     await closeCaches();
     assert.deepEqual(await Promise.all(reads), Array(8).fill(null));
     await closed;
@@ -208,7 +219,7 @@ test(
     assert.deepEqual(await query(), expected);
     await recover();
     assert.equal(sockets.size, 1, 'stalled sockets were discarded');
-    const closed = once([...sockets][0], 'close');
+    const closed = awaitSocketClose([...sockets][0]);
     await closeCaches();
     await closed;
     assert.equal(sockets.size, 0);

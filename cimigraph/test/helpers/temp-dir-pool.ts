@@ -30,7 +30,7 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import { afterAll } from 'vitest';
-import { cleanupTempDirSync } from './test-db.js';
+import { cleanupTempDirSync } from './temp-dir-cleanup.js';
 
 export interface TempDirPool {
   /** A fresh empty temp dir, registered for cleanup. Seed it yourself. */

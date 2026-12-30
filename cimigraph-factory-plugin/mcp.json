@@ -1,8 +1,0 @@
-{
-  "mcpServers": {
-    "cimigraph": {
-      "command": "npx",
-      "args": ["-y", "cimigraph@1.6.12", "mcp"]
-    }
-  }
-}

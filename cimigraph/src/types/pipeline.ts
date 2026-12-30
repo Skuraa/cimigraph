@@ -4,16 +4,14 @@ import { CommunityDetectionResult } from '../core/ingestion/community-processor.
 import { ProcessDetectionResult } from '../core/ingestion/process-processor.js';
 import type { ResolutionOutcome } from '../core/ingestion/scope-resolution/resolution-outcome.js';
 import type { UndecidedSatisfaction } from '../core/ingestion/scope-resolution/contract/scope-resolver.js';
-import type { PdgEmitManifest } from '../core/lbug/pdg-emit-sink.js';
-import type { GraphEmitManifest } from '../core/lbug/graph-emit-sink.js';
 
-// CLI-specific: in-memory result with graph + detection results
+// Indexing worker result with graph and detection metadata
 export interface PipelineResult {
   relationshipIntegrity?: RelationshipIntegrityReceipt;
   /** Sparse provider tags for source rows that depend on project configuration. */
   fileParseContexts?: ReadonlyMap<string, string>;
   graph: KnowledgeGraph;
-  /** Absolute path to the repo root — used for lazy file reads during LadybugDB loading */
+  /** Absolute path to the repo root */
   repoPath: string;
   /** Total files scanned (for stats) */
   totalFileCount: number;
@@ -41,8 +39,7 @@ export interface PipelineResult {
   resolutionOutcomes: readonly ResolutionOutcome[];
   /**
    * Caller node id → simple names of every callee it has a CALLS edge to, read
-   * through the streaming sink when one was active (the raw graph holds no
-   * streamed edge). Denominator for the name-fallback census
+   * from the completed in-memory graph. Denominator for the name-fallback census
    * (`countCallsByLanguage`), so a guess count can be read as a share of the
    * call graph. Absent only when scope resolution did not run.
    */
@@ -75,24 +72,8 @@ export interface PipelineResult {
   /** Files scope resolution could not inspect because their parser was unavailable. */
   unavailableScopeLanguageFiles: number;
   /**
-   * Streamed PDG-emit COPY manifest (#2202). Present only when streaming/chunked
-   * PDG emit was active (full rebuild + `--pdg` + enabled): the BasicBlock node
-   * CSV + per-pair PDG-edge CSVs flushed to disk during the emit loop, for
-   * `loadGraphToLbug` to COPY alongside the structural CSVs. Absent ⇒ the PDG
-   * layer (if any) is resident in `graph` and persists via the whole-graph emit.
-   */
-  pdgEmitManifest?: PdgEmitManifest;
-  /**
-   * Streamed structural-emit COPY manifest (#2680). Present only when
-   * `streamGraphEmit` was active (full rebuild + enabled): the per-pair CSVs of
-   * relationships that never entered the in-memory graph, for `loadGraphToLbug`
-   * to COPY ALONGSIDE the whole-graph CSVs (their pair keys overlap, so they are
-   * additional COPY jobs, not map entries).
-   */
-  graphEmitManifest?: GraphEmitManifest;
-  /**
    * Property-inference facts from scope resolution (R3-1). Present so a caller
-   * — a test, the CLI, or a future MCP surface — can tell WHY a field has no
+   * — a worker or test — can tell WHY a field has no
    * ACCESSES rows: genuinely unread, ambiguous between candidates, or anchored
    * only in a language the per-language inference may not cross. Those are
    * three different situations with three different remedies, and without this

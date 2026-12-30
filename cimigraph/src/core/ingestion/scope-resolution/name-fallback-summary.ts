@@ -22,7 +22,7 @@ import type { ResolutionOutcome } from './resolution-outcome.js';
 
 /**
  * Distinct caller-file/callee-name pairs per language, from the caller→callee-name index the pipeline
- * builds while its streaming sink is live (so it is complete under `--force`),
+ * builds from the complete set of in-memory relationships,
  * bucketed by the CALLER's file language. Gives `NameFallbackSummary.byLanguage`
  * its denominator: a guess count is only readable as a share of the calls.
  */

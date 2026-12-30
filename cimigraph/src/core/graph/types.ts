@@ -1,14 +1,14 @@
 /**
- * CLI-specific graph types.
+ * Analysis graph types.
  *
  * Shared types (NodeLabel, GraphNode, etc.) should be imported
  * directly from 'cimigraph-shared' at call sites.
  *
- * This file only defines the CLI's KnowledgeGraph with mutation methods.
+ * This file only defines the worker's KnowledgeGraph with mutation methods.
  */
 import type { GraphNode, GraphRelationship, RelationshipType } from 'cimigraph-shared';
 
-// CLI-specific: full KnowledgeGraph with mutation methods for incremental updates
+// Analysis: full KnowledgeGraph with mutation methods for incremental updates
 export interface KnowledgeGraph {
   /** Shared pre-write check used by in-memory and streaming relationship writers. */
   inspectRelationship?: (
@@ -47,7 +47,6 @@ export interface KnowledgeGraph {
    * name guess from a resolved edge that happens to sit at the same number:
    * the global-name fallback emits at exactly the process/community threshold
    * (0.5), so the walks that must exclude it have to read the reason. See
-   * `GraphEmitSink`'s reason column, added for this consumer.
    */
   forEachRelationshipFields: (
     fn: (
@@ -67,12 +66,6 @@ export interface KnowledgeGraph {
   addRelationship: (relationship: GraphRelationship) => void;
   removeNode: (nodeId: string) => boolean;
   removeNodesByFile: (filePath: string) => number;
-  /**
-   * Removes the relationship with this id, returning whether it existed.
-   *
-   * Implementations that offload relationships out of memory cannot always tell
-   * "absent" from "already written out" — `GraphEmitSink` deliberately throws
-   * rather than answering `false` for an edge it can no longer recall (#2680).
-   */
+  /** Remove a relationship and report whether it existed. */
   removeRelationship: (relationshipId: string) => boolean;
 }

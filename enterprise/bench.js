@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
@@ -11,8 +11,6 @@ const size = Number(process.env.GRAPHS || 50000);
 const rounds = Number(process.env.ROUNDS || 40);
 assert.ok(Number.isSafeInteger(size) && size >= 100 && Number.isSafeInteger(rounds) && rounds >= 5);
 const dir = mkdtempSync(join(tmpdir(), 'cimigraph-bench-'));
-process.env.CIMIGRAPH_HOME = dir;
-const { readRegistry, getGlobalRegistryPath } = await import('../cimigraph/dist/storage/repo-manager.js');
 const db = await openDatabase(process.env.TEST_DATABASE_URL
   ? { DATABASE_URL: process.env.TEST_DATABASE_URL } : { CIMIGRAPH_DRIVER: 'sqlite', CIMIGRAPH_SQLITE: join(dir, 'db.sqlite') });
 const prefix = randomUUID();
@@ -31,9 +29,6 @@ function summary(times) {
 }
 try {
   await migrate(db);
-  writeFileSync(getGlobalRegistryPath(), JSON.stringify(rows.map(row => ({
-    ...row, path: '/repo/' + row.name, storagePath: '/repo/' + row.name + '/.cimigraph',
-  }))));
   await db.transaction(async query => {
     for (let i = 0; i < rows.length; i += 250) {
       const batch = rows.slice(i, i + 250);
@@ -43,14 +38,12 @@ try {
           [graphId, knowledgeBaseId, revision, JSON.stringify(info)]));
     }
   });
-  // Exercise the existing HTTP handler and auth for both paths. Only swap
-  // the metadata lookup. The baseline has no KB field natively, so supply
-  // it in the fixture and filter the registry without any Git subprocesses.
+  // Compare the scoped query with a full scan of the same service metadata.
   const baseline = createApi({
     async query(sql, [id]) {
       assert.match(sql, /FROM cimigraph_graphs WHERE kb_id/);
-      return (await readRegistry()).filter(x => x.knowledgeBaseId === id)
-        .map(({ knowledgeBaseId, graphId, revision, path, storagePath, ...info }) =>
+      return rows.filter(row => row.knowledgeBaseId === id)
+        .map(({ knowledgeBaseId, graphId, revision, ...info }) =>
           ({ kb_id: knowledgeBaseId, graph_id: graphId, revision, metadata: JSON.stringify(info) }));
     },
   }, parseTokens(JSON.stringify([{ token, knowledgeBases: '*', write: false }])));
@@ -77,10 +70,10 @@ try {
       assert.deepEqual(a, b);
       assert.ok(a.items.length);
     }
-    const registry = summary(scan), database = summary(indexed);
-    console.log(JSON.stringify({ size, rounds, driver: db.driver, registry, database,
-      p50Speedup: +(registry.p50ms / database.p50ms).toFixed(2),
-      p95Speedup: +(registry.p95ms / database.p95ms).toFixed(2) }));
+    const inMemoryScan = summary(scan), database = summary(indexed);
+    console.log(JSON.stringify({ size, rounds, driver: db.driver, inMemoryScan, database,
+      p50Speedup: +(inMemoryScan.p50ms / database.p50ms).toFixed(2),
+      p95Speedup: +(inMemoryScan.p95ms / database.p95ms).toFixed(2) }));
   } finally {
     baseline.close();
     api.close();

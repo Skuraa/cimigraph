@@ -13,9 +13,9 @@ export {
   REL_TABLE_NAME,
   REL_TYPES,
   EMBEDDING_TABLE_NAME,
-} from './lbug/schema-constants.js';
-export type { NodeTableName, RelType } from './lbug/schema-constants.js';
-export { escapeCypherString } from './lbug/cypher-escape.js';
+} from './schema/schema-constants.js';
+export type { NodeTableName, RelType } from './schema/schema-constants.js';
+export { escapeCypherString } from './schema/cypher-escape.js';
 
 // Language support
 export { SupportedLanguages } from './languages.js';
@@ -234,17 +234,7 @@ export {
 } from './integrations/resilient-fetch.js';
 export type { ResilientFetchOptions } from './integrations/resilient-fetch.js';
 
-// Understand-Quickly registry integration (opt-in)
-export {
-  UNDERSTAND_QUICKLY_DISPATCH_URL,
-  UNDERSTAND_QUICKLY_EVENT_TYPE,
-  UNDERSTAND_QUICKLY_TOKEN_ENV,
-  buildUqDispatchPayload,
-  isValidOwnerRepo,
-  parseOwnerRepoFromRemote,
-  stripGitSuffix,
-} from './integrations/understand-quickly.js';
-export type { UqDispatchPayload } from './integrations/understand-quickly.js';
+
 
 export type {
   SourcePosition,

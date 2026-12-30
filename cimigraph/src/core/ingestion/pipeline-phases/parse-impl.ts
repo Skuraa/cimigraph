@@ -1378,7 +1378,7 @@ export async function runChunkedParseAndResolve(
       // sample the clock if the gate is on. Computed when either
       // NODE_ENV=development OR the operator passed `--verbose`
       // (CIMIGRAPH_VERBOSE) — the previous `isDev`-only gate meant
-      // operators running `cimigraph analyze --verbose` in production
+      // operators running `CIMIGRAPH_VERBOSE=1` in production
       // never saw the log (M3 from PR #1693 review).
       const chunkStartMs: number | null = verboseThroughputLog ? Date.now() : null;
 
