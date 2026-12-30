@@ -9,7 +9,10 @@ import {
   type PublishedGraph,
 } from './knowledge-base-client';
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.useRealTimers();
+});
 
 it('uses only the local knowledge base route and does not follow redirects', async () => {
   const fetch = vi.fn().mockResolvedValueOnce(Response.json({ items: [], nextCursor: null }));
@@ -279,4 +282,66 @@ it('streams task progress events and resumes from the last event id', async () =
   await expect(
     streamIndexJobEvents('shop', 'j1', '', () => {}, { signal: AbortSignal.abort() }),
   ).rejects.toMatchObject({ name: 'AbortError' });
+});
+
+it('reconnects a dropped stream from the last event id and stops at terminal', async () => {
+  vi.useFakeTimers();
+  const running = {
+    jobId: 'j1',
+    status: 'running',
+    progress: 10,
+  } satisfies Partial<IndexJob> as IndexJob;
+  const done = {
+    jobId: 'j1',
+    status: 'succeeded',
+    progress: 100,
+  } satisfies Partial<IndexJob> as IndexJob;
+  const fetch = vi.fn().mockImplementation(
+    (_url: string, init?: RequestInit) =>
+      new Response(
+        eventStream(
+          fetch.mock.calls.length === 1
+            ? [`id: 10\ndata: ${JSON.stringify(running)}\n\n`] // drops mid-task
+            : [`id: 100\ndata: ${JSON.stringify(done)}\n\n`],
+        ),
+        {
+          headers: { 'content-type': 'text/event-stream' },
+          signal: init?.signal,
+        },
+      ),
+  );
+  vi.stubGlobal('fetch', fetch);
+  const seen: IndexJob[] = [];
+  const controller = await streamIndexJobEvents('shop', 'j1', 'tok', (job) => seen.push(job));
+  await vi.advanceTimersByTimeAsync(20);
+  expect(seen.map((j) => j.status)).toEqual(['running']);
+  await vi.advanceTimersByTimeAsync(2000);
+  expect(fetch).toHaveBeenCalledTimes(2);
+  expect(fetch.mock.calls[1][1].headers['Last-Event-ID']).toBe('10');
+  expect(seen.map((j) => j.status)).toEqual(['running', 'succeeded']);
+  await vi.advanceTimersByTimeAsync(30000);
+  expect(fetch).toHaveBeenCalledTimes(2); // the terminal event ends resubscription
+  controller.abort();
+});
+
+it('stops reconnecting when the subscriber aborts during the backoff', async () => {
+  vi.useFakeTimers();
+  const running = {
+    jobId: 'j1',
+    status: 'running',
+    progress: 10,
+  } satisfies Partial<IndexJob> as IndexJob;
+  const fetch = vi.fn().mockImplementation(
+    (_url: string, init?: RequestInit) =>
+      new Response(eventStream([`id: 10\ndata: ${JSON.stringify(running)}\n\n`]), {
+        headers: { 'content-type': 'text/event-stream' },
+        signal: init?.signal,
+      }),
+  );
+  vi.stubGlobal('fetch', fetch);
+  const controller = await streamIndexJobEvents('shop', 'j1', 'tok', () => {});
+  await vi.advanceTimersByTimeAsync(20);
+  controller.abort();
+  await vi.advanceTimersByTimeAsync(10000);
+  expect(fetch).toHaveBeenCalledTimes(1);
 });

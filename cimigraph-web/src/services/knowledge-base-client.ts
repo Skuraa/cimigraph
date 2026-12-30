@@ -386,8 +386,11 @@ export function createKnowledgeBaseClient(knowledgeBaseId: string, token = '') {
 
 /**
  * Server-sent progress for one index task. Any replica can serve the stream;
- * `lastEventId` resumes after a dropped connection. Returns the request's
- * AbortController so a view switch tears the stream down immediately.
+ * `lastEventId` resumes after a dropped connection, and a stream that drops
+ * before the task finishes is resubscribed from the last seen event id with
+ * capped backoff (the console's poll covers longer outages). Returns the
+ * request's AbortController so a view switch tears the stream down
+ * immediately.
  */
 export async function streamIndexJobEvents(
   knowledgeBaseId: string,
@@ -399,46 +402,75 @@ export async function streamIndexJobEvents(
   signal?.throwIfAborted();
   const controller = new AbortController();
   signal?.addEventListener('abort', () => controller.abort(), { once: true });
-  const response = await fetch(
-    `/api/v1/knowledge-bases/${segment(knowledgeBaseId)}/index-jobs/${segment(jobId)}/events`,
-    {
-      headers: {
-        Accept: 'text/event-stream',
-        ...(token.trim() ? { Authorization: 'Bearer ' + token.trim() } : {}),
-        ...(lastEventId ? { 'Last-Event-ID': lastEventId } : {}),
+  let lastId = lastEventId;
+  const openStream = async () => {
+    const response = await fetch(
+      `/api/v1/knowledge-bases/${segment(knowledgeBaseId)}/index-jobs/${segment(jobId)}/events`,
+      {
+        headers: {
+          Accept: 'text/event-stream',
+          ...(token.trim() ? { Authorization: 'Bearer ' + token.trim() } : {}),
+          ...(lastId !== undefined ? { 'Last-Event-ID': lastId } : {}),
+        },
+        redirect: 'error',
+        signal: controller.signal,
       },
-      redirect: 'error',
-      signal: controller.signal,
-    },
-  );
-  if (!response.ok || !response.headers.get('content-type')?.includes('text/event-stream')) {
-    controller.abort();
-    throw new KnowledgeBaseError(response.ok ? 502 : response.status, 'Progress stream failed');
-  }
-  if (!response.body) {
-    controller.abort();
-    throw new KnowledgeBaseError(502, 'Progress stream failed');
-  }
-  const reader = response.body.getReader();
-  const decoder = new TextDecoder();
-  let buffer = '';
+    );
+    if (!response.ok || !response.headers.get('content-type')?.includes('text/event-stream')) {
+      controller.abort(); // release the subscriber-signal listener on setup failure
+      throw new KnowledgeBaseError(response.ok ? 502 : response.status, 'Progress stream failed');
+    }
+    if (!response.body) {
+      controller.abort();
+      throw new KnowledgeBaseError(502, 'Progress stream failed');
+    }
+    return response.body.getReader();
+  };
+  let reader = await openStream(); // setup failures surface to the subscriber
   (async () => {
-    try {
+    let buffer = '';
+    let terminal = false;
+    let attempts = 0;
+    const drain = async () => {
+      const decoder = new TextDecoder();
       for (;;) {
         const { done, value } = await reader.read();
-        if (done) break;
+        if (done) return;
         buffer += decoder.decode(value, { stream: true });
         let boundary;
         while ((boundary = buffer.indexOf('\n\n')) !== -1) {
           const frame = buffer.slice(0, boundary);
           buffer = buffer.slice(boundary + 2);
+          const id = frame.split('\n').find((line) => line.startsWith('id:'));
+          if (id) lastId = id.slice(3).trim();
           const data = frame
             .split('\n')
             .filter((line) => line.startsWith('data:'))
             .map((line) => line.slice(5).trim())
             .join('\n');
-          if (data) onEvent(JSON.parse(data) as IndexJob);
+          if (data) {
+            let job: IndexJob;
+            try {
+              job = JSON.parse(data) as IndexJob;
+            } catch {
+              return; // treat a malformed frame like a dropped connection
+            }
+            if ((TERMINAL_JOB_STATUS as readonly string[]).includes(job.status)) terminal = true;
+            attempts = 0; // progress resets the reconnect budget
+            onEvent(job);
+          }
         }
+      }
+    };
+    try {
+      while (!terminal && !controller.signal.aborted) {
+        await drain();
+        if (terminal || controller.signal.aborted) return;
+        if (++attempts > 5) return;
+        await new Promise((resolve) => setTimeout(resolve, Math.min(8000, 500 * 2 ** attempts)));
+        if (controller.signal.aborted) return;
+        buffer = '';
+        reader = await openStream(); // a failed resubscribe ends quietly
       }
     } catch {
       /* the controller aborts on teardown; a dropped stream is not an error */
