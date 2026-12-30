@@ -32,6 +32,13 @@ node mcp-adapter/src/index.js     # stdio MCP 服务器
 
 异步大图分析另有 `impact_report_create/read/cancel`（映射 `POST/GET/DELETE .../impact-jobs`，read 权限）。
 
+### 入参声明与副作用标注
+
+- `impact/context/callers/callees/trace` 必填 `graphId`。报告创建走知识库级路由，`graphId` 可选。按名称或 UID 定位符号时，可同时提供 `target` 与一种 UID 拼写，但 `targetUid` 和 `target_uid` 不可同时提供。投影 `trace` 与单快照 `native_trace` 均要求起点和终点。
+- `native_*` 工具按引擎契约声明必填业务参数（如 `query.search_query`、`impact.direction`、`grep.pattern`、`read_file.path`、`detect_changes.base_ref`、`rename_preview.new_name`、`pdg_query.target+mode`），其余可选参数透传、由服务端复验；`repo`/`worktree`/`dry_run` 等选择器始终被服务端拒绝。
+- MCP 注解如实反映副作用：全部查询与 `native_*` 为 `readOnlyHint: true`；`impact_report_create` 为非只读、非破坏、非幂等；`impact_report_cancel` 为非只读、破坏性、幂等（终态任务的 DELETE 是只读空操作）。
+- 自测含用 SDK 同款 Ajv 编译全部已发布 schema 的用例：无参工具保持可调用（不出现匹配任何输入的空 `anyOf`），缺业务参数、单端 trace、重复别名在客户端侧即被拒绝，而非事后 400。
+
 ### 旧 Web 入口（基线 26 条，`cimigraph/src/server/api.ts`）
 
 | 旧入口 | 目标 | 状态 |

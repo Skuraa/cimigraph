@@ -74,6 +74,95 @@ test('the tool table maps every projection and native operation', () => {
   assert.equal(names.filter((n) => n === 'native_rename' || n === 'native_cypher').length, 0);
 });
 
+test('advertised schemas accept complete requests and reject missing business inputs', async () => {
+  // Compile every advertised schema the way SDK clients do; a malformed
+  // schema (empty anyOf, one-ended trace, duplicate aliases) must fail here,
+  // not as a 400 after the client already sent the call.
+  const { AjvJsonSchemaValidator } = await import('@modelcontextprotocol/sdk/validation/ajv');
+  const validator = new AjvJsonSchemaValidator();
+  const schemas = new Map(TOOLS.map((t) => [t.name, validator.getValidator(t.inputSchema)]));
+  const valid = (name, args) => schemas.get(name)(args).valid;
+  const graph = { graphId: 'orders' };
+  for (const name of ['impact', 'context', 'callers', 'callees']) {
+    assert.equal(valid(name, { target: 'pay' }), false, name + ' requires graphId');
+    assert.equal(valid(name, graph), false, name + ' requires a target');
+    assert.equal(valid(name, { ...graph, target: 'pay' }), true, name);
+    assert.equal(valid(name, { ...graph, target_uid: 'pay' }), true, name + ' snake alias');
+    assert.equal(valid(name, { ...graph, target: 'pay', targetUid: 'pay' }), true, name);
+    // The HTTP API answers "Duplicate target UID" when two spellings combine.
+    assert.equal(valid(name, { ...graph, targetUid: 'pay', target_uid: 'pay' }), false, name);
+  }
+  // Report creation posts to the knowledge-base route; the target may resolve
+  // knowledge-base wide, so graphId stays optional there — unlike the tools above.
+  assert.equal(valid('impact_report_create', { target: 'pay' }), true, 'report accepts kb scope');
+  assert.equal(valid('impact_report_create', {}), false, 'report requires a target');
+  assert.equal(valid('impact_report_create', { targetUid: 'pay', target_uid: 'pay' }), false);
+  assert.equal(valid('trace', { ...graph, from: 'send' }), false, 'trace needs both ends');
+  assert.equal(valid('trace', { ...graph, toUid: 'pay' }), false, 'trace needs both ends');
+  assert.equal(valid('trace', { ...graph, from: 'send', toUid: 'pay' }), true, 'trace');
+  assert.equal(valid('context', { ...graph, target: 'pay', relationTypes: [] }), false);
+  assert.equal(valid('list_graphs', {}), true, 'no-argument schemas stay permissive');
+  assert.equal(valid('symbols_search', { query: 'pay' }), true);
+  for (const name of [
+    'native_explain',
+    'native_route_map',
+    'native_tool_map',
+    'native_shape_check',
+    'native_check',
+  ])
+    assert.equal(valid(name, graph), true, name + ' needs no business arguments');
+  assert.equal(valid('native_trace', { ...graph, from: 'send' }), false);
+  assert.equal(valid('native_impact', { ...graph, direction: 'upstream' }), false);
+  assert.equal(valid('native_rename_preview', { ...graph, new_name: 'charge' }), false);
+  for (const [name, args] of Object.entries({
+    native_query: { search_query: 'pay' },
+    native_impact: { direction: 'upstream', target_uid: 'pay' },
+    native_context: { uid: 'pay' },
+    native_trace: { from_uid: 'send', to: 'pay' },
+    native_api_impact: { file: 'pay.ts' },
+    native_pdg_query: { target: 'pay', mode: 'flows' },
+    native_read_file: { path: 'pay.ts' },
+    native_grep: { pattern: 'pay' },
+    native_detect_changes: { base_ref: 'ABCd1234' },
+    native_rename_preview: { symbol_uid: 'pay', new_name: 'charge' },
+  })) {
+    assert.equal(valid(name, graph), false, name + ' requires business inputs');
+    assert.equal(valid(name, { ...graph, ...args }), true, name);
+  }
+});
+
+test('mutating report tools are not advertised as read-only', async () => {
+  const { Client } = await import('@modelcontextprotocol/sdk/client/index.js');
+  const { StdioClientTransport } = await import('@modelcontextprotocol/sdk/client/stdio.js');
+  const transport = new StdioClientTransport({
+    command: process.execPath,
+    args: [join(import.meta.dirname, '..', 'src', 'index.js')],
+    env: {
+      ...process.env,
+      CIMIGRAPH_API_URL: 'http://127.0.0.1:' + api.address().port,
+      CIMIGRAPH_API_TOKEN: token,
+      CIMIGRAPH_KB: kb,
+    },
+    stderr: 'ignore',
+  });
+  const mcp = new Client({ name: 'adapter-annotations', version: '1.0.0' });
+  await mcp.connect(transport);
+  try {
+    const { tools } = await mcp.listTools();
+    const byName = new Map(tools.map((t) => [t.name, t.annotations]));
+    assert.equal(byName.get('symbols_search').readOnlyHint, true);
+    assert.equal(byName.get('native_grep').readOnlyHint, true);
+    const create = byName.get('impact_report_create');
+    assert.equal(create.readOnlyHint, false);
+    assert.equal(create.destructiveHint, false);
+    const cancel = byName.get('impact_report_cancel');
+    assert.equal(cancel.readOnlyHint, false);
+    assert.equal(cancel.destructiveHint, true);
+  } finally {
+    await mcp.close();
+  }
+});
+
 test('read tools answer from the HTTP API', async () => {
   const listed = JSON.parse((await dispatchTool(client, 'list_graphs')).content[0].text);
   assert.equal(listed.items[0].graphId, 'orders');

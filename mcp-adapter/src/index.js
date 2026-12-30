@@ -28,9 +28,11 @@ export function buildServer(client) {
     {
       capabilities: { tools: {}, resources: {} },
       instructions:
-        'Read-only access to published cimigraph knowledge-base graphs. Tools named ' +
+        'Read-mostly access to published cimigraph knowledge-base graphs. Tools named ' +
         'native_* require an engine-permission token and run on published snapshots. ' +
-        'The adapter adds no capabilities beyond the public HTTP API.',
+        'impact_report_create and impact_report_cancel change asynchronous report state; ' +
+        'everything else is read-only. The adapter adds no capabilities beyond the ' +
+        'public HTTP API.',
     },
   );
   server.setRequestHandler(ListToolsRequestSchema, async () => ({
@@ -38,7 +40,12 @@ export function buildServer(client) {
       name: tool.name,
       description: tool.description,
       inputSchema: tool.inputSchema,
-      annotations: { readOnlyHint: true },
+      annotations:
+        tool.mutating === 'create'
+          ? { readOnlyHint: false, destructiveHint: false, idempotentHint: false }
+          : tool.mutating === 'cancel'
+            ? { readOnlyHint: false, destructiveHint: true, idempotentHint: true }
+            : { readOnlyHint: true },
     })),
   }));
   server.setRequestHandler(CallToolRequestSchema, async (request) => {
