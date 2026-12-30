@@ -53,6 +53,42 @@ function boot(fetch: ReturnType<typeof vi.fn>) {
   fireEvent.click(screen.getByText('加载图谱'));
 }
 
+it('does not wait for a knowledge-base summary before browsing or searching', async () => {
+  let finishSummary!: (value: Response) => void;
+  const fetch = vi.fn().mockImplementation((url: string) => {
+    if (url.includes('/graphs?')) return Response.json({ items: [big], nextCursor: null });
+    if (url.endsWith('/summary')) {
+      return new Promise<Response>((resolve) => {
+        finishSummary = resolve;
+      });
+    }
+    if (url.endsWith('/symbols/search'))
+      return Response.json({
+        snapshot: big.revision,
+        items: [{ ...symbol, graphId: big.graphId, revision: big.revision }],
+        hasMore: false,
+      });
+    if (url.endsWith('/communities'))
+      return Response.json({ snapshot: big.revision, items: [], hasMore: false });
+    throw new Error('unexpected ' + url);
+  });
+  boot(fetch);
+  const graphButton = await screen.findByRole('button', { name: /^big/ });
+  expect(fetch.mock.calls.some(([url]) => url.endsWith('/summary'))).toBe(false);
+  fireEvent.click(graphButton);
+  const request = fetch.mock.calls.find(([url]) => url.endsWith('/summary'));
+  expect(JSON.parse(String(request?.[1]?.body))).toMatchObject({
+    graphId: big.graphId,
+    revision: big.revision,
+  });
+  fireEvent.change(screen.getByPlaceholderText('符号名'), { target: { value: 'pay' } });
+  fireEvent.click(screen.getByText('搜索符号'));
+  expect(await screen.findByText('pay.ts · Method')).toBeTruthy();
+  finishSummary(Response.json({ error: 'summary unavailable' }, { status: 503 }));
+  await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
+  expect(screen.getByText('pay.ts · Method')).toBeTruthy();
+});
+
 it('loads whole small graphs from the published pages', async () => {
   const fetch = vi.fn().mockImplementation((url: string) => {
     if (url.includes('/graphs?')) return Response.json({ items: [small, big], nextCursor: null });
