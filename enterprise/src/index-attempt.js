@@ -107,6 +107,7 @@ async function execute(db, job, home) {
   const ref = 'refs/heads/' + branch;
   if (
     verified &&
+    old.completeFileManifest &&
     git('ls-remote', '--refs', '--', mirror || url, ref).split('\t')[0] === old.lastCommit
   ) {
     const commit = old.lastCommit;
@@ -190,6 +191,7 @@ async function execute(db, job, home) {
       snapshotId: job.owner,
       sourceId: job.source_id,
       fromIndex: true,
+      trackedPaths: entries.filter(Boolean).map((entry) => entry.slice(entry.indexOf('\t') + 1)),
       timings,
       async onPublish(q, revision) {
         // If another worker reclaimed this job, roll back the pointer switch or delta with the job update.

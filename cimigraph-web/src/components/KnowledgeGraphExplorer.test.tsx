@@ -805,3 +805,18 @@ it('drops community listings from a different graph revision', async () => {
   );
   expect(screen.queryByText(/payments/)).toBeNull();
 });
+
+it('keeps oversized maps in local exploration without downloading graph pages', async () => {
+  const graph = { ...big, stats: { nodes: 100000, edges: 500001 } };
+  const fetch = vi.fn().mockImplementation((url: string) => {
+    if (url.includes('/graphs?')) return Response.json({ items: [graph], nextCursor: null });
+    if (url.includes('/communities')) return Response.json({ snapshot: big.revision, items: [] });
+    return summary();
+  });
+  boot(fetch);
+  fireEvent.click(await screen.findByText('big'));
+  const button = await screen.findByRole('button', { name: '加载全图' });
+  expect(button.hasAttribute('disabled')).toBe(true);
+  expect(screen.getByText('搜索符号')).toBeTruthy();
+  expect(fetch.mock.calls.some(([url]) => url.includes('/pages/'))).toBe(false);
+});

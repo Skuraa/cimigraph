@@ -128,6 +128,8 @@ test(
       (await graphResult('/impact', { target: 'discount' })).byDepth[1][0].name;
     const sourceText = async (revision) =>
       (await graphResult('/tools/read_file', { path: 'order.ts', revision })).result.content;
+    writeFileSync(join(repo, 'README.md'), '# Orders\n');
+    git('add', 'README.md');
     const firstSha = commit('oldPrice');
     const first = await client.submit('bind', gitUrl, branch);
     const progress = await viaGateway(
@@ -163,6 +165,12 @@ test(
     assert.equal((await second.status(queued.jobId)).status, 'succeeded');
     const original = await read();
     assert.equal(original.lastCommit, firstSha);
+    const directory = await graphResult('/tree?revision=' + original.revision);
+    assert.equal(directory.complete, true);
+    assert.deepEqual(directory.items, [
+      { path: 'README.md', type: 'file' },
+      { path: 'order.ts', type: 'file' },
+    ]);
     assert.equal(await caller(), 'oldPrice');
     assert.match(await sourceText(original.revision), /oldPrice/);
     const updatedSha = commit('newPrice');
