@@ -33,7 +33,7 @@ export async function nativeQuery(
   kb,
   op,
   body,
-  { worker = new URL('./native-worker.js', import.meta.url) } = {},
+  { worker = new URL('./native-worker.js', import.meta.url), forkWorker = fork } = {},
 ) {
   if (!operations.has(op)) throw new ApiError(404, 'Unknown read operation');
   const { graphId, revision, ...args } = body;
@@ -60,7 +60,7 @@ export async function nativeQuery(
     });
     home = await mkdtemp(join(tmpdir(), 'cimigraph-http-'));
     result = await new Promise((resolve, reject) => {
-      const child = fork(worker, [], {
+      const child = forkWorker(worker, [], {
         cwd: path,
         env: {
           PATH: process.env.PATH,
@@ -95,8 +95,8 @@ export async function nativeQuery(
     });
   } finally {
     active--;
-    // Best effort: a lease that is not released here expires on its own. It
-    // outlives the worker, which is killed after 30 seconds.
+    // Best effort. The worker has answered, failed, or been sent SIGKILL at the
+    // 30 second limit; a lease that is not released here expires on its own.
     if (reader) await reads.release(graph.snapshotId, reader).catch(() => {});
     if (home) await rm(home, { recursive: true, force: true });
   }

@@ -1,4 +1,5 @@
 import { test } from 'node:test';
+import { EventEmitter } from 'node:events';
 import { strict as assert } from 'node:assert';
 import { randomUUID } from 'node:crypto';
 import { existsSync, mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
@@ -34,7 +35,7 @@ for (const driver of ['sqlite', 'postgres'])
         id = randomUUID(),
         sourceId = randomUUID();
       const root = mkdtempSync(join(tmpdir(), 'cimigraph-snapshots-'));
-      const snapshots = Array.from({ length: 12 }, () => randomUUID());
+      const snapshots = Array.from({ length: 13 }, () => randomUUID());
       for (const snapshot of snapshots) mkdirSync(join(root, snapshot));
       process.env.CIMIGRAPH_SNAPSHOT_ROOT = root;
       const db = await openDatabase(opts);
@@ -277,6 +278,47 @@ for (const driver of ['sqlite', 'postgres'])
           assert.deepEqual(await prune(), [snapshot]);
           await jobs.reclaimed(snapshot);
           assert.deepEqual(await prune(), []);
+        },
+      );
+
+      await t.test(
+        'a timed-out worker retains its lease until it closes',
+        { timeout: 5000 },
+        async (t) => {
+          const snapshot = snapshots[12];
+          await publish(snapshot);
+          const sent = Promise.withResolvers();
+          let signal;
+          const child = Object.assign(new EventEmitter(), {
+            send: () => sent.resolve(),
+            kill: (value) => {
+              signal = value;
+            },
+          });
+          t.mock.timers.enable({ apis: ['setTimeout'] });
+          const result = nativeQuery(
+            store,
+            reads,
+            kb,
+            'read_file',
+            { graphId: id },
+            {
+              forkWorker: () => child,
+            },
+          );
+          const rejected = assert.rejects(result, { status: 504, message: 'Analysis timeout' });
+          rejected.catch(() => {});
+          try {
+            await Promise.race([sent.promise, result]);
+            t.mock.timers.tick(30000);
+            await rejected;
+            assert.equal(signal, 'SIGKILL');
+            assert.equal(await leases(snapshot), 1);
+          } finally {
+            child.emit('close');
+            t.mock.timers.reset();
+          }
+          await until(async () => (await leases(snapshot)) === 0);
         },
       );
 
