@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: cimigraph 知识库图谱 API
-  version: 1.4.0
+  version: 1.5.0
 security:
   - bearer: []
 paths:
@@ -316,6 +316,47 @@ paths:
                     items: { type: object }
                   labels: { type: object, additionalProperties: { type: integer } }
                   relations: { type: object, additionalProperties: { type: integer } }
+  /api/v1/knowledge-bases/{knowledgeBaseId}/communities:
+    parameters:
+      - $ref: '#/components/parameters/kb'
+    post:
+      operationId: knowledgeBaseCommunities
+      tags: [Queries]
+      summary: 引擎社区列表（大图首屏）；按名称排序，成员经 neighbors 以 MEMBER_OF 展开
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CommunitiesRequest' }
+      responses:
+        '200':
+          description: 当前已发布的社区（含规模与凝聚度）
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Communities' }
+        '409': { $ref: '#/components/responses/Error' }
+  /api/v1/knowledge-bases/{knowledgeBaseId}/graphs/{graphId}/communities:
+    parameters:
+      - $ref: '#/components/parameters/kb'
+      - $ref: '#/components/parameters/id'
+    post:
+      operationId: graphCommunities
+      tags: [Queries]
+      summary: 限定图谱的社区列表
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CommunitiesRequest' }
+      responses:
+        '200':
+          description: 同知识库社区，限定该图谱
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Communities' }
+        '409': { $ref: '#/components/responses/Error' }
   /api/v1/knowledge-bases/{knowledgeBaseId}/neighbors:
     parameters:
       - $ref: '#/components/parameters/kb'
@@ -1019,6 +1060,33 @@ components:
               node: { $ref: '#/components/schemas/Symbol' }
         truncated: { type: boolean }
         nextOffset: { type: integer, nullable: true, description: 无下一页或超过最大偏移量时为 null }
+    CommunitiesRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        graphId: { $ref: '#/components/schemas/Id' }
+        revision: { type: string, format: uuid }
+        snapshot: { type: string }
+        limit: { type: integer, minimum: 1, maximum: 200, default: 30 }
+        offset: { type: integer, minimum: 0, maximum: 100000 }
+    Communities:
+      type: object
+      required: [snapshot, items, hasMore]
+      properties:
+        snapshot: { type: string }
+        items:
+          type: array
+          items:
+            type: object
+            required: [graphId, revision, id, name]
+            properties:
+              graphId: { $ref: '#/components/schemas/Id' }
+              revision: { type: string, format: uuid }
+              id: { type: string }
+              name: { type: string, description: heuristicLabel 优先，缺省回退名称或 ID }
+              symbolCount: { type: integer }
+              cohesion: { type: number }
+        hasMore: { type: boolean }
     ContextRequest:
       type: object
       additionalProperties: false

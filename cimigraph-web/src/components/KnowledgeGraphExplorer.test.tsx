@@ -175,6 +175,12 @@ it('falls back to incremental browsing if published records exceed the stated bu
   const fetch = vi.fn().mockImplementation((url: string) => {
     if (url.includes('/graphs?')) return Response.json({ items: [small] });
     if (url.endsWith('/summary')) return summary();
+    if (url.endsWith('/communities'))
+      return Response.json({
+        snapshot: small.revision,
+        hasMore: false,
+        items: [{ graphId: 'small', revision: small.revision, id: 'comm-1', name: 'pricing' }],
+      });
     if (url.includes('/pages/0'))
       return Response.json(
         Array.from({ length: 2001 }, (_, i) => ({
@@ -189,6 +195,8 @@ it('falls back to incremental browsing if published records exceed the stated bu
   expect(await screen.findByText(/超过整图预算/)).toBeTruthy();
   expect(screen.queryByTestId('canvas')).toBeNull();
   expect(screen.getByPlaceholderText('符号名')).toBeTruthy();
+  // The 413 fallback gets the same first screen as pre-flight incremental mode.
+  expect(await screen.findByText(/社区 pricing/)).toBeTruthy();
 });
 
 it('rejects search results from a different graph revision', async () => {
@@ -484,4 +492,84 @@ it('applies test-code and relation filters to expansions server-side', async () 
   expect(await screen.findByText(/→ CALLS · send/)).toBeTruthy();
   expect(bodies[2]).toMatchObject({ includeTests: true, relationTypes: ['CONTAINS'] });
   expect(bodies).toHaveLength(3);
+});
+
+it('offers engine communities on the first screen and expands their members', async () => {
+  const fetch = vi.fn().mockImplementation((url: string, init?: RequestInit) => {
+    if (url.includes('/graphs?')) return Response.json({ items: [big], nextCursor: null });
+    if (url.endsWith('/summary')) return summary();
+    if (url.endsWith('/communities')) {
+      expect(JSON.parse(String(init?.body))).toMatchObject({
+        graphId: 'big',
+        revision: big.revision,
+        limit: 50,
+      });
+      return Response.json({
+        snapshot: big.revision,
+        hasMore: false,
+        items: [
+          {
+            graphId: 'big',
+            revision: big.revision,
+            id: 'comm-1',
+            name: 'payments',
+            symbolCount: 12,
+          },
+        ],
+      });
+    }
+    if (url.endsWith('/neighbors'))
+      return Response.json({
+        snapshot: big.revision,
+        anchor: {
+          graphId: 'big',
+          revision: big.revision,
+          id: 'comm-1',
+          name: 'payments',
+          kind: 'Community',
+        },
+        truncated: false,
+        nextOffset: null,
+        edges: [
+          {
+            type: 'MEMBER_OF',
+            direction: 'in',
+            confidence: 1,
+            node: {
+              ...symbol,
+              graphId: 'big',
+              revision: big.revision,
+              id: 'delivery',
+              name: 'delivery',
+            },
+          },
+        ],
+      });
+    throw new Error('unexpected ' + url);
+  });
+  boot(fetch);
+  fireEvent.click(await screen.findByText('big'));
+  fireEvent.click(await screen.findByText(/payments · 12/));
+  expect(await screen.findByText(/← MEMBER_OF · delivery/)).toBeTruthy();
+  expect(screen.getByTestId('canvas')).toBeTruthy();
+});
+
+it('drops community listings from a different graph revision', async () => {
+  const fetch = vi.fn().mockImplementation((url: string) => {
+    if (url.includes('/graphs?')) return Response.json({ items: [big], nextCursor: null });
+    if (url.endsWith('/summary')) return summary();
+    if (url.endsWith('/communities'))
+      return Response.json({
+        snapshot: small.revision,
+        hasMore: false,
+        items: [{ graphId: 'small', revision: small.revision, id: 'comm-1', name: 'payments' }],
+      });
+    throw new Error('unexpected ' + url);
+  });
+  boot(fetch);
+  fireEvent.click(await screen.findByText('big'));
+  await waitFor(() =>
+    expect(fetch).toHaveBeenCalledWith(expect.stringContaining('/communities'), expect.anything()),
+  );
+  expect(screen.queryByText(/payments/)).toBeNull();
 });

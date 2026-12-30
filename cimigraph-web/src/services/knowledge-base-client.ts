@@ -186,6 +186,15 @@ export interface NeighborHood {
   truncated: boolean;
   nextOffset: number | null;
 }
+/** Engine-computed community for the large-graph first screen (W03). */
+export interface CommunityItem {
+  graphId: string;
+  revision: string;
+  id: string;
+  name: string;
+  symbolCount?: number;
+  cohesion?: number;
+}
 
 /** Same-origin, scoped client. Deliberately accepts neither arbitrary routes nor a base URL. */
 export function createKnowledgeBaseClient(knowledgeBaseId: string, token = '') {
@@ -264,6 +273,14 @@ export function createKnowledgeBaseClient(knowledgeBaseId: string, token = '') {
     },
     summary(signal?: AbortSignal) {
       return request<GraphSummary>('/summary', 'POST', signal, {});
+    },
+    communities(body: Scope & ProjectionPage, signal?: AbortSignal) {
+      return request<{ snapshot: string; items: CommunityItem[]; hasMore: boolean }>(
+        '/communities',
+        'POST',
+        signal,
+        body,
+      );
     },
     neighbors(
       body: Scope &

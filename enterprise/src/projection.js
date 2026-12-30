@@ -53,9 +53,25 @@ export async function project(query, graph, records, fromIndex = false) {
   for (const { type, data: d } of records) {
     if (type === 'node') {
       const p = d.properties || {};
-      const name = String(p.name || d.name || d.id),
+      const name = String(p.name || d.name || p.heuristicLabel || d.heuristicLabel || d.id),
         filePath = String(p.filePath || d.filePath || '');
       const line = (v) => (Number.isSafeInteger(v) ? v + (fromIndex ? 1 : 0) : undefined);
+      // Communities keep their engine attributes so the read API can list
+      // them with names and sizes instead of opaque ids.
+      const community =
+        d.label === 'Community'
+          ? {
+              ...((p.heuristicLabel ?? d.heuristicLabel)
+                ? { heuristicLabel: String(p.heuristicLabel ?? d.heuristicLabel) }
+                : {}),
+              ...(Number.isFinite(p.symbolCount ?? d.symbolCount)
+                ? { symbolCount: p.symbolCount ?? d.symbolCount }
+                : {}),
+              ...(Number.isFinite(p.cohesion ?? d.cohesion)
+                ? { cohesion: p.cohesion ?? d.cohesion }
+                : {}),
+            }
+          : {};
       const node = {
         id: d.id,
         name,
@@ -67,6 +83,7 @@ export async function project(query, graph, records, fromIndex = false) {
           p.className ??
           d.className ??
           (d.label === 'Method' ? d.id.split(':').at(-1).split('.').at(-2) : undefined),
+        ...community,
       };
       nodes.push([
         graph,

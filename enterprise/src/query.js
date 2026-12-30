@@ -49,6 +49,7 @@ const traceFields = ['from', 'fromUid', 'fromFile', 'to', 'toUid', 'toFile', 'to
 const fields = {
   'symbols/search': ['query', 'kind', 'filePath', 'exact'],
   summary: [],
+  communities: [],
   neighbors: ['uid', 'relationTypes'],
   impact: [...identity, ...options],
   context: [...identity, 'relationTypes', 'crossRepository'],
@@ -478,7 +479,31 @@ export async function graphQuery(db, kb, op, b, resolveOnly = false) {
           };
         }
         // Read-only inventory for graph browsing: label/relation totals (W03 first
-        // screen) and one-hop expansion around a known node id (on-demand loading).
+        // screen), the engine's communities, and one-hop expansion around a
+        // known node id (on-demand loading).
+        if (op === 'communities') {
+          const { items, hasMore } = await find(
+            query,
+            kb,
+            { graphId: b.graphId, kind: 'Community' },
+            b.limit ?? 30,
+            b.offset ?? 0,
+          );
+          return {
+            ...base,
+            hasMore,
+            items: items.map(
+              ({ graphId, revision, id, name, heuristicLabel, symbolCount, cohesion }) => ({
+                graphId,
+                revision,
+                id,
+                name: heuristicLabel ?? name ?? id,
+                ...(Number.isFinite(symbolCount) ? { symbolCount } : {}),
+                ...(Number.isFinite(cohesion) ? { cohesion } : {}),
+              }),
+            ),
+          };
+        }
         if (op === 'summary') {
           const scope = ['g.kb_id=?'],
             values = [kb];

@@ -13,6 +13,12 @@ const node = (id, name, extra = {}) => ({
   properties: { name, filePath: id + '.ts', ...extra },
 });
 const calls = (sourceId, targetId) => ({ sourceId, targetId, type: 'CALLS', confidence: 0.85 });
+const member = (sourceId, targetId) => ({ sourceId, targetId, type: 'MEMBER_OF', confidence: 0.9 });
+const community = (id, heuristicLabel, symbolCount) => ({
+  id,
+  label: 'Community',
+  properties: { heuristicLabel, symbolCount, cohesion: 0.5 },
+});
 const order = {
   name: 'order',
   nodes: [
@@ -22,6 +28,7 @@ const order = {
     node('checkout', 'checkout'),
     node('control', 'submitOrder'),
     node('unit', 'testDiscount', { filePath: 'test/discount.test.ts' }),
+    community('comm-a', 'payments', 3),
   ],
   relationships: [
     calls('price', 'discount'),
@@ -30,12 +37,13 @@ const order = {
     calls('price', 'discount'),
     calls('unit', 'discount'),
     calls('discount', 'control'),
+    member('delivery', 'comm-a'),
   ],
 };
 const client = {
   name: 'client',
-  nodes: [node('submit', 'submit'), node('price', 'cart')],
-  relationships: [calls('price', 'submit')],
+  nodes: [node('submit', 'submit'), node('price', 'cart'), community('comm-b', 'billing', 2)],
+  relationships: [calls('price', 'submit'), member('submit', 'comm-b')],
 };
 
 for (const driver of ['sqlite', 'postgres'])
@@ -112,14 +120,16 @@ for (const driver of ['sqlite', 'postgres'])
         const kbSummary = await request(kb + '/summary', {});
         assert.deepEqual(
           Object.fromEntries(kbSummary.graphs.map((g) => [g.graphId, [g.nodes, g.edges]])),
-          { [a]: [6, 6], [b]: [2, 1] },
+          { [a]: [7, 7], [b]: [3, 2] },
         );
         assert.equal(kbSummary.labels.Method, 8);
         assert.equal(kbSummary.relations.CALLS, 7);
+        assert.equal(kbSummary.labels.Community, 2);
+        assert.equal(kbSummary.relations.MEMBER_OF, 2);
         const scoped = await request(path + '/summary', {});
         assert.equal(scoped.snapshot, first.revision);
         assert.deepEqual(scoped.graphs, [
-          { graphId: a, revision: first.revision, nodes: 6, edges: 6 },
+          { graphId: a, revision: first.revision, nodes: 7, edges: 7 },
         ]);
         assert.equal(scoped.labels.Method, 6);
         await request(path + '/summary', { surprise: 1 }, 400);
@@ -156,6 +166,41 @@ for (const driver of ['sqlite', 'postgres'])
         );
         await request(path + '/neighbors', { uid: 'missing' }, 404);
         await request(path + '/neighbors', {}, 400);
+      });
+      await t.test('lists published communities for the first screen', async () => {
+        const list = await request(kb + '/communities', {});
+        assert.equal(list.hasMore, false);
+        assert.deepEqual(list.items.map((c) => c.name).sort(), ['billing', 'payments']);
+        const payments = list.items.find((c) => c.name === 'payments');
+        assert.equal(payments.graphId, a);
+        assert.equal(payments.revision, first.revision);
+        assert.equal(payments.symbolCount, 3);
+        assert.equal(payments.cohesion, 0.5);
+        const scoped = await request(path + '/communities', {});
+        assert.deepEqual(
+          scoped.items.map((c) => c.name),
+          ['payments'],
+        );
+        const pageOne = await request(kb + '/communities', { limit: 1 });
+        assert.equal(pageOne.hasMore, true);
+        const pageTwo = await request(kb + '/communities', { limit: 1, offset: 1 });
+        assert.equal(pageTwo.hasMore, false);
+        assert.deepEqual(
+          [...pageOne.items, ...pageTwo.items].map((c) => c.id).sort(),
+          list.items.map((c) => c.id).sort(),
+        );
+        await request(path + '/communities', { revision: second.revision }, 409);
+        await request(path + '/communities', { limit: 0 }, 400);
+        await request(path + '/communities', { surprise: 1 }, 400);
+        const members = await request(path + '/neighbors', {
+          uid: 'comm-a',
+          relationTypes: ['MEMBER_OF'],
+        });
+        assert.equal(members.anchor.name, 'payments');
+        assert.deepEqual(
+          members.edges.map((e) => [e.direction, e.node.id]),
+          [['in', 'delivery']],
+        );
       });
       await t.test('filters neighbors before limiting and pins subsequent pages', async () => {
         const payload = { uid: 'discount', includeTests: false };

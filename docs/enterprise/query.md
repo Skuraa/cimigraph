@@ -51,6 +51,7 @@ Web 首页可进入方法影响分析，或打开 `/?view=impact&kb=shop`。原�
 | trace | `{"from":"submitOrder","to":"priceOrder"}` | 默认顺 CALLS 查 5 层，返回 found 和 path。支持 fromUid、toUid、fromFile、toFile、toGraphId |
 
 - 调用方分析可用 target、targetUid、filePath、className 和 kind 定位，兼容 target_uid 和 file_path。同名返回 HTTP 200、status=ambiguous、field 和最多 30 个 candidates。按需用 symbols/search 翻页。无目标返回 404。每个节点以 graphId 和 id 联合识别。新索引的查询结果行号从 1 开始，手工 PUT 也按 1 起算。
+- `communities` 列出引擎社区（大图首屏用）：按名称排序返回 `{snapshot, items, hasMore}`，每项含 graphId、revision、id、name（heuristicLabel 优先）与可选 symbolCount/cohesion；支持 graphId/revision/snapshot 限定与 limit/offset 翻页。成员用 `neighbors` 传该社区 uid（MEMBER_OF 边，方向为入）按需展开。
 - impact 和 context 默认跟踪 CALLS、IMPORTS、EXTENDS、IMPLEMENTS、METHOD_OVERRIDES、METHOD_IMPLEMENTS、INJECTS 和 ADVISED_BY。纯函数调用分析可指定 `"relationTypes":["CALLS"]`。缺失置信度的边也会被保留。遍历、邻域（neighbors）与符号搜索默认跳过测试文件，传 includeTests=true 可包含测试。测试文件按路径和命名规则识别。
 - 按最短层级去重，byDepth 中的 via 指向上一层，relationType 和 confidence 描述该步证据。一个符号只保留一条到达路径。directCount、indirectCount、impactedCount、byDepthCounts 和 fileCount 统计已遍历的结果，不受翻页影响。impactedFiles 按图谱和文件去重。
 - limit 默认 30，最大 200，offset 从 0 开始。分层列表对每层分别切片，hasMore 表示仍有符号，hasMoreFiles 单独表示还有文件。翻页保留原参数和响应的 snapshot，递增 offset。trace 返回一条路径。限定单图可传 revision。409 时刷新图谱和候选，历史图尚未建立查询索引时先执行补建。

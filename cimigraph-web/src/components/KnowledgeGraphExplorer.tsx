@@ -6,6 +6,7 @@ import {
   isKnowledgeBaseId,
   KnowledgeBaseError,
   loadPublishedGraph,
+  type CommunityItem,
   type GraphSummary,
   type NeighborEdge,
   type NeighborHood,
@@ -58,6 +59,9 @@ export function KnowledgeGraphExplorer() {
   const [mode, setMode] = useState<Mode>({ kind: 'pick' });
   const [term, setTerm] = useState('');
   const [matches, setMatches] = useState<SymbolItem[]>([]);
+  // Engine communities for the incremental first screen (summary + communities
+  // only; members load on demand through neighbors).
+  const [communities, setCommunities] = useState<CommunityItem[]>([]);
   // Server-side neighbor filters. Changing them re-expands the anchor so the
   // canvas never mixes edges fetched under different filters.
   const [withTests, setWithTests] = useState(false);
@@ -157,6 +161,7 @@ export function KnowledgeGraphExplorer() {
     setEdges([]);
     setMore(null);
     setMatches([]);
+    setCommunities([]);
     setActive(0);
     setNotice('');
     setError('');
@@ -164,6 +169,22 @@ export function KnowledgeGraphExplorer() {
     setMode({ kind: 'pick' });
     setWithTests(false);
     setRelation('');
+  }
+
+  // Auxiliary panel: load the engine's communities for this revision in the
+  // background; a stale or failed listing simply leaves it empty.
+  function loadCommunities(next: PublishedGraph, ctrl: AbortController, run: number) {
+    client
+      .communities({ graphId: next.graphId, revision: next.revision, limit: 50 }, ctrl.signal)
+      .then(
+        (page) => {
+          if (run !== seq.current || page.snapshot !== next.revision) return;
+          setCommunities(
+            page.items.filter((c) => c.graphId === next.graphId && c.revision === next.revision),
+          );
+        },
+        () => {},
+      );
   }
 
   async function openGraph(next: PublishedGraph) {
@@ -209,6 +230,7 @@ export function KnowledgeGraphExplorer() {
               )
             : t('未提供整图规模，只按需展开。', 'Graph size is unavailable. Expand on demand.'),
         );
+        loadCommunities(next, ctrl, run);
       }
     } catch (e) {
       if (run === seq.current && !ctrl.signal.aborted) {
@@ -220,6 +242,7 @@ export function KnowledgeGraphExplorer() {
               'Graph exceeds the full-view budget. Expand on demand.',
             ),
           );
+          loadCommunities(next, ctrl, run); // same first screen as pre-flight mode
         } else {
           setMode({ kind: 'pick' });
           failure(e);
@@ -592,6 +615,37 @@ export function KnowledgeGraphExplorer() {
                 </select>
               </label>
             </div>
+            {communities.length > 0 && (
+              <div className="mt-3 flex flex-wrap gap-2">
+                {communities.slice(0, 24).map((c) => (
+                  <button
+                    key={c.id}
+                    type="button"
+                    disabled={busy}
+                    className={button}
+                    onClick={() => {
+                      stop();
+                      edgesRef.current = [];
+                      setEdges([]);
+                      setAnchor(null);
+                      setMore(null);
+                      setActive(0);
+                      void expand({
+                        graphId: c.graphId,
+                        revision: c.revision,
+                        id: c.id,
+                        name: c.name,
+                        filePath: '',
+                        kind: 'Community',
+                      });
+                    }}
+                  >
+                    {t('社区', 'Community')} {c.name}
+                    {typeof c.symbolCount === 'number' ? ` · ${c.symbolCount}` : ''}
+                  </button>
+                ))}
+              </div>
+            )}
             {matches.length > 0 && (
               <div className="mt-3 overflow-hidden rounded-xl border border-border-default">
                 {matches.map((m) => (
