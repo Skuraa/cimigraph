@@ -775,11 +775,11 @@ paths:
       parameters:
         - name: Last-Event-ID
           in: header
-          description: 重连时传入最后收到的进度值，跳过更早的快照
-          schema: { type: integer, minimum: 0 }
+          description: 重连时原样传入最后收到的事件 ID；仅抑制完全相同的非终态快照。旧数字 ID 不会抑制快照。
+          schema: { type: string }
       responses:
         '200':
-          description: text/event-stream，data 为任务快照，id 为进度
+          description: text/event-stream，data 为当前任务快照，id 为不透明游标。终态总会发送后关闭，不提供历史事件回放。
           content:
             text/event-stream:
               schema: { $ref: '#/components/schemas/IndexJob' }

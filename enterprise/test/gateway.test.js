@@ -86,10 +86,19 @@ test('public API relays only authorized operations; parser outage does not affec
   assert.equal(queued.status, 202);
   const location = queued.headers.get('location');
   assert.equal(location, kb + '/index-jobs/' + (await queued.json()).jobId);
-  assert.equal((await call(api, location + '/cancel', 'POST')).status, 200);
-  const events = await call(api, location + '/events');
-  assert.match(events.headers.get('content-type'), /text\/event-stream/);
-  assert.match(await events.text(), /"status":"cancelled"/);
+  const limited = await listen(t, createGateway(tokens, { parser, query, internal, maxActive: 1 }));
+  const events = await call(limited, location + '/events');
+  try {
+    assert.match(events.headers.get('content-type'), /text\/event-stream/);
+    assert.equal((await call(limited, location)).status, 200);
+    assert.equal((await call(limited, location + '/events')).status, 429);
+    assert.equal((await call(limited, location + '/cancel', 'POST')).status, 200);
+    assert.match(await events.text(), /"status":"cancelled"/);
+  } finally {
+    if (!events.bodyUsed) await events.body.cancel();
+  }
+  const resumed = await call(limited, location + '/events');
+  assert.match(await resumed.text(), /"status":"cancelled"/);
 
   const sourcePath = graph + '/index-source';
   const taskPath = graph + '/index-jobs';

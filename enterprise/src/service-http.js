@@ -4,7 +4,7 @@ import { indexQueue } from './index-queue.js';
 import { nativeQuery } from './native.js';
 import { graphOperations, graphQuery, replaceLinks } from './query.js';
 import { createServer } from 'node:http';
-import { timingSafeEqual } from 'node:crypto';
+import { createHash, timingSafeEqual } from 'node:crypto';
 import { ApiError, catalog, identifier } from './catalog.js';
 
 import { authorize, parseTokens, send, readBody } from './http.js';
@@ -128,46 +128,42 @@ export function createApi(db, tokens, policy, roles = {}) {
             return send(res, 204);
           }
         } else if (task[5] === 'events' && req.method === 'GET') {
-          // SSE progress stream: snapshots of the durable row, so any replica
-          // serves a reconnecting client. Last-Event-ID suppresses replay of
-          // progress steps the client already saw.
+          // Any replica can resume from the durable job row. Cursors identify
+          // snapshots, not progress thresholds: progress can reset on retry.
           const jobId = identifier(task[4]);
-          await jobs.get(kb, jobId); // 404 before committing to the stream
+          const first = await jobs.get(kb, jobId); // 404 before committing to the stream
           res.writeHead(200, {
             'Content-Type': 'text/event-stream; charset=utf-8',
             'Cache-Control': 'no-store',
             Connection: 'keep-alive',
           });
-          let closed = false;
-          res.on('close', () => {
-            closed = true;
-          });
-          const lastSeen = Number(req.headers['last-event-id'] ?? 0) || 0;
-          let previous = null;
-          const tick = async () => {
-            if (closed) return;
-            let job;
-            try {
-              job = await jobs.get(kb, jobId);
-            } catch {
-              closed = true;
-              return res.end();
-            }
-            const changed =
-              previous === null ||
-              job.progress !== previous.progress ||
-              job.status !== previous.status;
-            // Emit the first snapshot and every change; a reconnecting client
-            // (Last-Event-ID = last seen progress) skips older snapshots only.
-            if (changed && job.progress >= lastSeen) {
-              res.write(`id: ${job.progress}\ndata: ${JSON.stringify(job)}\n\n`);
-            }
-            previous = job;
-            if (['succeeded', 'skipped', 'failed', 'cancelled'].includes(job.status))
-              return res.end();
-            setTimeout(tick, 1500);
+          let timer;
+          res.once('close', () => clearTimeout(timer));
+          let previous = req.headers['last-event-id'];
+          const emit = (job) => {
+            if (res.destroyed) return;
+            const data = JSON.stringify(job);
+            const cursor = 'v2.' + createHash('sha256').update(data).digest('base64url');
+            const terminal = ['succeeded', 'skipped', 'failed', 'cancelled'].includes(job.status);
+            // Always replay terminal state, even to a client that already saw it.
+            const frame = `id: ${cursor}\ndata: ${data}\n\n`;
+            if (terminal) return res.end(frame);
+            const writable = res.write(cursor === previous ? ': unchanged\n\n' : frame);
+            previous = cursor;
+            if (writable) schedule();
+            else res.once('drain', schedule);
           };
-          void tick();
+          function schedule() {
+            if (res.destroyed) return;
+            timer = setTimeout(async () => {
+              try {
+                emit(await jobs.get(kb, jobId));
+              } catch {
+                res.end();
+              }
+            }, 1500);
+          }
+          emit(first);
           return;
         } else if (task[5] === 'cancel' && req.method === 'POST')
           return send(res, 200, await jobs.cancel(kb, identifier(task[4])));

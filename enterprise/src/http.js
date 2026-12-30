@@ -125,17 +125,23 @@ function destination(tokens, req, path) {
     throw new ApiError(403, 'Engine access required');
   return {
     role: index || write ? 'parser' : 'query',
+    stream: req.method === 'GET' && /^index-jobs\/[^/]+\/events$/.test(op),
     max: index ? 8192 : graph ? 8 * 1024 * 1024 : links ? 1024 * 1024 : 64 * 1024,
     empty: index && /^index-jobs\/[^/]+\/(cancel|retry)$/.test(op),
   };
 }
 
 // No database, engine, filesystem or background job dependencies in the public process.
-export function createGateway(tokens, { parser, query, internal, maxActive = 128 }) {
+export function createGateway(
+  tokens,
+  { parser, query, internal, maxActive = 128, maxStreams = Math.min(32, maxActive) },
+) {
   const origins = { parser: origin(parser), query: origin(query) };
   internalToken(internal, tokens);
   if (!Number.isSafeInteger(maxActive) || maxActive < 1) throw new Error('Invalid API concurrency');
-  const active = { parser: 0, query: 0 };
+  if (!Number.isSafeInteger(maxStreams) || maxStreams < 1)
+    throw new Error('Invalid API stream concurrency');
+  const active = { parser: 0, query: 0, streams: 0 };
   const server = createServer(async (req, res) => {
     const id = randomUUID();
     res.setHeader('x-request-id', id);
@@ -146,10 +152,13 @@ export function createGateway(tokens, { parser, query, internal, maxActive = 128
       const url = new URL(req.url, 'http://localhost');
       if (req.method === 'GET' && ['/livez', '/readyz'].includes(url.pathname))
         return send(res, 200, { ok: true });
-      const { role, max, empty } = destination(tokens, req, url.pathname);
-      if (active[role] >= maxActive) throw new ApiError(429, 'Service capacity reached');
-      acquired = role;
-      active[role]++;
+      const { role, max, empty, stream } = destination(tokens, req, url.pathname);
+      // Long-lived progress streams cannot consume the short-lived parser slots.
+      const pool = stream ? 'streams' : role;
+      if (active[pool] >= (stream ? maxStreams : maxActive))
+        throw new ApiError(429, 'Service capacity reached');
+      acquired = pool;
+      active[pool]++;
       const headers = {
         'x-request-id': id,
         'x-cimigraph-internal': internal,

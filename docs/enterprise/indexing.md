@@ -68,6 +68,8 @@ curl -fsS -N -H "Authorization: Bearer $INDEX_TOKEN" "$KB/index-jobs/$JOB_ID/eve
 
 任务状态可按 2 至 5 秒间隔轮询，收到终态停止。status 为 queued、running、succeeded、skipped、failed 或 cancelled。stage 包含 fetch、analyze、publish，progress 从 0 到 100，按阶段和 CLI 输出估算，不能用于承诺剩余时间。正常结束返回 commit 和 revision。skipped 保留当前 revision。错误示例为 fetch_failed、analyze_failed、publish_failed、timeout 和 lease_expired。已取消的执行中任务在持有者下一次续租时终止，取消请求与发布在同一行上原子互斥，已取消任务不会发布结果。任务响应不返回 Git 日志或凭据。
 
+进度流断开后将最后完整事件的 `id` 原样放入 `Last-Event-ID`。它是不透明的快照游标，不是进度值或可排序序号。服务端只抑制完全相同的非终态快照；重新领取后即使进度降低也会推送，终态总会再次发送后关闭。旧数字 ID 会触发发送当前快照。流同步当前状态，不回放历史进度；旧解析副本不具备新语义，滚动更新时可用状态接口确认终态。
+
 需要改绑时先停止该来源的回调和定时任务，等运行中与排队中的任务结束，从 index-source 获取 sourceId，调用 `DELETE $GRAPH/index-source?sourceId=<当前值>`，成功返回 204。随后用新的 requestId 和新来源重新提交。期间旧图仍可读。
 
 只允许刷新现有绑定的客户端，应将 `GET $GRAPH/index-source` 返回的强 ETag 原样用于索引提交的 `If-Match` 请求头。解析服务在与解绑共用的事务锁下核对当前绑定；变更或解绑后，旧条件返回 412，不创建新任务或绑定。同一已接受请求的幂等重放仍返回原任务。首次提交或平台明确改绑后不带该请求头。先完成所有网关和解析副本升级，再启用依赖该条件的客户端；旧解析副本不保证此语义。

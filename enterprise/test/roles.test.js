@@ -197,6 +197,79 @@ for (const driver of ['sqlite', 'postgres'])
       });
 
       await t.test(
+        'SSE reconnect replays terminal state after progress resets on another attempt',
+        async (t) => {
+          const replicaDb = driver === 'postgres' ? await openDatabase(opts) : db;
+          const replica = createApi(replicaDb, tokens, policy, { query: false, native: false });
+          replica.listen(0, '127.0.0.1');
+          await once(replica, 'listening');
+          t.after(async () => {
+            const closed = new Promise((resolve) => replica.close(resolve));
+            replica.closeAllConnections();
+            await closed;
+            if (replicaDb !== db) await replicaDb.close();
+          });
+
+          const job = await queue.submit(kb, a, { requestId: 's2', gitUrl, branch });
+          const path = `/api/v1/knowledge-bases/${kb}/index-jobs/${job.jobId}/events`;
+          const headers = { Authorization: 'Bearer ' + index };
+          const first = await queue.claim();
+          assert.equal(first.job_id, job.jobId);
+          await queue.heartbeat(first, 'analyze', 80);
+          const open = async (api, cursor) => {
+            const response = await fetch(base(api) + path, {
+              headers: cursor ? { ...headers, 'Last-Event-ID': cursor } : headers,
+              signal: AbortSignal.timeout(5000),
+            });
+            assert.equal(response.status, 200);
+            return response;
+          };
+          const firstFrame = async (api, cursor) => {
+            const reader = (await open(api, cursor)).body.getReader();
+            let frame = '';
+            try {
+              while (!frame.includes('\n\n')) {
+                const { value, done } = await reader.read();
+                assert.equal(done, false);
+                frame += Buffer.from(value).toString();
+              }
+              return frame.split('\n\n')[0];
+            } finally {
+              await reader.cancel();
+            }
+          };
+          const frame = await firstFrame(parser);
+          assert.match(frame, /"progress":80/);
+          const cursor = /^id: (.+)$/m.exec(frame)?.[1];
+          assert.ok(cursor);
+          assert.equal(await firstFrame(replica, cursor), ': unchanged');
+
+          await db.query('UPDATE cimigraph_index_jobs SET lease_until=0 WHERE job_id=?', [
+            job.jobId,
+          ]);
+          const next = await queue.claim();
+          assert.equal(next.job_id, job.jobId);
+          assert.equal(next.attempts, 2);
+          const active = await firstFrame(replica, cursor);
+          assert.match(active, /"status":"running"/);
+          assert.match(active, /"progress":5/);
+          await queue.complete(db.query, next, 'failed', null, 'test');
+          const resume = async (id) => (await open(replica, id)).text();
+          const terminal = await resume(cursor);
+          assert.match(terminal, /"status":"failed"/);
+          assert.match(terminal, /"progress":5/);
+          const terminalId = /^id: (.+)$/m.exec(terminal)?.[1];
+          assert.ok(terminalId && terminalId !== cursor);
+          assert.equal(
+            await resume('80'),
+            terminal,
+            'legacy numeric cursors do not suppress state',
+          );
+          assert.equal(await resume(terminalId), terminal, 'terminal state is always replayed');
+        },
+      );
+
+      await t.test(
         'per-knowledge-base quota bounds one tenant from monopolising the pool',
         async () => {
           await db.query(
