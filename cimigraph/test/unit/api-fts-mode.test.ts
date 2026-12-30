@@ -65,7 +65,7 @@ vi.mock('../../src/core/embeddings/embedding-pipeline.js', () => ({
 vi.mock('../../src/core/embeddings/embedder.js', () => ({
   isEmbedderReady: mocks.isEmbedderReady,
 }));
-vi.mock('../../src/mcp/core/embedder.js', () => ({ embedQuery: mocks.embedQuery }));
+vi.mock('../../src/core/embeddings/query-embedder.js', () => ({ embedQuery: mocks.embedQuery }));
 vi.mock('../../src/core/analysis-embedding-phase.js', () => ({
   runAnalysisEmbeddingPhase: mocks.runAnalysisEmbeddingPhase,
 }));

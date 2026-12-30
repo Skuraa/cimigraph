@@ -15,7 +15,7 @@
  */
 import { execFileSync } from 'node:child_process';
 import { join } from 'node:path';
-import { LocalBackend } from '../mcp/local/local-backend.js';
+import { LocalQueryBackend } from './local/local-query-backend.js';
 import { assertMcpReadOnlyToolCall } from './read-only-policy.js';
 import { findToolDefinition } from './tools.js';
 import { loadMeta, registerRepo } from '../storage/repo-manager.js';
@@ -116,7 +116,7 @@ export async function runNativeQuery(input: NativeQueryInput): Promise<NativeQue
   if (!meta || meta.lastCommit !== input.commit)
     return { ok: false, status: 409, message: 'Snapshot mismatch' };
   await registerRepo(root, meta, { name: 'published' });
-  const engine = new LocalBackend();
+  const engine = new LocalQueryBackend();
   try {
     if (!(await engine.init())) throw new Error('Unavailable index');
     const result = await engine.callTool(tool, { ...args, repo: root });

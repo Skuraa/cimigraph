@@ -9,7 +9,7 @@ import fs from 'fs/promises';
 import path from 'path';
 import { describe, it, expect, beforeAll, beforeEach, vi } from 'vitest';
 import { LocalBackend } from '../../src/mcp/local/local-backend.js';
-import { renameSymbol } from '../../src/mcp/local/rename/rename-plan.js';
+import { renameSymbol } from '../../src/engine/local/rename/rename-plan.js';
 import { listRegisteredRepos, saveMeta } from '../../src/storage/repo-manager.js';
 import { withTestLbugDB } from '../helpers/test-indexed-db.js';
 import {
@@ -31,8 +31,9 @@ vi.mock('../../src/storage/repo-manager.js', async (importActual) => ({
 
 // Pass-through spy: rename still plans for real, the test just reads the inventory
 // LocalBackend.rename hands to the planner.
-vi.mock('../../src/mcp/local/rename/rename-plan.js', async (importActual) => {
-  const actual = await importActual<typeof import('../../src/mcp/local/rename/rename-plan.js')>();
+vi.mock('../../src/engine/local/rename/rename-plan.js', async (importActual) => {
+  const actual =
+    await importActual<typeof import('../../src/engine/local/rename/rename-plan.js')>();
   return { ...actual, renameSymbol: vi.fn(actual.renameSymbol) };
 });
 

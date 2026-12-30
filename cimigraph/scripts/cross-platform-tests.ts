@@ -385,7 +385,7 @@ const SPAWN_CLI = [
   // any platform, because a skipped case turns "a sync that cannot be protected
   // does not run" into a claim that holds on Ubuntu only.
   'test/integration/group/group-sync-lock-concurrency.test.ts',
-  // The three `dist/` module-load closure guards, all built on the shared
+  // The `dist/` module-load closure guards, all built on the shared
   // child-process probe in `test/helpers/module-load-probe.ts`. That probe IS
   // the platform-varying part: it spawns `process.execPath` in array form,
   // clears NODE_OPTIONS, addresses its target via `pathToFileURL` (Windows needs
@@ -407,6 +407,8 @@ const SPAWN_CLI = [
   // PR #1383: `cli/mcp.js`'s static-import closure must stay leaf-only so no
   // native binding initialises before the stdout sentinel installs.
   'test/integration/mcp/import-closure.test.ts',
+  // R10: native HTTP queries cannot load the MCP or CLI adapters, including lazy edges.
+  'test/integration/native-query-import-closure.test.ts',
   // #2091/#2093/#2116: the scope-resolution registry must not load the optional
   // tree-sitter grammars at import time. The offender regexes match grammar
   // paths with either separator, which only the Windows runner proves.

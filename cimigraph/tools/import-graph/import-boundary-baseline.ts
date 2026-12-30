@@ -9,8 +9,6 @@ export const BASELINE_LAYER_VIOLATIONS: readonly string[] = [
   'core/auto-sync/analysis-worker-launch.ts -> server/analyze-worker-protocol.ts (type-only)',
   'core/auto-sync/repo.ts -> server/git-clone.ts (static)',
   'core/auto-sync/runner.ts -> server/git-clone.ts (static)',
-  'core/lbug/pool-adapter.ts -> mcp/stdio-capture.ts (static)',
-  'core/lbug/query-memory-guard.ts -> mcp/stdio-capture.ts (static)',
   'core/run-analyze.ts -> cli/ai-context.ts (deferred)',
 ];
 

@@ -20,7 +20,7 @@ vi.mock('../../src/core/lbug/pool-adapter.js', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../src/core/lbug/pool-adapter.js')>()),
   executeQuery: (...args: unknown[]) => executeQueryMock(...args),
 }));
-vi.mock('../../src/mcp/core/embedder.js', () => ({
+vi.mock('../../src/core/embeddings/query-embedder.js', () => ({
   embedQuery: (...args: unknown[]) => embedQueryMock(...args),
   getEmbeddingDims: () => 384,
 }));

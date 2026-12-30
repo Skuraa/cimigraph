@@ -5,7 +5,6 @@
  * All tools support an optional `repo` parameter for multi-repo setups.
  */
 
-import type { ToolAnnotations } from '@modelcontextprotocol/sdk/types.js';
 import { REL_TYPES } from 'cimigraph-shared';
 import { DETECT_CHANGES_SCOPES } from '../core/detect-changes-scope.js';
 import { GUARD_TAINT_LIMITATION } from './taint-limitations.js';
@@ -14,6 +13,15 @@ import {
   CONTEXT_RESPONSE_SECTIONS,
   QUERY_RESPONSE_SECTIONS,
 } from './response-filter.js';
+
+/** Transport-neutral hints, structurally compatible with MCP tool annotations. */
+interface ToolAnnotations {
+  title?: string;
+  readOnlyHint?: boolean;
+  destructiveHint?: boolean;
+  idempotentHint?: boolean;
+  openWorldHint?: boolean;
+}
 
 export interface ToolDefinition {
   name: string;

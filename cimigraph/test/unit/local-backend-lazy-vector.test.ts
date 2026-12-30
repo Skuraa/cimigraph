@@ -11,7 +11,7 @@ vi.mock('../../src/core/lbug/pool-adapter.js', async (importOriginal) => ({
   ensureVectorExtension: (...args: unknown[]) => ensureVectorExtensionMock(...args),
 }));
 
-vi.mock('../../src/mcp/core/embedder.js', () => ({
+vi.mock('../../src/core/embeddings/query-embedder.js', () => ({
   embedQuery: (...args: unknown[]) => embedQueryMock(...args),
   getEmbeddingDims: () => 3,
 }));

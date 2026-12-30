@@ -38,7 +38,7 @@ vi.mock('../../src/core/git-staleness.js', () => ({
   checkStalenessAsync: vi.fn().mockResolvedValue({ isStale: false, commitsBehind: 0 }),
   checkCwdMatch: vi.fn().mockResolvedValue({ match: 'none' }),
 }));
-vi.mock('../../src/mcp/local/rename/rename-plan.js', () => planner);
+vi.mock('../../src/engine/local/rename/rename-plan.js', () => planner);
 
 import { LocalBackend } from '../../src/mcp/local/local-backend.js';
 import { listRegisteredRepos } from '../../src/storage/repo-manager.js';

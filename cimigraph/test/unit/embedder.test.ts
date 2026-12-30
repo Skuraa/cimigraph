@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { isHttpMode } from '../../src/core/embeddings/http-client.js';
 import { assessLocalEmbeddingRuntime } from '../../src/core/embeddings/runtime-support.js';
-import { getEmbeddingDims, isEmbedderReady } from '../../src/mcp/core/embedder.js';
+import { getEmbeddingDims, isEmbedderReady } from '../../src/core/embeddings/query-embedder.js';
 
 describe('embedder', () => {
   describe('getEmbeddingDims', () => {
@@ -23,7 +23,10 @@ describe('embedder', () => {
 
   it('does not import the Hugging Face transformers package', () => {
     const src = readFileSync(
-      path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../src/mcp/core/embedder.ts'),
+      path.resolve(
+        path.dirname(fileURLToPath(import.meta.url)),
+        '../../src/core/embeddings/query-embedder.ts',
+      ),
       'utf8',
     );
     expect(src).not.toMatch(/from\s+['"]@huggingface\/transformers['"]/);

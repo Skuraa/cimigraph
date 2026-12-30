@@ -55,7 +55,7 @@ vi.mock('../../src/core/search/bm25-index.js', () => ({
   searchFTSFromLbug: vi.fn().mockResolvedValue({ results: [], ftsAvailable: true }),
 }));
 
-vi.mock('../../src/mcp/core/embedder.js', () => ({
+vi.mock('../../src/core/embeddings/query-embedder.js', () => ({
   embedQuery: vi.fn().mockResolvedValue([]),
   getEmbeddingDims: vi.fn().mockReturnValue(384),
 }));

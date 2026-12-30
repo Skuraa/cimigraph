@@ -47,7 +47,7 @@ vi.mock('../../src/storage/git.js', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../src/storage/git.js')>()),
   getGitRoot: vi.fn().mockReturnValue(null),
 }));
-vi.mock('../../src/mcp/local/aop-metadata.js', () => ({ querySpringAopMetadata: aop }));
+vi.mock('../../src/engine/local/aop-metadata.js', () => ({ querySpringAopMetadata: aop }));
 
 import { LocalBackend } from '../../src/mcp/local/local-backend.js';
 import { SymbolIdentityError } from '../../src/mcp/local/query-result-integrity.js';
@@ -773,8 +773,8 @@ describe('real AOP helper identities before deduplication', () => {
     reason,
   };
   async function useRealAop() {
-    const actual = await vi.importActual<typeof import('../../src/mcp/local/aop-metadata.js')>(
-      '../../src/mcp/local/aop-metadata.js',
+    const actual = await vi.importActual<typeof import('../../src/engine/local/aop-metadata.js')>(
+      '../../src/engine/local/aop-metadata.js',
     );
     aop.mockImplementation(actual.querySpringAopMetadata);
     rows.target = [{ ...TARGET, type: 'Method' }];

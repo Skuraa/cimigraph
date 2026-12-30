@@ -28,7 +28,7 @@ vi.mock('../../src/storage/repo-manager.js', async (original) => ({
   ...(await original<typeof import('../../src/storage/repo-manager.js')>()),
   loadMeta: mocks.metadata,
 }));
-vi.mock('../../src/mcp/core/embedder.js', () => ({
+vi.mock('../../src/core/embeddings/query-embedder.js', () => ({
   embedQuery: mocks.embed,
   getEmbeddingDims: () => 4,
 }));

@@ -139,7 +139,7 @@ const ENTRIES = [
   ...TRANSPORTS,
   {
     entry: 'mcp/local/local-backend.js',
-    anchor: ['dist/mcp/local/pdg-impact.js', GROUP_ANCHOR, CFG_ANCHOR],
+    anchor: ['dist/engine/local/pdg-impact.js', GROUP_ANCHOR, CFG_ANCHOR],
     minModules: 50,
   },
   // import-closure.test.ts pins the CLI's leaf-only closure.
@@ -176,6 +176,7 @@ describe('MCP startup module-load closure (#2802)', () => {
   it.each(TRANSPORTS)('$entry loads no local backend, group parser, or CFG module', ({ entry }) => {
     const probe = probes.get(entry);
     expect(probe.modules).not.toContain('dist/mcp/local/local-backend.js');
+    expect(probe.modules).not.toContain('dist/engine/local/local-query-backend.js');
     expect(probe.matching(/(^|\/)core\/group\//)).toEqual([]);
     expect(probe.matching(FORBIDDEN_GROUP_RE)).toEqual([]);
     expect(probe.matching(INGESTION_CFG_RE)).toEqual([]);

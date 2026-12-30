@@ -41,7 +41,7 @@ vi.mock('../../src/storage/repo-manager.js', async (importOriginal) => ({
 // the local model's 384 — which is what the vector CAST binds, and is NOT
 // schema.ts's env-derived EMBEDDING_DIMS. Mocked so both sides are steerable
 // without an embedding runtime.
-vi.mock('../../src/mcp/core/embedder.js', () => ({
+vi.mock('../../src/core/embeddings/query-embedder.js', () => ({
   embedQuery: (...args: unknown[]) => embedQueryMock(...args),
   getEmbeddingDims: () => getEmbeddingDimsMock(),
 }));
