@@ -109,6 +109,16 @@ const configScript = backendUrl
 // /api/* to CIMIGRAPH_UPSTREAM_URL. Unset → no proxy (docker-compose default).
 // A scheme-less host:port — what Render's `fromService: hostport` yields —
 // gets http:// prepended.
+//
+// Two credential models, never both at once:
+//   edge-token (default)  this proxy gates /api/* on CIMIGRAPH_SERVE_AUTH_TOKEN
+//                         and strips Authorization before forwarding, for an
+//                         upstream `serve` that has no auth of its own;
+//   forward-auth          CIMIGRAPH_PROXY_FORWARD_AUTH=1 spends nothing here:
+//                         the browser's Authorization header reaches the
+//                         upstream unchanged, for an API (the enterprise
+//                         gateway) that enforces its own Bearer auth on every
+//                         /api route.
 const rawUpstream = process.env.CIMIGRAPH_UPSTREAM_URL;
 const rawUpstreamUrl = rawUpstream
   ? /^https?:\/\//.test(rawUpstream)
@@ -134,15 +144,55 @@ const authToken = process.env.CIMIGRAPH_SERVE_AUTH_TOKEN?.trim() || null;
 // (cimigraph/src/mcp/http-transport.ts). Never logged.
 const mcpAuthToken = process.env.CIMIGRAPH_MCP_AUTH_TOKEN?.trim() || null;
 
+// Forward-auth mode: pass the browser's Authorization header to the upstream
+// unchanged instead of spending an edge token here. The upstream must enforce
+// its own Bearer auth on every /api route — the enterprise gateway does; this
+// proxy then adds no gate of its own and must not second-guess its 401s.
+function resolveForwardAuth(raw) {
+  const value = raw?.trim();
+  if (!value) return false;
+  if (/^(1|yes|on)$/i.test(value)) return true;
+  if (/^(0|no|off|false)$/i.test(value)) return false;
+  console.warn(
+    `[cimigraph-web] CIMIGRAPH_PROXY_FORWARD_AUTH "${sanitizeForLog(value)}" is not a recognized ` +
+      'boolean -- ignoring it. The proxy gate stays on CIMIGRAPH_SERVE_AUTH_TOKEN.',
+  );
+  return false;
+}
+const forwardAuth = resolveForwardAuth(process.env.CIMIGRAPH_PROXY_FORWARD_AUTH);
+
 // Mirrors the non-loopback refusal in http-transport.ts (startMcpHttpServer),
 // relocated because the trust boundary is here: an unguarded `serve` behind a
 // private service is legitimate, an unguarded public proxy is not.
-if (upstreamBase && !authToken) {
+if (upstreamBase && !authToken && !forwardAuth) {
   exitWithRefusal(
     '[cimigraph-web] Refusing to start: CIMIGRAPH_UPSTREAM_URL is set without ' +
       'CIMIGRAPH_SERVE_AUTH_TOKEN. The proxy would expose every indexed repo — ' +
       'index, read source, and delete — to anyone with this URL. Set a token, ' +
-      'or unset CIMIGRAPH_UPSTREAM_URL to serve static assets only.',
+      'switch to an upstream that enforces its own Bearer auth with ' +
+      'CIMIGRAPH_PROXY_FORWARD_AUTH=1, or unset CIMIGRAPH_UPSTREAM_URL to serve ' +
+      'static assets only.',
+  );
+}
+// The two credential models are exclusive: an edge token is spent — and
+// stripped — here; forward-auth sends the browser's credential onward. With
+// both set, which one the upstream sees is a silent precedence rule away from
+// a misconfigured deployment, so fail closed at boot instead.
+if (forwardAuth && authToken) {
+  exitWithRefusal(
+    '[cimigraph-web] Refusing to start: CIMIGRAPH_PROXY_FORWARD_AUTH and ' +
+      'CIMIGRAPH_SERVE_AUTH_TOKEN are both set. Forward the browser credential ' +
+      'to an upstream that authenticates it, or gate it on the edge token — not both.',
+  );
+}
+// MCP-token injection works by REPLACING the Authorization header the browser
+// sent; in forward-auth mode that header is the live credential being
+// forwarded, so substitution can never be what the operator asked for.
+if (forwardAuth && mcpAuthToken) {
+  exitWithRefusal(
+    '[cimigraph-web] Refusing to start: CIMIGRAPH_PROXY_FORWARD_AUTH forwards the ' +
+      'browser Authorization header, so CIMIGRAPH_MCP_AUTH_TOKEN can never apply. ' +
+      'Unset one of the two.',
   );
 }
 
@@ -370,10 +420,15 @@ async function proxyToUpstream(req, res) {
   // protocol credential. Unset CIMIGRAPH_MCP_AUTH_TOKEN (the default) leaves
   // every request stripped, as before. The scope is the normalized pathname,
   // so a query string can't widen it and /api/mcpfoo doesn't qualify.
-  delete headers.authorization;
-  const upstreamPath = upstream.pathname;
-  const isMcpRoute = upstreamPath === '/api/mcp' || upstreamPath.startsWith('/api/mcp/');
-  if (isMcpRoute && mcpAuthToken) headers.authorization = `Bearer ${mcpAuthToken}`;
+  // Forward-auth mode skips all of this: the browser's Authorization header is
+  // the upstream's credential (the enterprise gateway spends it itself) and
+  // reaches it byte for byte.
+  if (!forwardAuth) {
+    delete headers.authorization;
+    const upstreamPath = upstream.pathname;
+    const isMcpRoute = upstreamPath === '/api/mcp' || upstreamPath.startsWith('/api/mcp/');
+    if (isMcpRoute && mcpAuthToken) headers.authorization = `Bearer ${mcpAuthToken}`;
+  }
   headers.host = upstream.host;
   // Replace, never forward, the inbound chain (see clientAddressFor).
   const clientAddress = clientAddressFor(req);

@@ -607,6 +607,135 @@ it('sets X-Forwarded-For from the socket peer when the client sends none', async
   });
 });
 
+// -- Forward-auth mode (CIMIGRAPH_PROXY_FORWARD_AUTH) ------------------------
+// Enterprise-gateway deployments: the upstream enforces its own Bearer auth on
+// every /api route, so the browser credential must reach it unchanged instead
+// of being spent (and stripped) at this edge.
+
+it('forwards the browser Authorization header unchanged in forward-auth mode', async () => {
+  const env = {
+    CIMIGRAPH_PROXY_FORWARD_AUTH: '1',
+    CIMIGRAPH_SERVE_AUTH_TOKEN: undefined,
+  };
+  await withProxy({ env }, async (port, ctx) => {
+    const gatewayToken = 'gateway-bearer-0123456789abcdefghijklmnop';
+    const res = await apiRequest(port, '/api/v1/things', {
+      headers: { authorization: `Bearer ${gatewayToken}` },
+    });
+    assert.equal(res.status, 200);
+    assert.equal(
+      ctx.received.headers.authorization,
+      `Bearer ${gatewayToken}`,
+      'the upstream must spend the browser credential, not the proxy',
+    );
+  });
+});
+
+it('forward-auth mode passes unauthenticated requests through to the upstream', async () => {
+  // The gateway answers 401 itself; a proxy-side gate would replace the API's
+  // error with its own and break the web client's error dispatch.
+  const upstream = (_req, res) => {
+    res.writeHead(401, { 'Content-Type': 'application/json; charset=utf-8' });
+    res.end('{"error":"unauthorized","code":"unauthorized"}');
+  };
+  const env = {
+    CIMIGRAPH_PROXY_FORWARD_AUTH: '1',
+    CIMIGRAPH_SERVE_AUTH_TOKEN: undefined,
+  };
+  await withProxy({ upstream, env }, async (port, ctx) => {
+    const res = await rawRequest(port, '/api/v1/things');
+    assert.equal(res.status, 401);
+    assert.equal(ctx.calls, 1, 'the request must reach the upstream, not be stopped here');
+    assert.equal(ctx.received.headers.authorization, undefined);
+    assert.match(res.body, /"unauthorized"/);
+  });
+});
+
+it('forward-auth mode applies no MCP token substitution', async () => {
+  // Injection would have to overwrite the credential being forwarded, so the
+  // combination is refused at boot; a substitution-free forward is the only
+  // reachable behavior and must leave every header as the browser sent it.
+  const env = {
+    CIMIGRAPH_PROXY_FORWARD_AUTH: '1',
+    CIMIGRAPH_SERVE_AUTH_TOKEN: undefined,
+  };
+  await withProxy({ env }, async (port, ctx) => {
+    const res = await apiRequest(port, '/api/mcp', {
+      headers: { authorization: 'Bearer forward-mcp-credential-0123456789' },
+    });
+    assert.equal(res.status, 200);
+    assert.equal(ctx.received.headers.authorization, 'Bearer forward-mcp-credential-0123456789');
+  });
+});
+
+it('refuses forward-auth combined with an edge token', async () => {
+  // Both set is ambiguous about which credential the upstream sees, and a
+  // silent precedence rule would hide the mistake. Fail closed at boot.
+  await withDistDir(async (dir) => {
+    const port = await getFreePort();
+    const { code, stderr } = await runUntilExit(dir, {
+      PORT: String(port),
+      CIMIGRAPH_UPSTREAM_URL: '127.0.0.1:4747',
+      CIMIGRAPH_PROXY_FORWARD_AUTH: '1',
+      CIMIGRAPH_SERVE_AUTH_TOKEN: 'edge-token-0123456789abcdefghij',
+    });
+    assert.equal(code, 1);
+    assert.match(stderr, /Refusing to start/);
+    assert.match(stderr, /CIMIGRAPH_PROXY_FORWARD_AUTH/);
+    assert.match(stderr, /CIMIGRAPH_SERVE_AUTH_TOKEN/);
+  });
+});
+
+it('refuses forward-auth combined with an MCP token', async () => {
+  await withDistDir(async (dir) => {
+    const port = await getFreePort();
+    const { code, stderr } = await runUntilExit(dir, {
+      PORT: String(port),
+      CIMIGRAPH_UPSTREAM_URL: '127.0.0.1:4747',
+      CIMIGRAPH_PROXY_FORWARD_AUTH: '1',
+      CIMIGRAPH_MCP_AUTH_TOKEN: 'backend-mcp-token-0123456789abcdefghij',
+    });
+    assert.equal(code, 1);
+    assert.match(stderr, /Refusing to start/);
+    assert.match(stderr, /CIMIGRAPH_MCP_AUTH_TOKEN/);
+  });
+});
+
+it('treats an unrecognized forward-auth value as off and still refuses without a token', async () => {
+  // A typo must not silently open an unauthenticated proxy: warn, fall back to
+  // the edge-token gate, and let the missing-token refusal fire.
+  await withDistDir(async (dir) => {
+    const port = await getFreePort();
+    const { code, stderr } = await runUntilExit(dir, {
+      PORT: String(port),
+      CIMIGRAPH_UPSTREAM_URL: '127.0.0.1:4747',
+      CIMIGRAPH_PROXY_FORWARD_AUTH: 'definitely',
+      CIMIGRAPH_SERVE_AUTH_TOKEN: undefined,
+    });
+    assert.equal(code, 1);
+    assert.match(
+      stderr,
+      /CIMIGRAPH_PROXY_FORWARD_AUTH "definitely" is not a recognized boolean/,
+      'an unrecognized value must warn rather than fail silently',
+    );
+    assert.match(stderr, /is set without CIMIGRAPH_SERVE_AUTH_TOKEN/);
+  });
+});
+
+it('starts in forward-auth mode without any proxy token configured', async () => {
+  // The waived refusal is the feature: an authenticating upstream replaces the
+  // edge gate, so the proxy boots with no token of its own.
+  const env = {
+    CIMIGRAPH_PROXY_FORWARD_AUTH: '1',
+    CIMIGRAPH_SERVE_AUTH_TOKEN: undefined,
+  };
+  await withProxy({ env }, async (port) => {
+    const res = await rawGet(port, '/');
+    assert.equal(res.status, 200);
+    assert.match(res.body, /spa/);
+  });
+});
+
 it('strips hop-by-hop headers from the upstream response', async () => {
   const upstream = (_req, res) => {
     res.writeHead(200, { 'Content-Type': 'text/plain', Trailer: 'X-Late' });

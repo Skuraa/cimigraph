@@ -36,7 +36,7 @@ curl -fsS "$KB/impact" -H "Authorization: Bearer $TOKEN" \
 
 ![浏览器中按层查看影响](impact.png)
 
-Web 首页可进入方法影响分析，或打开 `/?view=impact&kb=shop`。原有完整图和轻量图仍可使用。企业视图仅请求搜索和影响分析，默认每层显示 20 条。生产网关将同源的 `/api/v1/knowledge-bases/` 转发到企业 API，其余页面交给 Web。建议由网关按已认证用户授权并代填只读凭据。临时调试可在页面输入限域令牌，页面仅保存在内存中。不要把令牌放入链接。开发时可用 `CIMIGRAPH_KB_UPSTREAM_URL=http://127.0.0.1:8080 npm run dev --prefix cimigraph-web`。
+Web 首页可进入方法影响分析，或打开 `/?view=impact&kb=shop`。原有完整图和轻量图仍可使用。企业视图仅请求搜索和影响分析，默认每层显示 20 条。生产网关将同源的 `/api/v1/knowledge-bases/` 转发到企业 API，其余页面交给 Web。建议由网关按已认证用户授权并代填只读凭据。临时调试可在页面输入限域令牌，页面仅保存在内存中。不要把令牌放入链接。Web 镜像自带两种代理凭据模型：默认在代理层校验并剥离 `CIMIGRAPH_SERVE_AUTH_TOKEN`（后端为无鉴权的本地 serve）；面向企业网关时设置 `CIMIGRAPH_PROXY_FORWARD_AUTH=1`，浏览器令牌经 Authorization 原样透传，由网关自行校验与拒绝，两种模型互斥且不能与 `CIMIGRAPH_MCP_AUTH_TOKEN` 叠加。开发时可用 `CIMIGRAPH_KB_UPSTREAM_URL=http://127.0.0.1:8080 npm run dev --prefix cimigraph-web`。
 
 ## 通用查询协议
 
