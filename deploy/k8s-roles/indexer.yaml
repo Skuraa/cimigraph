@@ -4,14 +4,14 @@ metadata:
   name: cimigraph-indexer
 spec:
   replicas: 2
+  # Queue rules may differ between releases. Do not overlap worker revisions.
   strategy:
-    type: RollingUpdate
-    rollingUpdate: {maxSurge: 0, maxUnavailable: 1}
+    type: Recreate
   selector:
-    matchLabels: {app: cimigraph-indexer}
+    matchLabels: { app: cimigraph-indexer }
   template:
     metadata:
-      labels: {app: cimigraph-indexer}
+      labels: { app: cimigraph-indexer }
     spec:
       automountServiceAccountToken: false
       terminationGracePeriodSeconds: 45
@@ -20,36 +20,36 @@ spec:
         runAsUser: 1000
         runAsGroup: 1000
         fsGroup: 1000
-        seccompProfile: {type: RuntimeDefault}
+        seccompProfile: { type: RuntimeDefault }
       containers:
         - name: worker
           image: cimigraph-cli
-          command: ["node", "/app/enterprise/src/index-worker.js"]
+          command: ['node', '/app/enterprise/src/index-worker.js']
           env:
-            - {name: HOME, value: /tmp}
-            - {name: CIMIGRAPH_INDEX_ROOT, value: /snapshots}
-            - {name: GIT_ASKPASS, value: /run/git/askpass}
+            - { name: HOME, value: /tmp }
+            - { name: CIMIGRAPH_INDEX_ROOT, value: /snapshots }
+            - { name: GIT_ASKPASS, value: /run/git/askpass }
             - name: DATABASE_URL
               valueFrom:
-                secretKeyRef: {name: cimigraph-db, key: database-url}
+                secretKeyRef: { name: cimigraph-db, key: database-url }
             - name: CIMIGRAPH_INDEX_SOURCES
               valueFrom:
-                secretKeyRef: {name: cimigraph-index-sources, key: sources}
+                secretKeyRef: { name: cimigraph-index-sources, key: sources }
           resources:
-            requests: {cpu: "1", memory: 2Gi}
-            limits: {cpu: "2", memory: 4Gi}
+            requests: { cpu: '1', memory: 2Gi }
+            limits: { cpu: '2', memory: 4Gi }
           securityContext:
             readOnlyRootFilesystem: true
             allowPrivilegeEscalation: false
-            capabilities: {drop: ["ALL"]}
+            capabilities: { drop: ['ALL'] }
           volumeMounts:
-            - {name: snapshots, mountPath: /snapshots}
-            - {name: tmp, mountPath: /tmp}
-            - {name: git, mountPath: /run/git, readOnly: true}
+            - { name: snapshots, mountPath: /snapshots }
+            - { name: tmp, mountPath: /tmp }
+            - { name: git, mountPath: /run/git, readOnly: true }
       volumes:
         - name: snapshots
-          persistentVolumeClaim: {claimName: cimigraph-snapshots}
+          persistentVolumeClaim: { claimName: cimigraph-snapshots }
         - name: tmp
-          emptyDir: {sizeLimit: 4Gi}
+          emptyDir: { sizeLimit: 4Gi }
         - name: git
-          secret: {secretName: cimigraph-index-git, optional: true, defaultMode: 0550}
+          secret: { secretName: cimigraph-index-git, optional: true, defaultMode: 0550 }

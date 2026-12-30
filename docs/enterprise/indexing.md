@@ -117,7 +117,7 @@ curl -fsS -H "Authorization: Bearer $ADMIN_TOKEN" "$BASE_URL/api/v1/index-limits
 返回 maxRunning、maxQueued、maxPerKb、running、queued。参数范围依次为 1 至 256、1 至 100000 和 1 至 256；三个字段必须同时提供。maxPerKb 限制单个知识库同时运行的构建任务数，防止一个租户占满执行池。调低上限时已运行任务正常收尾，多余的排队任务继续保留。提高并发不会自动增加 Worker 数量。
 
 - 所有副本在同一个 PostgreSQL 库中锁定限额行后领取任务。按创建时间选择可运行的任务，每个图谱最多一个运行任务。实际正常并发不超过 Worker 数和全局限额中的较小者。选择只运行一个 Worker 时，同时将 Deployment 副本数和 maxRunning 设为 1。
-- [Worker 清单](../../deploy/k8s-roles/indexer.yaml) 默认 2 副本，每个进程单任务，单 Pod 请求 1 CPU、2 GiB，限制 2 CPU、4 GiB。两个稳定运行的 Pod 合计上限为 4 CPU、8 GiB，另需计入 API、数据库、临时卷及快照存储。滚动更新配置 maxSurge=0。集群存在硬资源预算时，再使用独立命名空间的 ResourceQuota 或相应平台配额约束终止中的 Pod 和其他工作负载。
+- [Worker 清单](../../deploy/k8s-roles/indexer.yaml) 默认 2 副本，每个进程单任务，单 Pod 请求 1 CPU、2 GiB，限制 2 CPU、4 GiB。两个稳定运行的 Pod 合计上限为 4 CPU、8 GiB，另需计入 API、数据库、临时卷及快照存储。Kustomize 和 Helm 的执行池采用 `Recreate`，替换同一 Deployment 时旧版 Pod 先退出，任务执行会短暂停顿；必须先排空在执行的任务，不同执行池不可同时连到同一队列。集群存在硬资源预算时，再使用独立命名空间的 ResourceQuota 或相应平台配额约束终止中的 Pod 和其他工作负载。
 - Worker 每 15 秒续租，租约 90 秒。异常退出后由其他 Worker 检查过期任务，最多尝试 3 次。单次执行最长 1 小时。图谱写入和成功状态在同一事务中提交，过期执行进程失去发布权。租约负责控制发布权，物理资源上限由容器和集群配额保障。非受管旧 Job 不计入队列。
 
 ## 本地启动与 K8s 发布

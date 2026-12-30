@@ -155,7 +155,7 @@ helm upgrade --install cimigraph-helm deploy/chart -n "$NAMESPACE" \
 旧 `deploy/k8s` 与 `deploy/k8s-native` 已移入 `deploy/compat/`，保留原资源身份，只给已在用的 `all` 模式维护或回退，不用于新装，也不与角色化清单混用。CLI 的本地或测试兼容入口不受此迁移影响；兼容模式的最终删除版本尚未确定。
 
 1. **盘点归属。** 确认命名空间、发布工具、统一入口、Deployment、Service、PDB、定时与一次性 Job、所有消费同一数据库队列的 Worker、Secret 和快照 PVC。存量合并部署的 `Deployment/cimigraph-api`、`Service/cimigraph` 和 `PodDisruptionBudget/cimigraph-api` 可能与角色化 Pod 或路由发生重叠；Helm 用 release 名 `cimigraph` 时也可能与静态 Deployment 同名且 selector 不同。不要原地交替 apply 或强行接管 Helm 归属。
-2. **先停写再迁移。** 暂停索引提交、Webhook 和定时调度，排空已受理的任务及原生查询，确认没有运行中的旧 Job 或发布进程，再停止旧 Worker 和旧写入 API。新旧执行器不能同时接管同一队列；`maxSurge: 0` 不是跨版本隔离。备份并验证数据库与快照卷可配套恢复，再执行迁移和授权。
+2. **先停写再迁移。** 暂停索引提交、Webhook 和定时调度，排空已受理的任务及原生查询，确认没有运行中的旧 Job 或发布进程，再停止旧 Worker 和旧写入 API。新旧执行器不能同时接管同一队列。Kustomize 和 Helm 的执行池采用 `Recreate`：同一 Deployment 更新时先退出旧版 Pod，索引执行会暂停，但已发布图谱仍可查询。该策略不协调不同 Deployment、release 或 Compose 实例，切换前仍必须排空。备份并验证数据库与快照卷可配套恢复，再执行迁移和授权。
 3. **安装并切流。** 优先使用独立命名空间验证新入口，准备必要的 Secret 与含已有快照的可用卷。如果必须在同一命名空间替换，安排维护窗口，用原工具撤下冲突的旧 Deployment、Service 和 PDB，确认对象和旧 Pod 已退出，再应用一种新清单。独立命名空间切流后才用旧工具清理旧 Service/PDB；不要顺带清除仍引用的库与卷。先从新网关执行第 5 节检查，再恢复生产入口和调度。
 4. **回滚顺序相同。** 先暂停流量、排空并停止新版执行器及写入角色，确认旧版本兼容当前 schema 和已发布数据，再恢复旧工作负载和入口。数据库结构不会因镜像或 Helm 回滚而撤销；不兼容时按已验证的数据库加快照备份一起恢复。v5/v6 不混用快照读取和清理方，见[索引说明](indexing.md)。
 
