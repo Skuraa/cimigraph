@@ -525,7 +525,9 @@ export function KnowledgeBaseConsole() {
                   <span className="flex shrink-0 items-center gap-3 text-xs">
                     <span
                       className={
-                        job.status === 'failed' || job.status === 'cancelled'
+                        job.status === 'failed' ||
+                        job.status === 'cancelled' ||
+                        job.status === 'superseded'
                           ? 'text-amber-300'
                           : TERMINAL_JOB_STATUS.includes(job.status)
                             ? 'text-text-secondary'
@@ -534,6 +536,10 @@ export function KnowledgeBaseConsole() {
                     >
                       {job.status} · {job.progress}%
                       {job.stage && job.stage !== job.status ? ` · ${job.stage}` : ''}
+                      {job.waitReason ? ` · ${t('检索等待', 'search wait')}: ${job.waitReason}` : ''}
+                      {job.search?.status === 'succeeded' && !job.search.ready
+                        ? ` · ${t('检索已过期', 'search stale')}`
+                        : ''}
                       {job.strategy ? ` · ${job.strategy}` : ''}
                       {job.revision ? ` · ${job.revision}` : ''}
                     </span>

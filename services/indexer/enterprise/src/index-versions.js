@@ -302,6 +302,7 @@ export async function publishSearchManifest(db, q, opts) {
     revision,
     profileId,
     manifestId,
+    attemptId = null,
     expectedChunks = 0,
     verifiedChunks = 0,
     parts = [],
@@ -317,12 +318,17 @@ export async function publishSearchManifest(db, q, opts) {
     'SELECT manifest_id FROM cimigraph_search_heads WHERE kb_id=? AND graph_id=? AND profile_id=?',
     [kb, graphId, profileId],
   );
-  if (expectedHeadManifest != null && current && current.manifest_id !== expectedHeadManifest)
-    throw new ApiError(409, 'Search head changed unexpectedly');
+  // Repair plan C: the expected-predecessor check is strict — null means
+  // "no head existed yet", and a head that appeared or moved since
+  // registration pre-empts this publisher entirely.
+  const actualHead = current ? current.manifest_id : null;
+  if (expectedHeadManifest !== null || actualHead !== null) {
+    if (actualHead !== expectedHeadManifest) throw new ApiError(409, 'Search head changed unexpectedly');
+  }
   await q(
-    `INSERT INTO cimigraph_search_manifests(manifest_id,kb_id,graph_id,revision,profile_id,state,expected_chunks,verified_chunks,created)
-    VALUES (?,?,?,?,?,'published',?,?,${now})`,
-    [manifestId, kb, graphId, revision, profileId, expectedChunks, verifiedChunks],
+    `INSERT INTO cimigraph_search_manifests(manifest_id,kb_id,graph_id,revision,profile_id,state,expected_chunks,verified_chunks,attempt_id,created)
+    VALUES (?,?,?,?,?,'published',?,?,?,${now})`,
+    [manifestId, kb, graphId, revision, profileId, expectedChunks, verifiedChunks, attemptId],
   );
   for (const { bucketNo, partId } of parts)
     await q('INSERT INTO cimigraph_search_manifest_parts(manifest_id,bucket_no,part_id) VALUES (?,?,?)', [
@@ -621,12 +627,13 @@ export async function collectSearch(db) {
         SELECT 1 FROM cimigraph_search_manifest_parts p WHERE p.part_id=cimigraph_search_parts.part_id)`,
     );
     if (revived.length) work = true;
-    // Unreferenced active parts with no running build enter the ES delete
-    // queue; half-built attempts are retried with new part ids, so the old
-    // rows can be reclaimed after the grace period.
+    // Unreferenced parts with no running build enter the ES delete queue;
+    // half-built attempts are retried with new part ids, so the old rows —
+    // including unreferenced candidates and abandoned ones from failed or
+    // superseded attempts — can be reclaimed after the grace period.
     const marked = await q(
       `UPDATE cimigraph_search_parts SET state='pending_delete',delete_after=${now}+${SEARCH_GRACE_MS}
-      WHERE state='active' AND NOT EXISTS (
+      WHERE state IN ('active','candidate','abandoned') AND NOT EXISTS (
         SELECT 1 FROM cimigraph_search_manifest_parts p WHERE p.part_id=cimigraph_search_parts.part_id)
       AND NOT EXISTS (SELECT 1 FROM cimigraph_search_jobs j WHERE j.kb_id=cimigraph_search_parts.kb_id
         AND j.graph_id=cimigraph_search_parts.graph_id AND j.profile_id=cimigraph_search_parts.profile_id

@@ -135,7 +135,18 @@ export interface IndexJob {
   graphId: string;
   requestId: string;
   full: boolean;
-  status: 'queued' | 'running' | 'succeeded' | 'skipped' | 'failed' | 'cancelled';
+  status:
+    | 'queued'
+    | 'running'
+    | 'succeeded'
+    | 'skipped'
+    | 'failed'
+    | 'cancelled'
+    | 'superseded';
+  graphStatus: IndexJob['status'];
+  /** Why an overall `running` task is still waiting (search stage). */
+  waitReason?: string;
+  search?: IndexJobSearch;
   stage: string;
   progress: number;
   attempts: number;
@@ -145,6 +156,25 @@ export interface IndexJob {
   commit?: string;
   revision?: string;
   strategy?: string;
+  error?: string;
+}
+/** Request-scoped view of the search stage attached to one index task. */
+export interface IndexJobSearch {
+  status:
+    | 'disabled'
+    | 'pending'
+    | 'running'
+    | 'succeeded'
+    | 'failed'
+    | 'cancelled'
+    | 'superseded';
+  /** True only when the verified serving head matches this revision. */
+  ready: boolean;
+  profileId?: string;
+  stage?: string;
+  progress?: number;
+  coverage?: number;
+  waitReason?: string;
   error?: string;
 }
 export interface IndexSource {
@@ -158,6 +188,7 @@ export const TERMINAL_JOB_STATUS: readonly IndexJob['status'][] = [
   'succeeded',
   'skipped',
   'failed',
+  'superseded',
   'cancelled',
 ];
 /** Derived request ids stay public identifiers (charset + length limits). */
@@ -425,15 +456,22 @@ export async function streamIndexJobEvents(
   jobId: string,
   token: string,
   onEvent: (job: IndexJob) => void,
-  { lastEventId, signal }: { lastEventId?: string; signal?: AbortSignal } = {},
+  {
+    lastEventId,
+    signal,
+    scope = 'graph',
+  }: { lastEventId?: string; signal?: AbortSignal; scope?: 'graph' | 'overall' } = {},
 ): Promise<AbortController> {
   signal?.throwIfAborted();
   const controller = new AbortController();
   signal?.addEventListener('abort', () => controller.abort(), { once: true });
   let lastId = lastEventId;
   const openStream = async () => {
+    // The default scope stays out of the URL: caches and call sites alike
+    // keep matching the bare /events path.
+    const scopeParam = scope === 'graph' ? '' : `?scope=${scope}`;
     const response = await fetch(
-      `/api/v1/knowledge-bases/${segment(knowledgeBaseId)}/index-jobs/${segment(jobId)}/events`,
+      `/api/v1/knowledge-bases/${segment(knowledgeBaseId)}/index-jobs/${segment(jobId)}/events${scopeParam}`,
       {
         headers: {
           Accept: 'text/event-stream',

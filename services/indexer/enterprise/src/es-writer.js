@@ -183,6 +183,13 @@ export function createEsWriter(opts = {}) {
   // §9.2 writeBatch: bulk-index a part's chunks. Classifies every chunk into
   // confirmed / retryable (429, 5xx, transport) / permanent (4xx). Batches
   // with unconfirmed chunks must never be sealed by the caller.
+  //
+  // Repair plan C: a bulk response must account for every requested chunk
+  // exactly once — one response item per request line, each carrying the
+  // index op kind and the exact document id that was sent. Missing items,
+  // duplicates, truncation or reordered items make the WHOLE batch
+  // unconfirmed (retryable), because per-index classification is only
+  // sound when the i-th item describes the i-th chunk.
   async function writeBatch(part, chunks) {
     if (!chunks.length) return { confirmed: [], retryable: [], permanent: [], partId: part.partId };
     const lines = [];
@@ -204,6 +211,33 @@ export function createEsWriter(opts = {}) {
     const retryable = [];
     const permanent = [];
     const items = (parsed && parsed.items) || [];
+    const structuralProblems = [];
+    if (items.length !== chunks.length) {
+      structuralProblems.push(`response has ${items.length} items for ${chunks.length} chunks`);
+    }
+    const seenIds = new Set();
+    for (let i = 0; i < items.length; i += 1) {
+      const op = items[i] && items[i].index;
+      const chunk = chunks[i];
+      if (!op) {
+        structuralProblems.push(`item ${i} is not an index result`);
+        continue;
+      }
+      if (!chunk || op._id !== chunk.id) {
+        structuralProblems.push(`item ${i} id ${JSON.stringify(op._id)} does not match request`);
+      }
+      if (seenIds.has(op._id)) structuralProblems.push(`duplicate response id ${op._id}`);
+      seenIds.add(op._id);
+    }
+    if (structuralProblems.length) {
+      return {
+        confirmed: [],
+        retryable: chunks,
+        permanent: [],
+        partId: part.partId,
+        unconfirmed: `response_items_mismatch: ${structuralProblems.slice(0, 3).join('; ')}`,
+      };
+    }
     for (let i = 0; i < items.length; i += 1) {
       const op = items[i] && items[i].index;
       const chunk = chunks[i];
@@ -227,10 +261,17 @@ export function createEsWriter(opts = {}) {
   }
 
   // §7: no per-document refresh during bulk; before sealing a manifest,
-  // refresh once and confirm the part is fully searchable.
+  // refresh once and confirm the part is fully searchable. Repair plan C:
+  // the visible count must EQUAL the expected count — over-counting is as
+  // wrong as under-counting (foreign or duplicated docs claimed the part).
   async function verifyVisible(partId, expected) {
+    let shardsOk = true;
     try {
-      await call('POST', `/${index}/_refresh`, undefined, { okStatuses: [200] });
+      const refreshed = await call('POST', `/${index}/_refresh`, undefined, { okStatuses: [200] });
+      const shards = refreshed && refreshed._shards;
+      if (shards && (shards.successful == null || shards.successful !== shards.total)) {
+        shardsOk = false;
+      }
     } catch {
       // refresh is best-effort; the count decides.
     }
@@ -241,7 +282,96 @@ export function createEsWriter(opts = {}) {
       await new Promise((resolve) => setTimeout(resolve, verifyDelayMs));
       count = await countPart(partId);
     }
-    return { partId, count, visible: count >= expected };
+    return { partId, count, visible: count === expected, shardsOk };
+  }
+
+  // Repair plan C: per-item write confirmation for one part after the bulk
+  // writes — refresh, strict count, then fetch every expected document by id
+  // and verify (a) it exists, (b) its ownership fields belong to this
+  // kb/graph/source/profile/part, and (c) the required embedding vector is
+  // present with the profile's dimensions. The measured verifiedCount is
+  // reported independently of the expected count.
+  async function confirmPartContents({
+    partId,
+    expectedDocIds,
+    kbId,
+    graphId,
+    sourceId,
+    profileId,
+    dims,
+  }) {
+    const problems = [];
+    const refresh = await verifyVisible(partId, expectedDocIds.length);
+    if (!refresh.shardsOk) problems.push({ kind: 'shards', detail: 'refresh shards incomplete' });
+    if (refresh.count !== expectedDocIds.length) {
+      problems.push({
+        kind: 'count',
+        detail: `visible count ${refresh.count} !== expected ${expectedDocIds.length}`,
+      });
+    }
+    let verifiedCount = 0;
+    if (expectedDocIds.length) {
+      let parsed;
+      try {
+        parsed = await call('POST', `/${index}/_mget`, {
+          ids: expectedDocIds,
+          _source: ['kb_id', 'graph_id', 'source_id', 'profile_id', 'part_id', 'embedding'],
+        });
+      } catch (err) {
+        return {
+          partId,
+          verifiedCount,
+          problems: [{ kind: 'mget', detail: err.message }],
+          verified: false,
+        };
+      }
+      const docs = (parsed && parsed.docs) || [];
+      if (docs.length !== expectedDocIds.length) {
+        problems.push({
+          kind: 'truncated',
+          detail: `mget returned ${docs.length} docs for ${expectedDocIds.length} ids`,
+        });
+      }
+      const expectedSet = new Set(expectedDocIds);
+      const seen = new Set();
+      for (const doc of docs) {
+        const id = doc && doc._id;
+        if (id != null && seen.has(id)) {
+          problems.push({ kind: 'duplicate', detail: `duplicate mget response for ${id}` });
+        }
+        if (id != null) seen.add(id);
+        if (!expectedSet.has(id)) {
+          problems.push({ kind: 'unexpected', detail: `mget returned unexpected doc ${id}` });
+          continue;
+        }
+        if (!doc.found) {
+          problems.push({ kind: 'missing', detail: `doc ${id} not found after refresh` });
+          continue;
+        }
+        verifiedCount += 1;
+        const source = doc._source || {};
+        if (
+          source.kb_id !== kbId ||
+          source.graph_id !== graphId ||
+          source.source_id !== sourceId ||
+          source.profile_id !== profileId ||
+          source.part_id !== partId
+        ) {
+          problems.push({
+            kind: 'ownership',
+            detail: `doc ${id} ownership mismatch: kb=${source.kb_id} graph=${source.graph_id} source=${source.source_id} profile=${source.profile_id} part=${source.part_id}`,
+          });
+        }
+        const vector = source.embedding;
+        if (!Array.isArray(vector) || vector.length !== dims) {
+          problems.push({
+            kind: 'vector',
+            detail: `doc ${id} embedding missing or dims ${vector && vector.length} != ${dims}`,
+          });
+        }
+      }
+    }
+    return { partId, verifiedCount, problems, verified: problems.length === 0 };
   }
 
   async function readVectors(keys) {
@@ -258,18 +388,70 @@ export function createEsWriter(opts = {}) {
     return out;
   }
 
+  // Repair plan F.2: vector reuse lookup by content-addressed key. The keys
+  // already encode model space, template and the exact inference input, so a
+  // hit is by construction the same inference; scoping to kb+profile keeps
+  // the cache within the licensed model space. The vector is COPIED into the
+  // new document, so reuse never creates a dependency on the old doc's life.
+  async function readVectorsByKeys(keys, { kbId, profileId, limit = 1024 }) {
+    const out = new Map();
+    for (let i = 0; i < keys.length; i += limit) {
+      const slice = keys.slice(i, i + limit);
+      const parsed = await call('POST', `/${index}/_search`, {
+        size: slice.length,
+        query: {
+          bool: {
+            filter: [
+              { term: { kb_id: kbId } },
+              { term: { profile_id: profileId } },
+              { terms: { vector_key: slice } },
+            ],
+          },
+        },
+        _source: ['vector_key', 'embedding'],
+      });
+      for (const hit of (parsed && parsed.hits && parsed.hits.hits) || []) {
+        const key = hit._source && hit._source.vector_key;
+        if (key && !out.has(key)) {
+          out.set(key, {
+            vector: hit._source.embedding ? Float32Array.from(hit._source.embedding) : null,
+          });
+        }
+      }
+    }
+    return out;
+  }
+
   async function deletePart(partId) {
     const parsed = await call(
       'POST',
       `/${index}/_delete_by_query?conflicts=proceed&refresh=true`,
       { query: { term: { part_id: partId } } },
     );
-    return { partId, deleted: (parsed && parsed.deleted) || 0 };
+    return {
+      partId,
+      deleted: (parsed && parsed.deleted) || 0,
+      // conflicts=proceed makes concurrent writes tolerable re-deletes; bulk
+      // failures are real and must surface to the collector (repair plan D).
+      versionConflicts: (parsed && parsed.version_conflicts) || 0,
+      failures: ((parsed && parsed.failures) || [])
+        .map((f) => (f && f.cause && f.cause.type) || 'delete_failure')
+        .filter(Boolean),
+    };
   }
 
   async function auditPart(partId) {
     return { partId, count: await countPart(partId) };
   }
 
-  return { ensureSchema, writeBatch, verifyVisible, readVectors, deletePart, auditPart };
+  return {
+    ensureSchema,
+    writeBatch,
+    verifyVisible,
+    confirmPartContents,
+    readVectors,
+    readVectorsByKeys,
+    deletePart,
+    auditPart,
+  };
 }

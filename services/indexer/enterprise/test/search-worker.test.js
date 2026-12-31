@@ -10,7 +10,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { openDatabase } from '../src/database.js';
-import { ensureSearchJob, searchHead, setSearchEnabled } from '../src/index-versions.js';
+import { ensureSearchJob, publishSearchManifest, searchHead, setSearchEnabled } from '../src/index-versions.js';
 import { createEsWriter } from '../src/es-writer.js';
 import { key } from '../src/projection.js';
 import {
@@ -28,9 +28,14 @@ async function applySchema(file) {
   const raw = await readFile(new URL('../../../migrate/schema.sql', import.meta.url), 'utf8');
   const sqliteDdl = raw
     .replaceAll(' COLLATE "C"', '')
+    // SQLite has no ADD COLUMN IF NOT EXISTS; a fresh database already gets
+    // the columns from CREATE TABLE, so the PG-only migration lines are inert.
+    .split('\n')
+    .filter((line) => !line.trimStart().startsWith('ALTER TABLE '))
+    .join('\n')
     .replace(
-      /INSERT INTO cimigraph_schema\(version\) SELECT generate_series\(1,8\) ON CONFLICT DO NOTHING;/,
-      "INSERT OR IGNORE INTO cimigraph_schema(version) VALUES (1),(2),(3),(4),(5),(6),(7),(8);",
+      /INSERT INTO cimigraph_schema\(version\) SELECT generate_series\(1,10\) ON CONFLICT DO NOTHING;/,
+      'INSERT OR IGNORE INTO cimigraph_schema(version) VALUES (1),(2),(3),(4),(5),(6),(7),(8),(9),(10);',
     );
   const handle = new DatabaseSync(file);
   handle.exec(sqliteDdl);
@@ -57,6 +62,10 @@ function fakeEs() {
     bulkFailures: [],
     countOverride: null,
     mapping: null,
+    refreshShards: null,
+    mgetOverride: null,
+    bulkDropItems: 0,
+    onBulk: null,
   };
   const fetchImpl = async (url, init = {}) => {
     const u = new URL(url);
@@ -91,9 +100,49 @@ function fakeEs() {
         state.docs.set(meta.index._id, doc);
         items.push({ index: { _id: meta.index._id, status: 201 } });
       }
+      if (state.onBulk) await state.onBulk(state);
+      if (state.bulkDropItems > 0) items.splice(items.length - state.bulkDropItems, state.bulkDropItems);
       return json({ errors: items.some((it) => it.index.status >= 400), items });
     }
-    if (method === 'POST' && u.pathname === '/idx/_refresh') return json({ _shards: {} });
+    if (method === 'POST' && u.pathname === '/idx/_refresh') {
+      if (state.refreshShards) return json({ _shards: state.refreshShards });
+      return json({ _shards: { total: 1, successful: 1 } });
+    }
+    if (method === 'POST' && u.pathname === '/idx/_search') {
+      // Repair plan F.2: vector reuse lookup by content-addressed key.
+      const body = JSON.parse(bodyText || '{}');
+      const filter = (body.query && body.query.bool && body.query.bool.filter) || [];
+      const kb = filter.find((f) => f.term && f.term.kb_id);
+      const profile = filter.find((f) => f.term && f.term.profile_id);
+      const wanted = filter.find((f) => f.terms && f.terms.vector_key);
+      const keys = wanted ? wanted.terms.vector_key : null;
+      const hits = [];
+      const seen = new Set();
+      for (const [id, doc] of state.docs) {
+        if (kb && doc.kb_id !== kb.term.kb_id) continue;
+        if (profile && doc.profile_id !== profile.term.profile_id) continue;
+        if (keys) {
+          if (!keys.includes(doc.vector_key) || seen.has(doc.vector_key)) continue;
+          seen.add(doc.vector_key);
+        }
+        hits.push({ _id: id, _source: { vector_key: doc.vector_key, embedding: doc.embedding } });
+        if (hits.length >= (body.size || 10)) break;
+      }
+      return json({ hits: { hits } });
+    }
+    if (method === 'POST' && u.pathname === '/idx/_mget') {
+      const body = JSON.parse(bodyText || '{}');
+      if (state.mgetOverride) {
+        const overridden = state.mgetOverride(body);
+        if (overridden) return json(overridden);
+      }
+      const docs = (body.ids || []).map((id) => ({
+        _id: id,
+        found: state.docs.has(id),
+        _source: state.docs.get(id),
+      }));
+      return json({ docs });
+    }
     if (method === 'POST' && u.pathname === '/idx/_count') {
       const q = bodyText ? JSON.parse(bodyText) : {};
       const partId = q.query && q.query.term && q.query.term.part_id;
@@ -271,7 +320,7 @@ test('projects nodes into parts, seals the manifest and pins the profile', async
   assert.equal(targets[0].provider, 'elasticsearch');
 });
 
-test('unchanged buckets reuse the prior part without rewriting ES', async () => {
+test('identical rebuilds reuse verified parts without rewriting ES (repair plan F)', async () => {
   const kb = 'kb-w2';
   await isolate(kb);
   await setSearchEnabled(db, kb, true, 'profile-w2');
@@ -283,21 +332,30 @@ test('unchanged buckets reuse the prior part without rewriting ES', async () => 
   assert.equal(first.parts[0].reused, false);
   const firstPartId = first.parts[0].partId;
   const docsAfterFirst = es.state.docs.size;
+  assert.equal(first.reuse.reusedParts, 0);
+  assert.equal(first.reuse.modelInputs, 1, 'first build embeds its one chunk');
 
-  // New revision, identical content: digest matches -> same part id reused.
+  // New revision, identical content: the part digest matches the verified
+  // prior part of THIS graph, so the build reuses the published part — no
+  // ES bulk write, no inference, no fresh part id. The manifest count grows
+  // because each revision publishes its own view of the same parts.
   // graph_id is the PK of cimigraph_graphs, so later revisions only swap the
   // pointer below; storage rows are freshly seeded with link=false.
   await seedGraph(kb, 'g2', 'r2', '@sw2b', [fileNode('src/a.ts', 'aaa', 'a.ts')], { link: false });
   await db.query('UPDATE cimigraph_graphs SET revision=?,storage_id=? WHERE kb_id=? AND graph_id=?', ['r2', '@sw2b', kb, 'g2']);
   await queueJob(kb, 'g2', 'r2');
+  const bulkBefore = es.state.calls.filter((c) => c.path.startsWith('/idx/_bulk')).length;
   const second = await runSearchOnce(db, workerOpts(es));
   assert.equal(second.state, 'succeeded');
   assert.equal(second.parts.length, 1);
-  assert.equal(second.parts[0].partId, firstPartId);
+  assert.equal(second.parts[0].partId, firstPartId, 'identical content reuses the published part id');
   assert.equal(second.parts[0].reused, true);
-  assert.equal(es.state.docs.size, docsAfterFirst, 'no new ES docs for unchanged bucket');
-  const bulkCalls = es.state.calls.filter((c) => c.path.startsWith('/idx/_bulk')).length;
-  assert.equal(bulkCalls, 1, 'second run performs no bulk writes');
+  assert.equal(second.reuse.reusedParts, 1);
+  assert.equal(second.reuse.reusedDocs, 1);
+  assert.equal(second.reuse.modelInputs, 0, 'no inference for a reused part');
+  assert.equal(es.state.docs.size, docsAfterFirst, 'reused part rewrites nothing');
+  const bulkAfter = es.state.calls.filter((c) => c.path.startsWith('/idx/_bulk')).length;
+  assert.equal(bulkAfter, bulkBefore, 'reused build performs no bulk write');
   const head = await searchHead(db, kb, 'g2', 'profile-w2');
   const manifests = await db.query(
     'SELECT manifest_id FROM cimigraph_search_manifests WHERE kb_id=? ORDER BY created',
@@ -305,14 +363,20 @@ test('unchanged buckets reuse the prior part without rewriting ES', async () => 
   );
   assert.equal(manifests.length, 2);
   assert.equal(head.manifest_id, manifests[manifests.length - 1].manifest_id);
+  // The previously published part keeps its active state — both manifests
+  // reference it, and the rebuild never mutates it.
+  const [oldPart] = await db.query('SELECT state FROM cimigraph_search_parts WHERE part_id=?', [firstPartId]);
+  assert.equal(oldPart.state, 'active');
 
-  // Changed content: digest changes -> new part id and a real rewrite.
+  // Changed content: digest changes -> a fresh part with its own ES writes.
   await seedGraph(kb, 'g2', 'r3', '@sw2c', [fileNode('src/a.ts', 'CHANGED', 'a.ts')], { link: false });
   await db.query('UPDATE cimigraph_graphs SET revision=?,storage_id=? WHERE kb_id=? AND graph_id=?', ['r3', '@sw2c', kb, 'g2']);
   await queueJob(kb, 'g2', 'r3');
   const third = await runSearchOnce(db, workerOpts(es));
   assert.equal(third.state, 'succeeded');
+  assert.equal(third.parts[0].reused, false);
   assert.notEqual(third.parts[0].partId, firstPartId);
+  assert.equal(third.reuse.modelInputs, 1, 'changed content embeds once');
   assert.ok(es.state.docs.size > docsAfterFirst);
 });
 
@@ -917,4 +981,205 @@ test('the compiled default pipeline runs end to end and emits resolvable UIDs', 
   assert.deepEqual(new Set(docs.map((d) => d.node_uid)), expectedUids);
   assert.equal(docs.length, result.totalDocs);
   assert.ok(mod.DEFAULT_EMBEDDING_CONFIG, 'real retrieval module in use');
+});
+
+// ---------------------------------------------------------------------------
+// Repair plan batch C: verify-then-swap. Per-item ES confirmation (mget),
+// strict counts/shards, response-shape validation, attempt-scoped candidates,
+// head CAS on seal, and superseded endings.
+// ---------------------------------------------------------------------------
+
+test('a foreign-owned ES document fails the build as ownership corruption', async () => {
+  const kb = 'kb-wc1';
+  await isolate(kb);
+  await setSearchEnabled(db, kb, true, 'profile-wc1');
+  await seedGraph(kb, 'gc1', 'r1', '@swc1', [fileNode('src/a.ts', 'aaa', 'a.ts')]);
+  await queueJob(kb, 'gc1', 'r1');
+  const es = fakeEs();
+  // After the bulk lands, another tenant's row appears under our doc id —
+  // same count, so only the mget ownership check can catch it.
+  es.state.onBulk = (state) => {
+    const [id, doc] = [...state.docs.entries()][0];
+    state.docs.set(id, { ...doc, kb_id: 'kb-foreign' });
+  };
+  const result = await runSearchOnce(db, workerOpts(es, { writeAttempts: 1 }));
+  assert.equal(result.state, 'failed');
+  assert.equal(result.failure, 'part_ownership_mismatch');
+  const manifests = await db.query('SELECT * FROM cimigraph_search_manifests WHERE kb_id=?', [kb]);
+  assert.equal(manifests.length, 0, 'no manifest is sealed over foreign rows');
+  const head = await searchHead(db, kb, 'gc1', 'profile-wc1');
+  assert.equal(head, null);
+});
+
+test('partial shard refreshes are retried as visibility errors, never sealed', async () => {
+  const kb = 'kb-wc2';
+  await isolate(kb);
+  await setSearchEnabled(db, kb, true, 'profile-wc2');
+  await seedGraph(kb, 'gc2', 'r1', '@swc2', [fileNode('src/a.ts', 'aaa', 'a.ts')]);
+  await queueJob(kb, 'gc2', 'r1');
+  const es = fakeEs();
+  es.state.refreshShards = { total: 2, successful: 1 };
+  const result = await runSearchOnce(db, workerOpts(es));
+  assert.equal(result.failure, 'visibility_mismatch');
+  assert.ok(['failed', 'retry_scheduled'].includes(result.state));
+  const manifests = await db.query('SELECT * FROM cimigraph_search_manifests WHERE kb_id=?', [kb]);
+  assert.equal(manifests.length, 0);
+});
+
+test('mget transport failures degrade to a retryable visibility error', async () => {
+  const kb = 'kb-wc3';
+  await isolate(kb);
+  await setSearchEnabled(db, kb, true, 'profile-wc3');
+  await seedGraph(kb, 'gc3', 'r1', '@swc3', [fileNode('src/a.ts', 'aaa', 'a.ts')]);
+  await queueJob(kb, 'gc3', 'r1');
+  const es = fakeEs();
+  es.state.mgetOverride = () => ({ status: 503, error: 'unavailable' });
+  const result = await runSearchOnce(db, workerOpts(es));
+  assert.equal(result.failure, 'visibility_mismatch');
+  assert.ok(['failed', 'retry_scheduled'].includes(result.state));
+});
+
+test('duplicated mget rows are rejected as a retryable visibility error', async () => {
+  const kb = 'kb-wc4';
+  await isolate(kb);
+  await setSearchEnabled(db, kb, true, 'profile-wc4');
+  await seedGraph(kb, 'gc4', 'r1', '@swc4', [fileNode('src/a.ts', 'aaa', 'a.ts')]);
+  await queueJob(kb, 'gc4', 'r1');
+  const es = fakeEs();
+  es.state.mgetOverride = (body) => {
+    const docs = body.ids.map((id) => ({ _id: id, found: true, _source: es.state.docs.get(id) }));
+    return { docs: [docs[0], docs[0], ...docs.slice(1)] };
+  };
+  const result = await runSearchOnce(db, workerOpts(es));
+  assert.equal(result.failure, 'visibility_mismatch');
+  assert.ok(['failed', 'retry_scheduled'].includes(result.state));
+  const manifests = await db.query('SELECT * FROM cimigraph_search_manifests WHERE kb_id=?', [kb]);
+  assert.equal(manifests.length, 0);
+});
+
+test('a malformed bulk response retries the whole batch and times out', async () => {
+  const kb = 'kb-wc5';
+  await isolate(kb);
+  await setSearchEnabled(db, kb, true, 'profile-wc5');
+  await seedGraph(kb, 'gc5', 'r1', '@swc5', [fileNode('src/a.ts', 'aaa', 'a.ts')]);
+  await queueJob(kb, 'gc5', 'r1');
+  const es = fakeEs();
+  es.state.bulkDropItems = 1;
+  const result = await runSearchOnce(db, workerOpts(es, { writeAttempts: 2 }));
+  assert.equal(result.failure, 'write_timeout');
+  assert.ok(['failed', 'retry_scheduled'].includes(result.state));
+  const manifests = await db.query('SELECT * FROM cimigraph_search_manifests WHERE kb_id=?', [kb]);
+  assert.equal(manifests.length, 0);
+  // The write never counted the mangled response as progress.
+  const mgetCalls = es.state.calls.filter((c) => c.path.startsWith('/idx/_mget')).length;
+  assert.equal(mgetCalls, 0, 'per-item confirmation is skipped for unconfirmed batches');
+});
+
+test('candidates are registered before writing and abandoned on write failure', async () => {
+  const kb = 'kb-wc6';
+  await isolate(kb);
+  await setSearchEnabled(db, kb, true, 'profile-wc6');
+  await seedGraph(kb, 'gc6', 'r1', '@swc6', [fileNode('src/a.ts', 'aaa', 'a.ts')]);
+  await queueJob(kb, 'gc6', 'r1');
+  const es = fakeEs();
+  // One persistently unconfirmable batch exhausts the retry budget.
+  es.state.countOverride = 5;
+  const result = await runSearchOnce(db, workerOpts(es));
+  assert.equal(result.failure, 'visibility_mismatch');
+  assert.ok(['failed', 'retry_scheduled'].includes(result.state));
+  // The candidate registration survives as an inspectable row, flagged with
+  // the owning attempt and flipped to abandoned by the failure write-back.
+  const parts = await db.query('SELECT * FROM cimigraph_search_parts WHERE kb_id=?', [kb]);
+  assert.equal(parts.length, 1);
+  assert.equal(parts[0].state, 'abandoned');
+  assert.ok(parts[0].attempt_id, 'candidate carries the attempt id');
+  assert.equal(parts[0].expected_docs, 1);
+  assert.match(parts[0].doc_digest, /^[0-9a-f]{64}$/);
+});
+
+test('a preempted search head ends the attempt superseded, not failed', async () => {
+  const kb = 'kb-wc7';
+  await isolate(kb);
+  await setSearchEnabled(db, kb, true, 'profile-wc7');
+  await seedGraph(kb, 'gc7', 'r1', '@swc7', [fileNode('src/a.ts', 'aaa', 'a.ts')]);
+  await queueJob(kb, 'gc7', 'r1');
+  const es = fakeEs();
+  // R3 publishes while R2's write is still in flight: the head moves from
+  // null to m-pre behind the attempt's back.
+  es.state.onBulk = () => {
+    if (es.state.__preempted) return;
+    es.state.__preempted = true;
+    db.transaction(async (q) => {
+      await q(
+        `INSERT INTO cimigraph_search_parts(part_id,kb_id,graph_id,profile_id,bucket_no,digest,target_refs,state,doc_count)
+         VALUES ('pt-pre',?,'gc7','profile-wc7',0,'d-pre','[]','active',0)`,
+        [kb],
+      );
+      await publishSearchManifest(db, q, {
+        kb,
+        graphId: 'gc7',
+        revision: 'r1',
+        profileId: 'profile-wc7',
+        manifestId: 'm-pre',
+        attemptId: 'attempt-pre',
+        expectedChunks: 0,
+        verifiedChunks: 0,
+        parts: [{ bucketNo: 0, partId: 'pt-pre' }],
+      });
+    });
+  };
+  const result = await runSearchOnce(db, workerOpts(es));
+  assert.equal(result.state, 'superseded');
+  const [jobRow] = await db.query('SELECT state,failure FROM cimigraph_search_jobs WHERE kb_id=?', [kb]);
+  assert.equal(jobRow.state, 'superseded');
+  assert.equal(jobRow.failure, null);
+  // The loser's candidates were abandoned; the preempting manifest stays
+  // published and the head keeps pointing at it.
+  const [mine] = await db.query(
+    "SELECT state FROM cimigraph_search_parts WHERE kb_id=? AND part_id<>'pt-pre'",
+    [kb],
+  );
+  assert.equal(mine.state, 'abandoned');
+  const head = await searchHead(db, kb, 'gc7', 'profile-wc7');
+  assert.equal(head.manifest_id, 'm-pre');
+  const [preManifest] = await db.query(
+    "SELECT state FROM cimigraph_search_manifests WHERE manifest_id='m-pre'",
+  );
+  assert.equal(preManifest.state, 'published');
+});
+
+test('a lost seal receipt is re-verified instead of reported failed', async () => {
+  const kb = 'kb-wc8';
+  await isolate(kb);
+  await setSearchEnabled(db, kb, true, 'profile-wc8');
+  await seedGraph(kb, 'gc8', 'r1', '@swc8', [fileNode('src/a.ts', 'aaa', 'a.ts')]);
+  await queueJob(kb, 'gc8', 'r1');
+  const es = fakeEs();
+  // Simulate a dropped connection after the seal COMMIT: the transaction
+  // resolves server-side, but the client promise rejects. The worker must
+  // re-verify by job row + manifest and report success, not failure.
+  const origTx = db.transaction.bind(db);
+  let sabotageUsed = false;
+  db.transaction = (fn) => {
+    if (!sabotageUsed && fn.toString().includes("q.complete(tx, job, 'succeeded')")) {
+      sabotageUsed = true;
+      return origTx(fn).then((value) => {
+        throw Object.assign(new Error('connection closed after commit'), { __lostReceipt: true });
+      });
+    }
+    return origTx(fn);
+  };
+  try {
+    const result = await runSearchOnce(db, workerOpts(es));
+    assert.equal(result.state, 'succeeded');
+    assert.ok(result.manifestId, 'the committed manifest id is reported');
+  } finally {
+    db.transaction = origTx;
+  }
+  assert.ok(sabotageUsed, 'the seal commit was sabotaged');
+  const [jobRow] = await db.query('SELECT state FROM cimigraph_search_jobs WHERE kb_id=?', [kb]);
+  assert.equal(jobRow.state, 'succeeded');
+  const manifests = await db.query('SELECT state FROM cimigraph_search_manifests WHERE kb_id=?', [kb]);
+  assert.equal(manifests.length, 1);
+  assert.equal(manifests[0].state, 'published');
 });

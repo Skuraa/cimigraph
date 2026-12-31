@@ -7,7 +7,6 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { openDatabase } from './database.js';
 import { indexQueue } from './index-queue.js';
 import { collectVersions } from './versions.js';
-import { collectSearch, missingSearchRegistry, reconcileSearch } from './index-versions.js';
 
 const db = await openDatabase();
 const queue = indexQueue(db);
@@ -93,14 +92,9 @@ try {
       if (Date.now() >= nextCleanup) {
         nextCleanup = Date.now() + 3600000;
         await queue.prune();
-        // Search reconciliation and GC piggyback on the hourly cleanup; a
-        // pre-migration database simply skips the stage.
-        try {
-          await reconcileSearch(db);
-          await collectSearch(db);
-        } catch (error) {
-          if (!missingSearchRegistry(error)) throw error;
-        }
+        // Search reconciliation and physical GC moved to the standalone
+        // search collector (repair plan D: node src/search-gc.js) so a busy
+        // graph queue can never starve the search maintenance cadence.
       }
       const job = await queue.claim();
       if (job) await run(job);

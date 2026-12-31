@@ -790,6 +790,10 @@ paths:
           in: header
           description: 重连时原样传入最后收到的事件 ID；仅抑制完全相同的非终态快照。旧数字 ID 不会抑制快照。
           schema: { type: string }
+        - name: scope
+          in: query
+          description: graph（默认）在图任务终态后结束；overall 等到包含必需检索的整体终态后才结束。
+          schema: { type: string, enum: [graph, overall], default: graph }
       responses:
         '200':
           description: text/event-stream，data 为当前任务快照，id 为不透明游标。终态总会发送后关闭，不提供历史事件回放。
@@ -1334,14 +1338,29 @@ components:
         full: { type: boolean, default: false, description: 为 true 时提交未变化也强制重建 }
     IndexJob:
       type: object
-      required: [jobId, knowledgeBaseId, graphId, requestId, status, progress, stage, attempts]
+      required: [jobId, knowledgeBaseId, graphId, requestId, status, graphStatus, progress, stage, attempts]
       properties:
         jobId: { type: string, format: uuid }
         knowledgeBaseId: { type: string }
         graphId: { type: string }
         requestId: { type: string }
         full: { type: boolean }
-        status: { type: string, enum: [queued, running, succeeded, failed, skipped, cancelled] }
+        status:
+          type: string
+          enum: [queued, running, succeeded, failed, skipped, cancelled, superseded]
+          description: 整体状态 = 图任务状态与该次请求必需检索结果的聚合；未启用检索或图未成功时与图状态一致。
+        graphStatus:
+          type: string
+          enum: [queued, running, succeeded, failed, skipped, cancelled]
+          description: 图（构图）任务自身的状态，不叠加检索阶段。
+        waitReason:
+          type: string
+          nullable: true
+          description: 整体状态为 running 时的等待原因（queued / building / retry_backoff / not_filed）。
+        search:
+          description: 该次请求的检索阶段视图；未启用检索时 status=disabled。ready 只在已验证的当前发布 head 与本次 revision 一致时为 true。
+          allOf:
+            - $ref: '#/components/schemas/IndexJobSearch'
         stage: { type: string }
         progress: { type: integer, minimum: 0, maximum: 100 }
         attempts: { type: integer }
@@ -1352,3 +1371,15 @@ components:
         revision: { type: string, format: uuid, nullable: true }
         strategy: { type: string, nullable: true }
         error: { type: string, nullable: true }
+    IndexJobSearch:
+      type: object
+      required: [status, ready]
+      properties:
+        status: { type: string, enum: [disabled, pending, running, succeeded, failed, cancelled, superseded] }
+        ready: { type: boolean }
+        profileId: { type: string, nullable: true }
+        stage: { type: string, nullable: true }
+        progress: { type: integer, minimum: 0, maximum: 100, nullable: true }
+        coverage: { type: number, minimum: 0, maximum: 1, nullable: true }
+        waitReason: { type: string, nullable: true }
+        error: { type: string, nullable: true, description: 脱敏后的失败原因代码 }

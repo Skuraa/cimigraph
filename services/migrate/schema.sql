@@ -119,7 +119,7 @@ CREATE TABLE IF NOT EXISTS cimigraph_search_manifests (
     manifest_id TEXT PRIMARY KEY, kb_id TEXT COLLATE "C" NOT NULL, graph_id TEXT COLLATE "C" NOT NULL,
     revision TEXT NOT NULL, profile_id TEXT NOT NULL, state TEXT NOT NULL,
     expected_chunks INTEGER NOT NULL DEFAULT 0, verified_chunks INTEGER NOT NULL DEFAULT 0,
-    created BIGINT NOT NULL, retire_after BIGINT);
+    attempt_id TEXT, created BIGINT NOT NULL, retire_after BIGINT);
 
 CREATE INDEX IF NOT EXISTS cimigraph_search_manifest_retire ON cimigraph_search_manifests(state,retire_after);
 
@@ -137,7 +137,9 @@ CREATE INDEX IF NOT EXISTS cimigraph_search_part_refs ON cimigraph_search_manife
 CREATE TABLE IF NOT EXISTS cimigraph_search_parts (
     part_id TEXT PRIMARY KEY, kb_id TEXT COLLATE "C" NOT NULL, graph_id TEXT COLLATE "C" NOT NULL,
     profile_id TEXT NOT NULL, bucket_no INTEGER NOT NULL, digest TEXT NOT NULL, target_refs TEXT NOT NULL,
-    state TEXT NOT NULL, doc_count INTEGER NOT NULL DEFAULT 0, delete_after BIGINT);
+    state TEXT NOT NULL, doc_count INTEGER NOT NULL DEFAULT 0, delete_after BIGINT,
+    attempt_id TEXT, expected_docs INTEGER NOT NULL DEFAULT 0, doc_digest TEXT NOT NULL DEFAULT '',
+    delete_attempts INTEGER NOT NULL DEFAULT 0);
 
 CREATE INDEX IF NOT EXISTS cimigraph_search_parts_gc ON cimigraph_search_parts(kb_id,graph_id,profile_id,state);
 
@@ -146,4 +148,19 @@ CREATE TABLE IF NOT EXISTS cimigraph_search_files (
     symbol_digest TEXT NOT NULL, input_digest TEXT NOT NULL, chunk_count INTEGER NOT NULL,
     chunk_map_ref TEXT, PRIMARY KEY(part_id,path_key));
 
-INSERT INTO cimigraph_schema(version) SELECT generate_series(1,8) ON CONFLICT DO NOTHING;
+-- v9 (repair plan C): per-attempt candidate registration for search parts
+-- and manifests. Existing deployments add the columns idempotently.
+ALTER TABLE cimigraph_search_parts ADD COLUMN IF NOT EXISTS attempt_id TEXT;
+ALTER TABLE cimigraph_search_parts ADD COLUMN IF NOT EXISTS expected_docs INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE cimigraph_search_parts ADD COLUMN IF NOT EXISTS doc_digest TEXT NOT NULL DEFAULT '';
+ALTER TABLE cimigraph_search_manifests ADD COLUMN IF NOT EXISTS attempt_id TEXT;
+
+-- v10 (repair plan D): physical part deletion state machine. 'deleting' is
+-- a lease taken by the search collector; delete_after doubles as its
+-- deadline and retry schedule; delete_attempts preserves the failure clue
+-- across restarts so a stuck physical delete stays inspectable.
+ALTER TABLE cimigraph_search_parts ADD COLUMN IF NOT EXISTS delete_attempts INTEGER NOT NULL DEFAULT 0;
+
+CREATE INDEX IF NOT EXISTS cimigraph_search_parts_delete ON cimigraph_search_parts(state,delete_after);
+
+INSERT INTO cimigraph_schema(version) SELECT generate_series(1,10) ON CONFLICT DO NOTHING;

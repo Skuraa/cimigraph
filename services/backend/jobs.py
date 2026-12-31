@@ -8,13 +8,17 @@ import time
 
 from common import (
     GRAPH,
+    GRAPH_TERMINAL,
     NOW,
+    OVERALL_TERMINAL,
     ROOT,
     condition,
     document,
     encode,
     identifier,
     lock_graph,
+    overall_state,
+    release_search_wait,
     search_revoke_graph,
     search_stage,
     number,
@@ -51,14 +55,26 @@ def public(r):
     )
 
 
-def view(db, kb, jid):
-    """Job view enriched with the search stage (design §2.2)."""
-    row = job(db, kb, jid)
+def compose(db, row):
+    """The one external job view (repair plan E): graph state, the
+    aggregated search stage and the overall status. GET, listing, cancel,
+    retry responses and the event stream all render this same shape, so
+    every client of one request observes one state machine."""
     out = public(row)
-    out["search"] = search_stage(
+    search = search_stage(
         db, row["kb_id"], row["graph_id"], row["revision"], row["job_id"]
     )
+    out["graphStatus"] = row["state"]
+    status, reason = overall_state(row["state"], search)
+    out["status"] = status
+    out["waitReason"] = reason
+    out["search"] = search
     return out
+
+
+def view(db, kb, jid):
+    """Job view enriched with the search stage and overall status."""
+    return compose(db, job(db, kb, jid))
 
 
 def binding(db, kb, gid):
@@ -153,8 +169,8 @@ def limits():
         )
 
 
-def accepted(row):
-    reply = jsonify(public(row))
+def accepted(db, row):
+    reply = jsonify(compose(db, row))
     reply.status_code = 202
     reply.headers["Location"] = (
         f"/api/v1/knowledge-bases/{row['kb_id']}/index-jobs/{row['job_id']}"
@@ -168,6 +184,7 @@ def enqueue(db, config, source, rid, full, fingerprint, retry=None):
     )["n"]
     require(queued < config["max_queued"], "Index queue full", 429)
     return accepted(
+        db,
         one(
             db,
             f"""INSERT INTO cimigraph_index_jobs
@@ -210,7 +227,7 @@ def submit(kb, gid):
         ).fetchone()
         if prior:
             require(prior["fingerprint"] == fingerprint, "Request ID already used", 409)
-            return accepted(prior)
+            return accepted(db, prior)
         lock_graph(db, gid)
         s = db.execute(
             "SELECT * FROM cimigraph_sources WHERE graph_id=%s", (gid,)
@@ -299,7 +316,7 @@ def listing(kb, gid=None):
         return dict(
             maxRunning=cfg["max_running"],
             maxQueued=cfg["max_queued"],
-            items=list(map(public, rows)),
+            items=[compose(db, row) for row in rows],
         )
 
 
@@ -324,7 +341,12 @@ def cancel(kb, jid):
                 "UPDATE cimigraph_index_jobs SET cancel_requested=1 WHERE job_id=%s AND state='running'",
                 (jid,),
             )
-        return public(job(db, kb, jid))
+        else:
+            # The graph is already usable (repair plan E): cancelling only
+            # releases this request's wait on the search stage — the shared
+            # search task survives while any other request still needs it.
+            release_search_wait(db, j)
+        return view(db, kb, jid)
 
 
 @bp.post(JOBS + "/<jid>/retry")
@@ -332,7 +354,15 @@ def retry(kb, jid):
     with current_app.db.connection() as db:
         cfg = one(db, LIMITS)
         j = job(db, kb, jid)
-        require(j["state"] in ("failed", "cancelled"), "Task cannot be retried", 409)
+        # Only search-only failures retry with the graph kept (repair plan
+        # E): the worker detects the unchanged commit, skips the rebuild and
+        # re-arms the search stage for this request's revision.
+        search = search_stage(db, kb, j["graph_id"], j["revision"], j["job_id"])
+        retryable = j["state"] in ("failed", "cancelled") or (
+            j["state"] in ("succeeded", "skipped")
+            and search.get("status") in ("failed", "cancelled")
+        )
+        require(retryable, "Task cannot be retried", 409)
         s = binding(db, kb, j["graph_id"])
         require(s["source_id"] == j["source_id"], "Source changed", 409)
         approve(kb, s["git_url"], s["branch"])
@@ -341,7 +371,7 @@ def retry(kb, jid):
             (kb, jid),
         ).fetchone()
         if prior:
-            return accepted(prior)
+            return accepted(db, prior)
         rid = j["request_id"][:84] + "-retry-" + uid()
         return enqueue(db, cfg, s, rid, j["force_full"], j["fingerprint"], jid)
 
@@ -351,6 +381,14 @@ def events(kb, jid):
     app = current_app._get_current_object()
     current = get_job(kb, jid)
     previous = request.headers.get("Last-Event-ID")
+    # The stream closes on the graph's terminal state by default, so
+    # readers that only need the graph stop early; scope=overall (repair
+    # plan E) holds the stream open until the required search stage also
+    # reaches a terminal outcome.
+    scope = request.args.get("scope", "graph")
+    require(scope in ("graph", "overall"), "Invalid scope", 400)
+    terminal_key = "graphStatus" if scope == "graph" else "status"
+    terminal_states = OVERALL_TERMINAL if scope == "overall" else GRAPH_TERMINAL
 
     def stream():
         nonlocal previous
@@ -360,7 +398,7 @@ def events(kb, jid):
             cursor = "v2." + base64.urlsafe_b64encode(
                 hashlib.sha256(data.encode()).digest()
             ).decode().rstrip("=")
-            terminal = item["status"] in {"succeeded", "failed", "skipped", "cancelled"}
+            terminal = item[terminal_key] in terminal_states
             yield (
                 f"id: {cursor}\ndata: {data}\n\n"
                 if terminal or previous != cursor

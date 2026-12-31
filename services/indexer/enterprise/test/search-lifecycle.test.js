@@ -33,11 +33,17 @@ async function applySchema(file) {
   const raw = await readFile(new URL('../../../migrate/schema.sql', import.meta.url), 'utf8');
   const sqliteDdl = raw
     .replaceAll(' COLLATE "C"', '')
+    // SQLite has no ALTER TABLE ... ADD COLUMN IF NOT EXISTS; fresh test
+    // databases already get the v9 columns from the CREATE TABLE statements,
+    // so the idempotent migration statements are dropped here.
+    .split('\n')
+    .filter((line) => !/^ALTER TABLE /.test(line))
+    .join('\n')
     .replace(
-      /INSERT INTO cimigraph_schema\(version\) SELECT generate_series\(1,8\) ON CONFLICT DO NOTHING;/,
+      /INSERT INTO cimigraph_schema\(version\) SELECT generate_series\(1,10\) ON CONFLICT DO NOTHING;/,
       // SQLite's upsert cannot follow a table-valued SELECT: seed the
       // versions with the conflict-free form instead.
-      "INSERT OR IGNORE INTO cimigraph_schema(version) VALUES (1),(2),(3),(4),(5),(6),(7),(8);",
+      "INSERT OR IGNORE INTO cimigraph_schema(version) VALUES (1),(2),(3),(4),(5),(6),(7),(8),(9),(10);",
     );
   const handle = new DatabaseSync(file);
   handle.exec(sqliteDdl);

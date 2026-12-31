@@ -8,6 +8,9 @@
   },
   "scripts": {
     "start": "node src/index-worker.js",
+    "search-runner": "node src/search-runner.js",
+    "search-gc": "node src/search-gc.js",
+    "search-admin": "node src/search-admin.js",
     "test": "node --test test/*.test.js"
   },
   "dependencies": {

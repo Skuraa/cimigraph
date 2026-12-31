@@ -104,6 +104,47 @@ def lock_graph(db, graph):
 
 SEARCH_DISABLED = {"enabled": False, "status": "disabled", "ready": False}
 
+GRAPH_TERMINAL = frozenset({"succeeded", "failed", "skipped", "cancelled"})
+OVERALL_TERMINAL = GRAPH_TERMINAL | {"superseded"}
+
+# Fixed user-facing phrases for known search lifecycle codes (repair plan
+# E); anything free-form is replaced, machine codes pass through.
+SEARCH_REASONS = {
+    "unsupported_source": "Search is not supported for this graph's source",
+    "revoked": "Search work was revoked for this graph",
+    "cancelled": "Search was cancelled",
+    "job_timeout": "Search task timed out",
+    "worker_crashed": "Search worker exited before finishing",
+    "storage_missing": "Graph storage is no longer available",
+    "lease_lost": "Search task lease was lost",
+    "schema_mismatch": "Search index schema is no longer compatible",
+}
+
+
+def search_reason(failure):
+    """Redacted failure reason for the external view (repair plan E): the
+    search queue records worker and transport details that must not reach
+    the public job view, so only known lifecycle codes and short machine
+    codes are surfaced verbatim; anything else becomes a generic phrase."""
+    if not failure:
+        return None
+    code = str(failure)
+    if code in SEARCH_REASONS:
+        return SEARCH_REASONS[code]
+    if re.fullmatch(r"[a-z0-9_]{1,64}", code):
+        return code
+    return "search_failed"
+
+
+def search_wait_reason(job):
+    if not job:
+        return "not_filed"
+    if job["state"] == "queued":
+        return "queued"
+    if job["state"] == "failed":
+        return "retry_backoff"
+    return "building"
+
 
 def search_registry(db):
     """True when the v8 search tables exist; a pre-migration database reads
@@ -114,9 +155,13 @@ def search_registry(db):
 
 
 def search_stage(db, kb, gid, revision, job_id=None):
-    """Read-model view of the search stage for one graph revision (§2.2):
-    stage, coverage, redacted failure; ready only when the active head
-    serves the revision the graph pointer is on."""
+    """Read-model view of the search stage for one graph revision (§2.2),
+    aggregated from the request's link and its recorded outcome (repair
+    plan E): a terminal link outcome keeps the request's own history —
+    "succeeded once" stays succeeded even after a newer revision or a
+    profile switch moves the serving head — while ready only reports the
+    current head. Graph views (no job_id) resolve purely against the
+    current profile's active head."""
     if not search_registry(db):
         return dict(SEARCH_DISABLED)
     settings = db.execute(
@@ -127,19 +172,37 @@ def search_stage(db, kb, gid, revision, job_id=None):
     status, stage, progress, error, coverage = "pending", "queued", 0, None, None
     link = (
         db.execute(
-            "SELECT search_job_id FROM cimigraph_search_job_links"
+            "SELECT * FROM cimigraph_search_job_links"
             " WHERE index_job_id=%s AND profile_id=%s",
             (job_id, settings["profile_id"]),
         ).fetchone()
         if job_id
         else None
     )
+    if job_id and not link:
+        # Profile switch (repair plan E): the request's own history stays
+        # traceable through the link it actually filed, even though the
+        # knowledge base now serves another profile.
+        link = db.execute(
+            "SELECT * FROM cimigraph_search_job_links WHERE index_job_id=%s"
+            " ORDER BY profile_id DESC LIMIT 1",
+            (job_id,),
+        ).fetchone()
+    profile = link["profile_id"] if link else settings["profile_id"]
+    wait = None
     if link:
         job = db.execute(
             "SELECT state,checkpoint,failure,next_run FROM cimigraph_search_jobs WHERE job_id=%s",
             (link["search_job_id"],),
         ).fetchone()
-        if job:
+        if link["outcome"]:
+            # The request-scoped terminal outcome (repair plan E): a retry
+            # may have re-armed the shared task for a newer request, but
+            # this link's history stays closed at its recorded outcome.
+            status = link["outcome"]
+            progress = 100 if status == "succeeded" else progress
+            error = search_reason(job["failure"]) if job else None
+        elif job:
             try:
                 mark = json.loads(job["checkpoint"] or "{}")
             except ValueError:
@@ -154,31 +217,119 @@ def search_stage(db, kb, gid, revision, job_id=None):
                 status = "running"
             else:
                 status = job["state"]
+            wait = search_wait_reason(job) if status in ("pending", "running") else None
             stage = "queued" if job["state"] == "queued" else mark.get("stage")
             progress = 100 if job["state"] == "succeeded" else int(mark.get("progress") or 0)
             total = mark.get("chunksTotal") or 0
             if total > 0:
                 coverage = min(1.0, (mark.get("chunksDone") or 0) / total)
-            error = job["failure"]
+            error = search_reason(job["failure"])
+        else:
+            # The linked task row was pruned by the retention GC: resolve
+            # against the serving head below.
+            status, wait = "pending", "not_filed"
     head = db.execute(
         "SELECT state,revision FROM cimigraph_search_heads"
         " WHERE kb_id=%s AND graph_id=%s AND profile_id=%s",
         (kb, gid, settings["profile_id"]),
     ).fetchone()
+    if not link:
+        if head and head["state"] == "active" and head["revision"] == revision:
+            # The revision's search is published and serving under the
+            # current profile (repair plan E): the graph view and pruned
+            # request history read as succeeded.
+            status, wait, progress = "succeeded", None, 100
+        elif head and head["state"] == "active" and str(head["revision"]) > str(revision):
+            status, wait = "superseded", None
     return dict(
         enabled=True,
-        profileId=settings["profile_id"],
+        profileId=profile,
         status=status,
         stage=stage,
         progress=progress,
         coverage=coverage,
         error=error,
+        waitReason=wait,
         revision=revision,
         ready=status == "succeeded"
         and bool(head)
         and head["state"] == "active"
         and head["revision"] == revision,
     )
+
+
+def overall_state(graph_state, search):
+    """Overall status of an indexing request (repair plan E): the graph
+    outcome leads — a graph still queued, running, failed or cancelled never
+    waits on search — and once the graph is usable the required search stage
+    decides: work in flight reads running with a wait reason, a verified
+    publication succeeds, and a terminal search outcome fails, cancels or
+    supersedes the request while keeping the graph usable."""
+    if graph_state not in ("succeeded", "skipped"):
+        return graph_state, None
+    if not search or not search.get("enabled"):
+        return graph_state, None
+    status = search.get("status")
+    if status in ("pending", "running"):
+        return "running", search.get("waitReason") or "not_filed"
+    if status == "succeeded":
+        return "succeeded", None
+    return status, search.get("error")
+
+
+def release_search_wait(db, row):
+    """Cancel semantics for a request whose graph is already usable but
+    whose required search is still in flight (repair plan E): only this
+    request's link is closed; the shared search task is terminated only
+    when no other request still waits on it and its work is not published."""
+    if not search_registry(db):
+        return
+    settings = db.execute(
+        "SELECT enabled,profile_id FROM cimigraph_search_settings WHERE kb_id=%s",
+        (row["kb_id"],),
+    ).fetchone()
+    if not settings or not settings["enabled"] or not settings["profile_id"]:
+        return
+    link = db.execute(
+        "SELECT * FROM cimigraph_search_job_links"
+        " WHERE index_job_id=%s AND profile_id=%s",
+        (row["job_id"], settings["profile_id"]),
+    ).fetchone()
+    if not link or link["outcome"]:
+        return
+    db.execute(
+        "UPDATE cimigraph_search_job_links SET outcome='cancelled'"
+        " WHERE index_job_id=%s AND profile_id=%s AND outcome IS NULL",
+        (row["job_id"], settings["profile_id"]),
+    )
+    waiting = db.execute(
+        "SELECT count(*) AS n FROM cimigraph_search_job_links"
+        " WHERE search_job_id=%s AND outcome IS NULL",
+        (link["search_job_id"],),
+    ).fetchone()["n"]
+    if waiting:
+        return
+    task = db.execute(
+        "SELECT state FROM cimigraph_search_jobs WHERE job_id=%s",
+        (link["search_job_id"],),
+    ).fetchone()
+    if not task or task["state"] not in ("queued", "running", "failed"):
+        return
+    if task["state"] == "running":
+        db.execute(
+            "UPDATE cimigraph_search_jobs SET cancel_requested=1 WHERE job_id=%s"
+            " AND state='running'",
+            (link["search_job_id"],),
+        )
+    else:
+        # queued, or a failure waiting out its backoff: no one is left
+        # waiting on this task, so it closes instead of retrying.
+        db.execute(
+            f"UPDATE cimigraph_search_jobs SET state='cancelled',failure='cancelled',"
+            f"finished={NOW},owner=NULL,lease_until=NULL,next_run=NULL"
+            f" WHERE job_id=%s AND state IN ('queued','failed')",
+            (link["search_job_id"],),
+        )
 
 
 def search_revoke_graph(db, kb, gid):

@@ -284,6 +284,38 @@ it('streams task progress events and resumes from the last event id', async () =
   ).rejects.toMatchObject({ name: 'AbortError' });
 });
 
+it('requests the overall stream scope only when asked for it', async () => {
+  const graphDone = {
+    jobId: 'j1',
+    status: 'running', // overall still running while search builds
+    graphStatus: 'succeeded',
+    progress: 100,
+  } satisfies Partial<IndexJob> as IndexJob;
+  const fetch = vi.fn().mockImplementation(
+    (_url: string, init?: RequestInit) =>
+      new Response(
+        eventStream([`data: ${JSON.stringify(graphDone)}\n\n`]),
+        {
+          headers: { 'content-type': 'text/event-stream' },
+          signal: init?.signal,
+        },
+      ),
+  );
+  vi.stubGlobal('fetch', fetch);
+  const seen: IndexJob[] = [];
+  const controller = await streamIndexJobEvents('shop', 'j1', 'tok', (job) => seen.push(job), {
+    scope: 'overall',
+  });
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  expect(seen.map((j) => j.status)).toEqual(['running']);
+  // The default scope keeps the bare path; overall opts in explicitly.
+  expect(fetch.mock.calls[0][0]).toContain('/events?scope=overall');
+  controller.abort();
+  const bare = await streamIndexJobEvents('shop', 'j1', 'tok', () => {});
+  expect(fetch.mock.calls[1][0]).not.toContain('?scope');
+  bare.abort();
+});
+
 it('reconnects a dropped stream from the last event id and stops at terminal', async () => {
   vi.useFakeTimers();
   const running = {
