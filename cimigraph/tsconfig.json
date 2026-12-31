@@ -16,7 +16,7 @@
     "removeComments": true,
     "types": ["node"]
   },
-  "include": ["src/engine/analyze-graph.ts", "src/engine/read-checkout-file.ts", "src/core/analysis-host-resources.ts", "src/config/analyze-config.ts", "src/core/ingestion/workers/parse-worker.ts", "src/storage/parse-cache.ts"],
+  "include": ["src/engine/analyze-graph.ts", "src/core/analysis-host-resources.ts", "src/config/analyze-config.ts", "src/core/ingestion/workers/parse-worker.ts", "src/storage/parse-cache.ts"],
   "exclude": ["src/core/ingestion/languages/r/semantics"],
   "references": [{ "path": "src/core/ingestion/languages/r/semantics" }]
 }

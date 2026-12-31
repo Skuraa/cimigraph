@@ -53,7 +53,7 @@ after(async () => {
   await db.close();
 });
 
-test('the tool table maps every projection and native operation', () => {
+test('the tool table maps only graph operations', () => {
   const names = TOOLS.map((t) => t.name);
   for (const expected of [
     'list_graphs',
@@ -68,7 +68,7 @@ test('the tool table maps every projection and native operation', () => {
     'impact_report_cancel',
   ])
     assert.ok(names.includes(expected), expected);
-  assert.deepEqual(names.filter((n) => n.startsWith('native_')), ['native_read_file']);
+  assert.deepEqual(names.filter((n) => n.startsWith('native_')), []);
 });
 
 test('advertised schemas accept complete requests and reject missing business inputs', async () => {
@@ -100,8 +100,6 @@ test('advertised schemas accept complete requests and reject missing business in
   assert.equal(valid('context', { ...graph, target: 'pay', relationTypes: [] }), false);
   assert.equal(valid('list_graphs', {}), true, 'no-argument schemas stay permissive');
   assert.equal(valid('symbols_search', { query: 'pay' }), true);
-  assert.equal(valid('native_read_file', graph), false);
-  assert.equal(valid('native_read_file', { ...graph, path: 'pay.ts' }), true);
 });
 
 test('mutating report tools are not advertised as read-only', async () => {
@@ -124,7 +122,6 @@ test('mutating report tools are not advertised as read-only', async () => {
     const { tools } = await mcp.listTools();
     const byName = new Map(tools.map((t) => [t.name, t.annotations]));
     assert.equal(byName.get('symbols_search').readOnlyHint, true);
-    assert.equal(byName.get('native_read_file').readOnlyHint, true);
     const create = byName.get('impact_report_create');
     assert.equal(create.readOnlyHint, false);
     assert.equal(create.destructiveHint, false);
@@ -175,7 +172,7 @@ test('errors keep their HTTP status and unknown tools are refused', async () => 
     status: 404,
   });
   await assert.rejects(dispatchTool(client, 'native_read_file', { graphId: 'orders', path: 'x.ts' }), {
-    status: 403, // read-only token lacks engine permission
+    status: 404,
   });
   await assert.rejects(dispatchTool(client, 'cypher', {}), { status: 404 });
 });
@@ -209,18 +206,13 @@ test('stdio server speaks MCP end to end against the same API', async () => {
   try {
     const tools = await client.listTools();
     assert.ok(tools.tools.some((t) => t.name === 'symbols_search'));
+    assert.ok(!tools.tools.some((t) => t.name === 'native_read_file'));
     const result = await client.callTool({
       name: 'symbols_search',
       arguments: { query: 'pay', exact: true },
     });
     assert.equal(result.isError, undefined);
     assert.equal(JSON.parse(result.content[0].text).items[0].id, 'pay');
-    const denied = await client.callTool({
-      name: 'native_read_file',
-      arguments: { graphId: 'orders', path: 'x.ts' },
-    });
-    assert.equal(denied.isError, true);
-    assert.match(denied.content[0].text, /403/);
   } finally {
     await client.close();
   }

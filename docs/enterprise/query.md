@@ -68,14 +68,3 @@ curl -fsS -X PUT "$KB/graphs/web/links" -H "Authorization: Bearer $WRITE_TOKEN" 
 ```
 
 从 orders 的 calculateDiscount 向上追踪到第 4 层时，可以沿 CONTRACT 边到达 web。反向查路径可以从 web 使用 trace，传 toGraphId=orders。只有当前知识库的版本匹配契约可以参与遍历。任一端重发后旧契约失效，遇到旧边会标记 staleLinks。删除图谱会级联删除相关契约。未登记的跨仓关系无法发现，每次发布后应重新同步。
-
-## 读取发布版本的源码
-
-拥有 `engine` 权限的调用方可以从 Git 快照读取跟踪文件。响应保留 `knowledgeBaseId`、`graphId`、`revision`、`engine` 和 `result`。行范围使用零基下标，`endLine` 计入结果。
-
-```sh
-curl -fsS "$KB/graphs/orders/tools/read_file" -H "Authorization: Bearer $ENGINE_TOKEN" \
-  -H 'Content-Type: application/json' -d '{"path":"src/order.ts","startLine":0,"endLine":30}'
-```
-
-无有效快照或读取期间发布了新版本时返回 409。权限不足返回 403，未被 Git 跟踪的文件返回 404。符号、上下文、影响和调用链使用上面的企业图查询接口。

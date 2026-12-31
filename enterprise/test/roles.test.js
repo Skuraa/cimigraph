@@ -57,7 +57,7 @@ for (const driver of ['sqlite', 'postgres'])
           { token: reader, knowledgeBases: [kb], write: false },
         ]),
       );
-      const parser = createApi(db, tokens, policy, { query: false, native: false });
+      const parser = createApi(db, tokens, policy, { query: false });
       const query = createApi(db, tokens, policy, { index: false });
       for (const api of [parser, query]) {
         api.listen(0, '127.0.0.1');
@@ -206,7 +206,7 @@ for (const driver of ['sqlite', 'postgres'])
         'SSE reconnect replays terminal state after progress resets on another attempt',
         async (t) => {
           const replicaDb = driver === 'postgres' ? await openDatabase(opts) : db;
-          const replica = createApi(replicaDb, tokens, policy, { query: false, native: false });
+          const replica = createApi(replicaDb, tokens, policy, { query: false });
           replica.listen(0, '127.0.0.1');
           await once(replica, 'listening');
           t.after(async () => {

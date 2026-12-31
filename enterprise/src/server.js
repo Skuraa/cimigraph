@@ -1,18 +1,8 @@
-// Role-selectable entry point. The same image serves every deployment shape:
-//   CIMIGRAPH_ROLE=api     the public API — authentication, limits, routing and
-//                          error mapping only. No database, engine, Git or
-//                          background work is loaded in this process.
-//   CIMIGRAPH_ROLE=query   the query service — published graphs, analysis,
-//                          reports and read-only native tools.
-//   CIMIGRAPH_ROLE=parser  the parser service — index submission, status,
-//                          sources, limits and graph writes; reclaims versions.
-//   CIMIGRAPH_ROLE=all     (default) single-process compatibility mode, every
-//                          route and background loop in one process.
 import { parseTokens, createGateway, internalToken } from './http.js';
 
-const role = process.env.CIMIGRAPH_ROLE || 'all';
+const role = process.argv[2] || 'all';
 if (!['api', 'query', 'parser', 'all'].includes(role))
-  throw new Error('CIMIGRAPH_ROLE must be api, query, parser or all');
+  throw new Error('Unknown service');
 const tokens = parseTokens(process.env.CIMIGRAPH_TOKENS);
 
 let app;

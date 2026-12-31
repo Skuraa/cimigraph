@@ -1,6 +1,6 @@
 import { deltaWriter } from './delta.js';
 import { touchVersion, retireVersion } from './versions.js';
-import { dbTime, lockGraph, retireSnapshot } from './index-queue.js';
+import { dbTime, lockGraph } from './index-queue.js';
 import { project } from './projection.js';
 import { pinGraphs } from './neo4j.js';
 import { randomUUID } from 'node:crypto';
@@ -19,6 +19,7 @@ function indexedPath(data) {
 function describe(row) {
   const metadata = JSON.parse(row.metadata);
   delete metadata.fileManifest;
+  delete metadata.snapshotId;
   return {
     knowledgeBaseId: row.kb_id,
     graphId: row.graph_id,
@@ -138,13 +139,11 @@ export function catalog(db) {
         )
           throw new ApiError(409, 'Unbind the source before deleting the graph');
         const rows = await query(
-          'DELETE FROM cimigraph_graphs WHERE kb_id=? AND graph_id=? AND revision=? RETURNING metadata,storage_id',
+          'DELETE FROM cimigraph_graphs WHERE kb_id=? AND graph_id=? AND revision=? RETURNING storage_id',
           [kb, id, revision],
         );
         if (!rows.length) throw new ApiError(412, 'Graph missing or revision changed');
         await retireVersion(db, query, rows[0].storage_id);
-        const meta = JSON.parse(rows[0].metadata);
-        if (meta.snapshotId) await retireSnapshot(db, query, meta.snapshotId);
       });
     },
     async publish(
@@ -153,7 +152,7 @@ export function catalog(db) {
       info,
       records,
       expectedRevision,
-      { snapshotId, fromIndex = false, sourceId, onPublish, timings, trackedPaths } = {},
+      { indexSettings, fromIndex = false, sourceId, onPublish, timings, trackedPaths } = {},
     ) {
       identifier(kb);
       identifier(id);
@@ -281,7 +280,7 @@ export function catalog(db) {
           lineBase: fromIndex ? 0 : 1,
           ...(trackedPaths !== undefined ? { completeFileManifest: true } : {}),
           ...(sourceId ? { sourceId } : {}),
-          ...(snapshotId ? { snapshotId } : {}),
+          ...(indexSettings ? { indexSettings } : {}),
         };
         const fileManifest = {
           complete: trackedPaths !== undefined,
@@ -305,8 +304,6 @@ export function catalog(db) {
               ],
             );
             if (!rows.length) throw new ApiError(412, 'Graph revision conflict');
-            const meta = JSON.parse(old.metadata);
-            if (meta.snapshotId) await retireSnapshot(db, query, meta.snapshotId);
             if (patch) await patch.apply(query);
             else await retireVersion(db, query, old.storage_id);
           } else {

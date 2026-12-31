@@ -5,7 +5,7 @@ import { ApiError, identifier } from './api-error.js';
 
 export function authorize(tokens, req, kb, readOnly = false, indexing = false) {
   const provided = Buffer.from(req.headers.authorization || '');
-  for (const { token, knowledgeBases, write, engine, index, indexAdmin } of tokens) {
+  for (const { token, knowledgeBases, write, index, indexAdmin } of tokens) {
     const expected = Buffer.from('Bearer ' + token);
     if (provided.length !== expected.length || !timingSafeEqual(provided, expected)) continue;
     if (kb === null) {
@@ -16,7 +16,7 @@ export function authorize(tokens, req, kb, readOnly = false, indexing = false) {
       throw new ApiError(403, 'Forbidden');
     if (indexing && index !== true) throw new ApiError(403, 'Index access required');
     if (!readOnly && req.method !== 'GET' && !write) throw new ApiError(403, 'Read-only token');
-    return engine === true;
+    return;
   }
   throw new ApiError(401, 'Authentication required');
 }
@@ -120,9 +120,8 @@ function destination(tokens, req, path) {
   const graph = /^graphs\/[^/]+$/.test(op);
   const links = /^(?:graphs\/[^/]+\/)?links$/.test(op);
   const write = links || (graph && req.method !== 'GET');
-  const engine = authorize(tokens, req, kb, !write, index);
-  if (/^(?:graphs\/[^/]+\/)?tools\//.test(op) && !engine)
-    throw new ApiError(403, 'Engine access required');
+  authorize(tokens, req, kb, !write, index);
+  if (/^(?:graphs\/[^/]+\/)?tools\//.test(op)) throw new ApiError(404, 'Route not found');
   return {
     role: index || write ? 'parser' : 'query',
     stream: req.method === 'GET' && /^index-jobs\/[^/]+\/events$/.test(op),

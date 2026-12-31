@@ -1,11 +1,11 @@
 # 企业部署运维
 
-根目录的 Compose 启动企业 API、解析服务、查询服务、索引执行池、PostgreSQL 和 Neo4j。镜像分别用 `Dockerfile.enterprise` 和 `Dockerfile.engine` 构建，通过 `CIMIGRAPH_API_IMAGE` 和 `CIMIGRAPH_ENGINE_IMAGE` 注入。索引镜像通过角色配置启动企业进程。
+部署入口为仓库根目录的 [deployment.yaml](deployment.yaml)。Web、API、parser、query、indexer 和 migrate 使用独立镜像。
 
-解析器从受管 Git 提交直接生成图记录并发布到 Neo4j。索引器保存源码 checkout 与快照清单，PostgreSQL 保存元数据、版本指针、任务和报告。提交变化时全量重建，未变化时跳过。原有候选版本隔离、PG 事务切换和读租约继续生效。
+索引器按提交号和解析配置判断是否需要构图。任务只在 Pod 本地临时目录检出源码，结束后清理。Neo4j 保存图谱，PostgreSQL 保存版本指针、索引元数据、任务和报告。
 
-企业图接口保留符号搜索、邻域、上下文、调用链、影响和报告。源码读取使用 `tools/read_file`。企业 API 和 MCP 工具清单采用统一的远程查询契约。解析管线仍可生成 PDG 图记录。
+企业 API 和 MCP 提供符号搜索、邻域、上下文、调用链、影响和报告。查询返回文件路径和行号，查看源码请在 Git 平台打开对应提交。
 
-Helm 和 Kustomize 使用外部 Neo4j，通过 `cimigraph-neo4j` Secret 传入 `url` 和 `password`。
+升级旧环境时先排空旧任务，按[源码卷下线说明](docs/enterprise/ephemeral-checkout-plan.md)处理已有存储。
 
 详见[发布与回滚](docs/enterprise/deployment.md)和[索引任务](docs/enterprise/indexing.md)。

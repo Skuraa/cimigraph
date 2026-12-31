@@ -41,19 +41,16 @@ docker run --rm -i --network none --read-only --cap-drop=ALL \
   --tmpfs /tmp:rw,mode=1777 --tmpfs /work:rw,mode=1777 \
   -e HOME=/work -e CIMIGRAPH_GRAPH_NAME=billing \
   -e CIMIGRAPH_DRIVER=sqlite -e CIMIGRAPH_SQLITE=/work/index.sqlite \
-  "${ENGINE_IMAGE:-cimigraph-engine:1.0.0}" sh -es <<'SH'
+  "${INDEXER_IMAGE:-cimigraph-indexer:1.0.0}" sh -es <<'SH'
 test "$(id -u)" = 1000
-mkdir /work/repo /work/snapshots
-export CIMIGRAPH_SNAPSHOT_ROOT=/work/snapshots
+mkdir /work/repo
 cd /work/repo
-git init -q
+git init -q -b main
 printf '%s\n' 'export function foo(){return 7}' 'export function bar(){return foo()}' > demo.ts
 git add demo.ts
 git -c user.email=test@example.invalid -c user.name=Test commit -qm demo
 cd /app/enterprise
 node src/migrate.js
-mkdir /work/queue
-export CIMIGRAPH_INDEX_ROOT=/work/queue
 export CIMIGRAPH_INDEX_SOURCES='[{"knowledgeBaseId":"kb-demo","gitUrl":"https://code.example.org/billing.git","branch":"main"}]'
 export CIMIGRAPH_INDEX_MIRRORS='{"https://code.example.org/billing.git":"/work/repo"}'
 git -C /work/repo branch -M main
@@ -65,7 +62,6 @@ await indexQueue(db).submit('kb-demo','managed',{requestId:'sample',gitUrl:'http
 await db.close();
 JS
 node src/index-worker.js --once
-chmod -R a-w /work/snapshots
 node --input-type=module <<'JS'
 import assert from 'node:assert/strict';
 import { openDatabase } from './src/database.js';
@@ -84,9 +80,7 @@ const result = await graphQuery(db, 'kb-demo', 'impact', {
 });
 assert.equal(result.byDepth[1][0].name, 'bar');
 await db.close();
-for (const entry of ['engine/analyze-graph.js', 'engine/read-checkout-file.js']) {
-  await import('/app/cimigraph/dist/' + entry);
-}
+await import('/app/cimigraph/dist/engine/analyze-graph.js');
 console.log('Engine container passed');
 JS
 SH

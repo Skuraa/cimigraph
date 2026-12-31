@@ -14,8 +14,6 @@
     "bench": "node bench.js",
     "test:e2e": "node --test test/*.e2e.js",
     "test:k8s": "node --test test/kubernetes.js",
-    "test:chart": "node --test test/chart.js",
-    "test:compose": "node --test test/compose.js",
     "test:replicas": "node --test test/replicas.js"
   },
   "dependencies": {

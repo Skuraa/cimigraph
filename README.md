@@ -31,7 +31,7 @@ curl -fsS "$BASE_URL/api/v1/knowledge-bases/kb-demo/impact" \
   -d '{"target":"calculateDiscount","className":"PricingService","maxDepth":3,"includeTests":true}'
 ```
 
-结果按层给出调用方、文件、行号和路径证据。同名时先选择候选，再用 graphId、revision 与 targetUid 精确查询。Web 入口为 `/?view=impact&kb=kb-demo`，需配置同源 API 路由。跨仓契约和源码读取见[查询指南](docs/enterprise/query.md)。已有实例先[补建关系索引](docs/enterprise/deployment.md#升级已有图谱)。
+结果按层给出调用方、文件、行号和路径证据。同名时先选择候选，再用 graphId、revision 与 targetUid 精确查询。Web 入口为 `/?view=impact&kb=kb-demo`，需配置同源 API 路由。跨仓契约和图谱查询见[查询指南](docs/enterprise/query.md)。已有实例先[补建关系索引](docs/enterprise/deployment.md#升级已有图谱)。
 
 ## 部署与验证
 

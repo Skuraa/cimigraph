@@ -1,12 +1,11 @@
 // The adapter's entire business surface: one table mapping MCP tool names to
 // public HTTP operations. No engine, no database, no local filesystem, no
-// snapshot mounts — if the HTTP API cannot answer it, this adapter cannot
+// checkouts — if the HTTP API cannot answer it, this adapter cannot
 // either. That is the M01 boundary: capabilities and credentials live on the
 // services; the adapter only translates protocols.
 //
 // Two permission classes mirror the HTTP contract:
 //   read   — a normal knowledge-base-scoped token suffices
-//   engine — needs "engine": true on the token and published snapshots
 
 export class AdapterApiError extends Error {
   constructor(status, message) {
@@ -194,21 +193,6 @@ const projectionTools = [
   ],
 ];
 
-/**
- * Engine operations: the read-only allow-list served by
- * POST .../graphs/{graphId}/tools/{operation}. Arguments pass through
- * unchanged — the service re-validates them against the engine contracts.
- */
-const NATIVE_OPERATIONS = [
-  [
-    'read_file',
-    'Read one file from the published snapshot',
-    ['path'],
-    { path: { type: 'string', description: 'File path inside the snapshot' } },
-  ],
-
-];
-
 const OPTIONAL_GRAPH = {
   graphId: { type: 'string', description: 'Optional graph scope for graph-specific operations' },
 };
@@ -234,29 +218,6 @@ export const TOOLS = [
       mutating,
     };
   }),
-  ...NATIVE_OPERATIONS.map(([operation, description, required, properties, constraints]) => ({
-    name: `native_${operation}`,
-    description: `${description} [engine permission; runs on the published snapshot]`,
-    permission: 'engine',
-    inputSchema: {
-      type: 'object',
-      properties: {
-        ...DEFAULT_KB_PARAM,
-        graphId: { type: 'string', description: 'Stable graph ID within the knowledge base' },
-        ...properties,
-      },
-      required: ['graphId', ...required],
-      ...constraints,
-      // Optional engine parameters pass through; the service re-validates the
-      // full contract (and forbids repo/worktree/dry_run selectors).
-      additionalProperties: true,
-    },
-    build: (kb, a) => ({
-      method: 'POST',
-      path: `/api/v1/knowledge-bases/${kb}/graphs/${a.graphId}/tools/${operation}`,
-      body: strip(a, ['kb', 'graphId']),
-    }),
-  })),
 ];
 
 export function createApiClient({ baseUrl, token, kb, doFetch = fetch, timeoutMs = 30000 }) {

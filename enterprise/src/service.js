@@ -10,7 +10,7 @@ export async function createService(role, tokens, internal) {
   const db = await openDatabase();
   const query = role !== 'parser';
   const index = role !== 'query';
-  const server = createApi(db, tokens, undefined, { query, index, native: query, internal });
+  const server = createApi(db, tokens, undefined, { query, index, internal });
   const controller = new AbortController();
   async function loop(drive, label, prune) {
     let cleanup = 0;

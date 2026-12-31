@@ -1,9 +1,7 @@
 import { impactJobs } from './impact-jobs.js';
 import { key } from './projection.js';
 import { indexQueue } from './index-queue.js';
-import { nativeQuery } from './native.js';
 import { graphOperations, graphQuery, replaceLinks } from './query.js';
-import { snapshotReads } from './snapshots.js';
 import { createServer } from 'node:http';
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { ApiError, catalog, identifier } from './catalog.js';
@@ -45,7 +43,7 @@ async function readGraph(req) {
 // never takes published-graph queries down with it (and vice versa). Omitted
 // roles default to on, keeping single-process deployments and tests unchanged.
 export function createApi(db, tokens, policy, roles = {}) {
-  const { index: indexRole = true, query: queryRole = true, native: nativeRole = true } = roles;
+  const { index: indexRole = true, query: queryRole = true } = roles;
   const ceiling = Number(process.env.CIMIGRAPH_MAX_ACTIVE_QUERIES ?? 32);
   if (queryRole && (!Number.isSafeInteger(ceiling) || ceiling < 1))
     throw new Error('CIMIGRAPH_MAX_ACTIVE_QUERIES must be a positive safe integer');
@@ -69,12 +67,6 @@ export function createApi(db, tokens, policy, roles = {}) {
         if (queryRole)
           await db.query(
             'SELECT 1 FROM cimigraph_reports, cimigraph_results, cimigraph_nodes, cimigraph_edges, cimigraph_links LIMIT 0',
-          );
-        // Native queries take snapshot read leases; do not serve before the
-        // structure that reclamation relies on exists.
-        if (nativeRole)
-          await db.query(
-            'SELECT 1 FROM cimigraph_snapshot_reads, cimigraph_snapshot_claims LIMIT 0',
           );
         await db.neo4j?.ready();
         return send(res, 200, { ok: true });
@@ -200,7 +192,7 @@ export function createApi(db, tokens, policy, roles = {}) {
         throw new ApiError(405, 'Method not allowed');
       }
       const action =
-        /^\/api\/v1\/knowledge-bases\/([^/]+)\/(?:graphs\/([^/]+)\/)?(symbols\/search|summary|communities|neighbors|impact|context|trace|callers|callees|links|tools\/[a-z_]+)$/.exec(
+        /^\/api\/v1\/knowledge-bases\/([^/]+)\/(?:graphs\/([^/]+)\/)?(symbols\/search|summary|communities|neighbors|impact|context|trace|callers|callees|links)$/.exec(
           url.pathname,
         );
       if (action) {
@@ -209,7 +201,7 @@ export function createApi(db, tokens, policy, roles = {}) {
           op = action[3];
         const mutation = op === 'links';
         if (!(mutation ? indexRole : queryRole)) throw new ApiError(404, 'Route not found');
-        const engine = authorize(tokens, req, kb, !mutation);
+        authorize(tokens, req, kb, !mutation);
         if (req.method !== (mutation ? 'PUT' : 'POST'))
           throw new ApiError(405, 'Method not allowed');
         const body = await readBody(req, mutation ? 1024 * 1024 : 64 * 1024);
@@ -217,22 +209,18 @@ export function createApi(db, tokens, policy, roles = {}) {
           throw new ApiError(400, 'Conflicting graphId');
         if (graph) body.graphId = graph;
         if (mutation) return send(res, 200, await replaceLinks(db, kb, identifier(graph), body));
-        if (graphOperations.has(op)) {
-          // Q05: projection queries get their own concurrency budget, separate
-          // from native analysis (2 per replica) and reports (queue of 100).
-          // Overload answers 503 instead of piling onto the database.
-          if (activeProjectionQueries >= ceiling)
-            throw new ApiError(503, 'Query capacity reached. Retry shortly.');
-          activeProjectionQueries++;
-          try {
-            return send(res, 200, await graphQuery(db, kb, op, body));
-          } finally {
-            activeProjectionQueries--;
-          }
+        if (!graphOperations.has(op)) throw new ApiError(404, 'Route not found');
+        // Q05: projection queries get their own concurrency budget, separate
+        // from reports (queue of 100).
+        // Overload answers 503 instead of piling onto the database.
+        if (activeProjectionQueries >= ceiling)
+          throw new ApiError(503, 'Query capacity reached. Retry shortly.');
+        activeProjectionQueries++;
+        try {
+          return send(res, 200, await graphQuery(db, kb, op, body));
+        } finally {
+          activeProjectionQueries--;
         }
-        if (!nativeRole) throw new ApiError(404, 'Route not found');
-        if (!engine) throw new ApiError(403, 'Engine access required');
-        return send(res, 200, await nativeQuery(store, snapshotReads(db), kb, op.slice(6), body));
       }
       const route =
         (req.method === 'GET' ? queryRole : indexRole) &&

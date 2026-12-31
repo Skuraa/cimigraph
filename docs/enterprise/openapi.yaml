@@ -620,49 +620,6 @@ paths:
         '409': { $ref: '#/components/responses/Error' }
         default: { $ref: '#/components/responses/Error' }
 
-  /api/v1/knowledge-bases/{knowledgeBaseId}/tools/{operation}:
-    parameters:
-      - $ref: '#/components/parameters/kb'
-      - $ref: '#/components/parameters/operation'
-    post:
-      operationId: kbNative
-      summary: 读取指定图谱快照的受 Git 跟踪源码，需要 engine 权限
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema: { $ref: '#/components/schemas/NativeRequest' }
-      responses:
-        '200':
-          description: 源码读取结果
-          content:
-            application/json:
-              schema: { $ref: '#/components/schemas/NativeResult' }
-        '409': { $ref: '#/components/responses/Error' }
-        default: { $ref: '#/components/responses/Error' }
-
-  /api/v1/knowledge-bases/{knowledgeBaseId}/graphs/{graphId}/tools/{operation}:
-    parameters:
-      - $ref: '#/components/parameters/kb'
-      - $ref: '#/components/parameters/id'
-      - $ref: '#/components/parameters/operation'
-    post:
-      operationId: graphNative
-      summary: 读取指定图谱快照的受 Git 跟踪源码，需要 engine 权限
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema: { $ref: '#/components/schemas/NativeRequest' }
-      responses:
-        '200':
-          description: 源码读取结果
-          content:
-            application/json:
-              schema: { $ref: '#/components/schemas/NativeResult' }
-        '409': { $ref: '#/components/responses/Error' }
-        default: { $ref: '#/components/responses/Error' }
-
   /api/v1/knowledge-bases/{knowledgeBaseId}/graphs/{graphId}/links:
     parameters:
       - $ref: '#/components/parameters/kb'
@@ -882,13 +839,6 @@ components:
       name: limit
       in: query
       schema: { type: integer, minimum: 1, maximum: 200, default: 50 }
-    operation:
-      name: operation
-      in: path
-      required: true
-      schema:
-        type: string
-        enum: [read_file]
     kb:
       name: knowledgeBaseId
       in: path
@@ -975,7 +925,6 @@ components:
         pages: { type: integer, minimum: 1 }
         indexVersion: { type: integer }
         lineBase: { type: integer }
-        snapshotId: { type: string, format: uuid }
         sourceId: { type: string, format: uuid }
         linkRevision: { type: string, format: uuid }
     ImpactJob:
@@ -1178,21 +1127,6 @@ components:
         direction: { type: string, enum: [upstream, downstream] }
         maxDepth: { type: integer, minimum: 1, maximum: 8 }
         minConfidence: { type: number, minimum: 0, maximum: 1 }
-    NativeRequest:
-      type: object
-      description: 直接传引擎工具参数，路径未包含 graphId 时请求体必须携带 graphId。参数示例见 query.md
-      properties:
-        graphId: { $ref: '#/components/schemas/Id' }
-        revision: { type: string, format: uuid }
-      additionalProperties: true
-    NativeResult:
-      type: object
-      properties:
-        engine: { type: string, enum: [native] }
-        knowledgeBaseId: { type: string }
-        graphId: { type: string }
-        revision: { type: string }
-        result: {}
     LinksRequest:
       type: object
       required: [revision, links]

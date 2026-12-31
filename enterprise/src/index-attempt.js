@@ -1,16 +1,7 @@
-// Each child analyzes one managed checkout. The parent renews the job lease.
+// Each child analyzes one temporary checkout. The parent renews the job lease.
 import { execFileSync } from 'node:child_process';
-import {
-  cpSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  realpathSync,
-  rmSync,
-  writeFileSync,
-} from 'node:fs';
+import { mkdirSync, readFileSync } from 'node:fs';
 import { join, isAbsolute } from 'node:path';
-import { tmpdir } from 'node:os';
 import { openDatabase } from './database.js';
 import { catalog } from './catalog.js';
 import { indexQueue, lockGraph, sourcePolicy } from './index-queue.js';
@@ -36,12 +27,7 @@ async function execute(db, job, home) {
   const old = await store.get(kb, id).catch((e) => {
     if (e.status !== 404) throw e;
   });
-  const root = realpathSync(process.env.CIMIGRAPH_INDEX_ROOT);
-  const repo = join(root, job.owner);
-  const previous =
-    old?.sourceId === job.source_id && /^[a-f0-9-]{36}$/.test(old.snapshotId)
-      ? join(root, old.snapshotId)
-      : undefined;
+  const repo = join(home, 'repo');
   // The analysis runs in THIS process: scrub service credentials first so the
   // engine and anything it shells out to cannot see them.
   for (const key of [
@@ -82,39 +68,26 @@ async function execute(db, job, home) {
         stdio: ['ignore', 'pipe', 'pipe'],
       },
     ).trim();
-  const storagePath = join(repo, '.cimigraph');
   const pdg = process.env.CIMIGRAPH_INDEX_PDG === '1';
   const engine = JSON.parse(readFileSync(new URL('../../cimigraph/package.json', import.meta.url)));
   const settings = JSON.stringify({
-    format: 2,
+    format: 3,
     version: engine.version,
     pdg,
     maxFileSize: process.env.CIMIGRAPH_MAX_FILE_SIZE ?? null,
   });
-  let verified = false;
-  if (previous && !job.force_full) {
-    try {
-      const manifest = JSON.parse(
-        readFileSync(join(previous, '.cimigraph', 'enterprise-snapshot.json'), 'utf8'),
-      );
-      verified =
-        manifest.settings === settings &&
-        manifest.commit === old.lastCommit &&
-        git('-C', previous, 'rev-parse', 'HEAD') === old.lastCommit &&
-        !git('-C', previous, 'diff-files', '--name-only', '--');
-    } catch {
-      // Unreadable or obsolete snapshots are rebuilt.
-    }
-  }
+  // Check the remote tip before fetching any Git objects.
   const ref = 'refs/heads/' + branch;
   if (
-    verified &&
+    !job.force_full &&
+    old?.indexSettings === settings &&
+    old.sourceId === job.source_id &&
+    old.lastCommit &&
     old.completeFileManifest &&
     git('ls-remote', '--refs', '--', mirror || url, ref).split('\t')[0] === old.lastCommit
   ) {
     const commit = old.lastCommit;
     await queue.heartbeat(job, 'unchanged', 95, commit, 'unchanged');
-    rmSync(repo, { force: true, recursive: true });
     await db.transaction(async (query) => {
       await lockGraph(db, query, id);
       const current = await catalog({ query }).get(kb, id);
@@ -126,11 +99,8 @@ async function execute(db, job, home) {
     return;
   }
   git('init', '-q');
-  if (verified) {
-    cpSync(join(previous, '.git', 'objects'), join(repo, '.git', 'objects'), { recursive: true });
-  }
   // Always resolve the branch tip, even for delayed or out-of-order push notifications.
-  git('fetch', '--quiet', '--no-tags', '--', mirror || url, ref);
+  git('fetch', '--depth=1', '--quiet', '--no-tags', '--', mirror || url, ref);
   const commit = git('rev-parse', '--verify', 'FETCH_HEAD^{commit}');
   const entries = git('ls-tree', '-r', '-z', commit).split('\0');
   if (
@@ -141,7 +111,7 @@ async function execute(db, job, home) {
     throw new Error('Unsupported Git tree');
   git('checkout', '--quiet', '--detach', commit);
   const analyzeAt = performance.now();
-  if (timings) timings.gitAndSnapshotMs = analyzeAt - started;
+  if (timings) timings.gitMs = analyzeAt - started;
   await queue.heartbeat(job, 'analyze', 30, commit, 'full');
   const { analyzeGraph } = await import('../../cimigraph/dist/engine/analyze-graph.js');
   const { resolveHostAnalysisResources } =
@@ -176,11 +146,6 @@ async function execute(db, job, home) {
   );
   await writes;
   if (failed) throw new Error('Analysis failed or lease lost');
-  mkdirSync(storagePath);
-  writeFileSync(
-    join(storagePath, 'enterprise-snapshot.json'),
-    JSON.stringify({ settings, commit }),
-  );
   if (timings) timings.analyzeMs = performance.now() - analyzeAt;
   await queue.heartbeat(job, 'publish', 85);
   await store.publish(
@@ -190,7 +155,7 @@ async function execute(db, job, home) {
     analysis.records,
     old?.revision,
     {
-      snapshotId: job.owner,
+      indexSettings: settings,
       sourceId: job.source_id,
       fromIndex: true,
       trackedPaths: entries.filter(Boolean).map((entry) => entry.slice(entry.indexOf('\t') + 1)),
@@ -204,7 +169,8 @@ async function execute(db, job, home) {
   logTimings('full');
 }
 process.once('message', async (job) => {
-  const home = mkdtempSync(join(tmpdir(), 'cimigraph-index-'));
+  const home = process.argv[2];
+  if (!home || !isAbsolute(home)) throw new Error('Expected temporary job directory');
   const db = await openDatabase();
   try {
     await execute(db, job, home);
@@ -213,6 +179,5 @@ process.once('message', async (job) => {
     process.exitCode = 1;
   } finally {
     await db.close();
-    rmSync(home, { recursive: true, force: true });
   }
 });

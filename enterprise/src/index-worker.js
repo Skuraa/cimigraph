@@ -1,14 +1,12 @@
 import { fork } from 'node:child_process';
 import { once } from 'node:events';
-import { realpath, rm } from 'node:fs/promises';
-import { join, isAbsolute } from 'node:path';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { openDatabase } from './database.js';
 import { indexQueue } from './index-queue.js';
 
-const root = await realpath(process.env.CIMIGRAPH_INDEX_ROOT || '');
-if (!isAbsolute(process.env.CIMIGRAPH_INDEX_ROOT || ''))
-  throw new Error('Set an absolute CIMIGRAPH_INDEX_ROOT');
 const db = await openDatabase();
 const queue = indexQueue(db);
 let stopping = false;
@@ -20,11 +18,20 @@ function stop() {
 process.once('SIGTERM', stop);
 process.once('SIGINT', stop);
 async function run(job) {
+  // The parent also cleans up after timeouts, cancellation and child crashes.
+  const home = await mkdtemp(join(tmpdir(), 'cimigraph-index-'));
+  try {
+    await runAttempt(job, home);
+  } finally {
+    await rm(home, { recursive: true, force: true, maxRetries: 3 });
+  }
+}
+async function runAttempt(job, home) {
   // The attempt runs the engine in-process, so it needs the same heap
   // convention as the server-side launcher: the fork reserves the cap the
   // engine's resource budget will be told about (CIMIGRAPH_INDEX_ANALYZE_HEAP_MB).
   const heapMb = Number(process.env.CIMIGRAPH_INDEX_ANALYZE_HEAP_MB) || 4096;
-  const child = fork(new URL('./index-attempt.js', import.meta.url), [], {
+  const child = fork(new URL('./index-attempt.js', import.meta.url), [home], {
     detached: true,
     stdio: ['ignore', 'ignore', 'inherit', 'ipc'],
     execArgv: [`--max-old-space-size=${heapMb - 48}`],
@@ -35,7 +42,8 @@ async function run(job) {
     failure ??= reason;
     if (child.pid && child.exitCode === null && child.signalCode === null) {
       try {
-        process.kill(-child.pid, 'SIGKILL');
+        if (process.platform === 'win32') child.kill('SIGKILL');
+        else process.kill(-child.pid, 'SIGKILL');
       } catch (e) {
         if (e.code !== 'ESRCH') throw e;
       }
@@ -59,7 +67,6 @@ async function run(job) {
       const current = await queue.get(job.kb_id, job.job_id);
       if (current.status === 'running') {
         await db.transaction(async (q) => {
-          await queue.retire(q, job.owner);
           // A cancellation observed via heartbeat ends as cancelled, not failed.
           await queue.complete(
             q,
@@ -83,15 +90,7 @@ try {
     try {
       if (Date.now() >= nextCleanup) {
         nextCleanup = Date.now() + 3600000;
-        for (const { snapshot_id: id } of await queue.prune()) {
-          if (!/^[a-f0-9-]{36}$/.test(id)) continue;
-          try {
-            await rm(join(root, id), { recursive: true, force: true });
-            await queue.reclaimed(id);
-          } catch (error) {
-            console.error('Snapshot cleanup failed', id, error.code || error.name);
-          }
-        }
+        await queue.prune();
       }
       const job = await queue.claim();
       if (job) await run(job);

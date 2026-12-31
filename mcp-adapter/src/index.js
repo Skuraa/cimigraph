@@ -29,7 +29,6 @@ export function buildServer(client) {
       capabilities: { tools: {}, resources: {} },
       instructions:
         'Read-mostly access to published cimigraph knowledge-base graphs. Tools named ' +
-        'native_* require an engine-permission token and run on published snapshots. ' +
         'impact_report_create and impact_report_cancel change asynchronous report state; ' +
         'everything else is read-only. The adapter adds no capabilities beyond the ' +
         'public HTTP API.',

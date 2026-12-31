@@ -176,7 +176,18 @@ test('CLI help needs no credentials and connection errors are reported without a
   const help = await run(['--help'], '');
   assert.equal(help.code, 0);
   assert.match(help.stdout, /CIMIGRAPH_API_TOKEN/);
-  const failed = await run(['--url', 'http://127.0.0.1:0', '--kb', 'kb-a', 'graphs']);
+  // A port of 0 can fall back to the HTTP default. Close the connection
+  // before sending headers so the failure is deterministic on any host.
+  const server = createServer((req) => req.socket.destroy());
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  let failed;
+  try {
+    const url = 'http://127.0.0.1:' + server.address().port;
+    failed = await run(['--url', url, '--kb', 'kb-a', 'graphs']);
+  } finally {
+    server.close();
+  }
   assert.equal(failed.code, 1);
   assert.equal(failed.stderr, 'Gateway request failed or timed out\n');
 });

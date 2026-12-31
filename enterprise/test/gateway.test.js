@@ -30,7 +30,7 @@ test('public API relays only authorized operations; parser outage does not affec
   const gitUrl = 'https://code.example.org/orders.git',
     branch = 'main';
   const policy = sourcePolicy(JSON.stringify([{ knowledgeBaseId: 'shop', gitUrl, branch }]));
-  const parserServer = createApi(db, tokens, policy, { query: false, native: false, internal });
+  const parserServer = createApi(db, tokens, policy, { query: false, internal });
   const parser = await listen(t, parserServer);
   const query = await listen(t, createApi(db, tokens, undefined, { index: false, internal }));
   const api = await listen(t, createGateway(tokens, { parser, query, internal }));

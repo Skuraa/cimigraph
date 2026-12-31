@@ -117,7 +117,7 @@ for (const driver of ['sqlite', 'postgres'])
         assert.deepEqual(new Set(duplicateUid.candidates.map((n) => n.graphId)), new Set([a, b]));
         await request(path + '/impact', { ...target, repo: 'another' }, 400);
         await request(path + '/impact', { ...target, graphId: b }, 400);
-        await request(path + '/tools/impact', target, 403);
+        await request(path + '/tools/impact', target, 404);
         await request(path + '/links', {}, 403, 'PUT');
         await request(path + '/impact', target, 401, 'POST', '');
       });

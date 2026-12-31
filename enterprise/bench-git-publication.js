@@ -65,16 +65,6 @@ for (const [strategy, sha] of [
     const page = await fetch(url + '/pages/0?revision=' + metadata.revision, { headers });
     assert.equal(page.status, 200);
     assert.ok((await page.json()).length > 0);
-    if (process.env.BENCH_SOURCE_FILE) {
-      const native = await fetch(url + '/tools/read_file', {
-        method: 'POST',
-        headers,
-        body: JSON.stringify({ path: process.env.BENCH_SOURCE_FILE, revision: metadata.revision }),
-      });
-      const body = await native.json();
-      assert.equal(native.status, 200, JSON.stringify(body));
-      assert.ok(body.result.content.length > 0);
-    }
     console.log(
       JSON.stringify({ baseUrl, strategy, stats: metadata.stats, pages: metadata.pages }),
     );
