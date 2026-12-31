@@ -47,6 +47,15 @@ spec:
   resources:
     requests: { storage: 20Gi }
 ---
+# 混合检索的 Elasticsearch 数据卷。单节点自持实例，仅集群内访问。
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata: { name: elasticsearch }
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests: { storage: 20Gi }
+---
 apiVersion: v1
 kind: Service
 metadata: { name: postgres }
@@ -172,6 +181,59 @@ spec:
           readinessProbe:
             exec: { command: [redis-cli, ping] }
 ---
+# 混合检索在线引擎（§7.2 与图查询资源隔离）。单节点、关闭安全与 mmap，
+# 数据卷损坏时按 §8.2 重建并回填，不影响图查询链路。
+apiVersion: v1
+kind: Service
+metadata: { name: elasticsearch }
+spec:
+  selector: { app: elasticsearch }
+  ports:
+    - { port: 9200, targetPort: 9200 }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: elasticsearch }
+spec:
+  replicas: 1
+  strategy: { type: Recreate }
+  selector:
+    matchLabels: { app: elasticsearch }
+  template:
+    metadata:
+      labels: { app: elasticsearch }
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - name: elasticsearch
+          image: docker.elastic.co/elasticsearch/elasticsearch:8.18.1
+          ports:
+            - containerPort: 9200
+          env:
+            # 固定单节点，不参与选主。
+            - { name: discovery.type, value: single-node }
+            # 集群内网通信，凭据由网络边界保证；启用 TLS 时改用 https 与 API Key。
+            - { name: xpack.security.enabled, value: 'false' }
+            # 关闭 mmap 存储，容器内免调 vm.max_map_count，索引规模换少量 CPU。
+            - { name: node.store.allow_mmap, value: 'false' }
+            # JVM 堆固定 512 MiB，与资源上限留出页缓存余量。
+            - { name: ES_JAVA_OPTS, value: '-Xms512m -Xmx512m' }
+          readinessProbe:
+            httpGet: { path: '/_cluster/health?local=true', port: 9200 }
+            timeoutSeconds: 5
+            periodSeconds: 10
+          resources:
+            requests: { cpu: 250m, memory: 1Gi }
+            limits: { cpu: '1', memory: 1536Mi }
+          volumeMounts:
+            - { name: data, mountPath: /usr/share/elasticsearch/data }
+      volumes:
+        - name: data
+          persistentVolumeClaim: { claimName: elasticsearch }
+---
+apiVersion: v1
+kind: Service
+metadata: { name: cimigraph-web }
 apiVersion: v1
 kind: Service
 metadata: { name: cimigraph-web }
@@ -324,6 +386,21 @@ spec:
               value: 'redis://redis:6379'
             # 【可选】每个 backend 副本的并发图查询上限，正整数，默认 32。达到上限后新查询返回 503。
             - { name: CIMIGRAPH_MAX_ACTIVE_QUERIES, value: '32' }
+            # 【可选】混合检索 ES 地址，默认 http://127.0.0.1:9200。本清单指向集群内单节点实例。
+            - { name: CIMIGRAPH_SEARCH_ES_URL, value: 'http://elasticsearch:9200' }
+            # 【可选】混合检索 ES 索引名，默认 cimigraph-code，须与 indexer 一致。
+            - { name: CIMIGRAPH_SEARCH_ES_INDEX, value: 'cimigraph-code' }
+            # 【可选】单次 ES 查询超时（毫秒），默认 1500。超时按 partial/503 语义降级。
+            # - { name: CIMIGRAPH_SEARCH_TIMEOUT_MS, value: '1500' }
+            # 【可选】每个 backend 副本的并发混合检索上限，正整数，默认 16，超限返回 429。
+            # - { name: CIMIGRAPH_MAX_SEARCH_QUERIES, value: '16' }
+            # 【可选】ES 开启 TLS 后的 Base64 API Key。默认不带凭据。
+            # - name: CIMIGRAPH_SEARCH_ES_API_KEY
+            #   valueFrom:
+            #     secretKeyRef: { name: cimigraph-search, key: es-api-key, optional: true }
+            # 【可选】语义检索嵌入服务地址与模型，两键须同时设置；缺省时仅词法检索可用。
+            # - { name: CIMIGRAPH_EMBEDDING_URL, value: 'http://embedding:8000' }
+            # - { name: CIMIGRAPH_EMBEDDING_MODEL, value: 'bge-small-zh' }
           securityContext:
             readOnlyRootFilesystem: true
             allowPrivilegeEscalation: false
@@ -409,6 +486,17 @@ spec:
             - { name: CIMIGRAPH_INDEX_TIMINGS, value: '0' }
             # 【可选】设为 1 开启程序依赖图分析，默认关闭。设置变化后下次刷新重新构图。
             - { name: CIMIGRAPH_INDEX_PDG, value: '0' }
+            # 【可选】搜索任务写入的 ES 地址与索引名，须与 backend 一致。缺省时搜索任务无法执行。
+            - { name: CIMIGRAPH_SEARCH_ES_URL, value: 'http://elasticsearch:9200' }
+            - { name: CIMIGRAPH_SEARCH_ES_INDEX, value: 'cimigraph-code' }
+            # 【可选】ES 开启 TLS 后的 Base64 API Key，与 backend 使用同一 Secret。
+            # - name: CIMIGRAPH_SEARCH_ES_API_KEY
+            #   valueFrom:
+            #     secretKeyRef: { name: cimigraph-search, key: es-api-key, optional: true }
+            # 【可选】嵌入服务地址、模型与维度，启用混合检索时三键必填且全集群一致；设置变化后需重建搜索索引。
+            # - { name: CIMIGRAPH_EMBEDDING_URL, value: 'http://embedding:8000' }
+            # - { name: CIMIGRAPH_EMBEDDING_MODEL, value: 'bge-small-zh' }
+            # - { name: CIMIGRAPH_EMBEDDING_DIMS, value: '384' }
             # 【可选】解析文件大小上限，单位 KiB，默认 512。超限文件跳过解析。
             # - { name: CIMIGRAPH_MAX_FILE_SIZE, value: '512' }
             # 【可选】仓库 URL 到容器内镜像绝对路径的 JSON 映射，默认 {}。启用前先准备对应的只读目录。

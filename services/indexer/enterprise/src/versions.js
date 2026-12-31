@@ -2,6 +2,7 @@
 // physical keys, new keys start with '@' (forbidden in public identifiers).
 import { dbTime } from './index-queue.js';
 import { ApiError } from './api-error.js';
+import { searchProtection, missingSearchRegistry } from './index-versions.js';
 
 
 // A crash leaves only expiring data. Holding this row while flushing prevents
@@ -19,11 +20,21 @@ export async function retireVersion(db, q, storage) {
 }
 
 export async function collectVersions(db) {
+  // A storage version with an in-flight search build stays pinned (§2.3).
+  // Probe outside the collector's transaction: a failed statement inside it
+  // would abort the whole transaction on PostgreSQL, and a pre-migration
+  // database reclaims exactly as before.
+  let guard = '';
+  try {
+    await db.query('SELECT 1 FROM cimigraph_search_settings LIMIT 1');
+    guard = searchProtection(db);
+  } catch (error) {
+    if (!missingSearchRegistry(error)) throw error;
+  }
   return db.transaction(async (q) => {
-    const [row] = await q(
-      `SELECT storage_id,backend FROM cimigraph_versions WHERE expires<=${dbTime(db)} AND (backend<>'neo4j' OR expires<=${dbTime(db)}-60000)
-      ORDER BY expires LIMIT 1` + (db.driver === 'postgres' ? ' FOR UPDATE SKIP LOCKED' : ''),
-    );
+    const candidate = `SELECT storage_id,backend FROM cimigraph_versions WHERE expires<=${dbTime(db)} AND (backend<>'neo4j' OR expires<=${dbTime(db)}-60000)${guard ? ` AND NOT ${guard}` : ''}
+      ORDER BY expires LIMIT 1` + (db.driver === 'postgres' ? ' FOR UPDATE SKIP LOCKED' : '');
+    const [row] = await q(candidate);
     if (!row) return false;
     if (row.backend === 'neo4j') {
       if (!db.neo4j) throw new Error('Neo4j backend required to reclaim graph');

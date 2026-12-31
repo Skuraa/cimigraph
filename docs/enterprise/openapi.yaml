@@ -288,6 +288,26 @@ paths:
         '409': { $ref: '#/components/responses/Error' }
         default: { $ref: '#/components/responses/Error' }
 
+  /api/v1/knowledge-bases/{knowledgeBaseId}/code/search:
+    parameters:
+      - $ref: '#/components/parameters/kb'
+    post:
+      operationId: kbCodeSearch
+      summary: 混合检索代码块（词法+语义 RRF 融合）
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CodeSearchRequest' }
+      responses:
+        '200':
+          description: 融合结果；partial 标注降级，coverage 标注未就绪图
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CodeSearchResult' }
+        '409': { $ref: '#/components/responses/Error' }
+        default: { $ref: '#/components/responses/Error' }
+
   /api/v1/knowledge-bases/{knowledgeBaseId}/summary:
     parameters:
       - $ref: '#/components/parameters/kb'
@@ -991,6 +1011,66 @@ components:
         filePath: { type: string }
         kind: { type: string }
         exact: { type: boolean }
+    CodeSearchRequest:
+      type: object
+      additionalProperties: false
+      required: [query]
+      properties:
+        query: { type: string, minLength: 1, maxLength: 2000, description: 自由文本；标识符、短语或中文 }
+        graphIds:
+          type: array
+          minItems: 1
+          maxItems: 64
+          items: { $ref: '#/components/schemas/Id' }
+        mode: { type: string, enum: [lexical, semantic, hybrid], default: hybrid }
+        includeTests: { type: boolean, default: false }
+        limit: { type: integer, minimum: 1, maximum: 50, default: 10 }
+        allowPartial: { type: boolean, default: false, description: 允许只查已就绪图并列出缺失 }
+        snapshot: { type: string, description: 上一响应的快照号；冲突返回 409 }
+    CodeSearchResult:
+      type: object
+      additionalProperties: false
+      required: [knowledgeBaseId, snapshot, requestedMode, effectiveMode, partial, coverage, unavailable, items]
+      properties:
+        knowledgeBaseId: { $ref: '#/components/schemas/Id' }
+        snapshot: { type: string }
+        requestedMode: { type: string, enum: [lexical, semantic, hybrid] }
+        effectiveMode: { type: string, enum: [lexical, semantic, hybrid] }
+        partial: { type: boolean }
+        coverage:
+          type: object
+          additionalProperties: false
+          required: [requested, ready]
+          properties:
+            requested: { type: integer }
+            ready: { type: integer }
+        unavailable:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [graphId, reason]
+            properties:
+              graphId: { $ref: '#/components/schemas/Id' }
+              reason: { type: string, enum: [index_pending] }
+        items:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [graphId, revision, uid, name, filePath, startLine, endLine, sources, ranks]
+            properties:
+              graphId: { $ref: '#/components/schemas/Id' }
+              revision: { type: string, format: uuid }
+              uid: { type: string }
+              name: { type: string }
+              kind: { type: string }
+              language: { type: string }
+              filePath: { type: string }
+              startLine: { type: integer }
+              endLine: { type: integer }
+              sources: { type: array, items: { type: string, enum: [lexical, semantic] } }
+              ranks: { type: object, additionalProperties: { type: integer } }
     SummaryRequest:
       type: object
       additionalProperties: false

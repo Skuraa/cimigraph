@@ -5,6 +5,7 @@ import { join, isAbsolute } from 'node:path';
 import { openDatabase } from './database.js';
 import { catalog } from './catalog.js';
 import { indexQueue, lockGraph, sourcePolicy } from './index-queue.js';
+import { ensureSearchJob } from './index-versions.js';
 async function execute(db, job, home) {
   const started = performance.now();
   const timings = process.env.CIMIGRAPH_INDEX_TIMINGS === '1' ? {} : undefined;
@@ -93,6 +94,16 @@ async function execute(db, job, home) {
       const current = await catalog({ query }).get(kb, id);
       if (current.revision !== old.revision || current.sourceId !== job.source_id)
         throw new Error('Graph changed before skip');
+      // Skipping the build must not skip the search stage: the revision stays
+      // active, so its search task is ensured in the same transaction.
+      await ensureSearchJob(db, query, {
+        kb,
+        graphId: id,
+        revision: old.revision,
+        sourceId: job.source_id,
+        indexJobId: job.job_id,
+        commitSha: commit,
+      });
       await queue.complete(query, job, 'skipped', old.revision);
     });
     logTimings('unchanged');
@@ -161,6 +172,17 @@ async function execute(db, job, home) {
       trackedPaths: entries.filter(Boolean).map((entry) => entry.slice(entry.indexOf('\t') + 1)),
       timings,
       async onPublish(q, revision) {
+        // The transaction that switches the graph pointer also files the
+        // search task for the new revision (design §4.2 step 1).
+        await ensureSearchJob(db, q, {
+          kb,
+          graphId: id,
+          revision,
+          sourceId: job.source_id,
+          indexJobId: job.job_id,
+          commitSha: commit,
+          estimatedNodes: analysis.stats?.nodes ?? null,
+        });
         // If another worker reclaimed this job, roll back the pointer switch or delta with the job update.
         await queue.complete(q, job, 'succeeded', revision);
       },

@@ -24,6 +24,9 @@ from common import (
     number,
     one,
     require,
+    search_ensure_job,
+    search_retire_graph,
+    search_stage,
     string,
     uid,
 )
@@ -106,7 +109,9 @@ def listing(kb):
 def get(kb, gid):
     with current_app.db.connection() as db:
         row = graph(db, kb, gid)
-        r = jsonify(metadata(row))
+        out = metadata(row)
+        out["search"] = search_stage(db, kb, gid, row["revision"])
+        r = jsonify(out)
         r.set_etag(row["revision"])
         return r
 
@@ -198,6 +203,7 @@ def remove(kb, gid):
             "DELETE FROM cimigraph_graphs WHERE graph_id=%s AND kb_id=%s", (gid, kb)
         )
         retire(db, old)
+        search_retire_graph(db, kb, gid)
     return "", 204
 
 
@@ -446,6 +452,7 @@ def publish(kb, gid):
                     "INSERT INTO cimigraph_graphs(graph_id,kb_id,revision,metadata,storage_id) VALUES (%s,%s,%s,%s,%s)",
                     (gid, kb, revision, encode(info), storage),
                 )
+            search_ensure_job(db, kb, gid, revision, "api-publish", commit)
             row = graph(db, kb, gid)
     except Exception:
         with dbpool.connection() as db:

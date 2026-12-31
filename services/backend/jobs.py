@@ -15,6 +15,7 @@ from common import (
     encode,
     identifier,
     lock_graph,
+    search_stage,
     number,
     one,
     require,
@@ -47,6 +48,16 @@ def public(r):
         strategy=r["strategy"],
         error=r["failure"],
     )
+
+
+def view(db, kb, jid):
+    """Job view enriched with the search stage (design §2.2)."""
+    row = job(db, kb, jid)
+    out = public(row)
+    out["search"] = search_stage(
+        db, row["kb_id"], row["graph_id"], row["revision"], row["job_id"]
+    )
+    return out
 
 
 def binding(db, kb, gid):
@@ -289,7 +300,7 @@ def listing(kb, gid=None):
 @bp.get(JOBS + "/<jid>")
 def get_job(kb, jid):
     with current_app.db.connection() as db:
-        return public(job(db, kb, jid))
+        return view(db, kb, jid)
 
 
 @bp.post(JOBS + "/<jid>/cancel")
@@ -354,7 +365,7 @@ def events(kb, jid):
             previous = cursor
             time.sleep(1.5)
             with app.db.connection() as db:
-                item = public(job(db, kb, jid))
+                item = view(db, kb, jid)
 
     response = Response(
         stream(), mimetype="text/event-stream", headers={"X-Accel-Buffering": "no"}

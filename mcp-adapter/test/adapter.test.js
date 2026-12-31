@@ -15,6 +15,7 @@ test('the tool table maps only graph operations', () => {
   for (const expected of [
     'list_graphs',
     'symbols_search',
+    'code_search',
     'impact',
     'context',
     'callers',
@@ -57,6 +58,11 @@ test('advertised schemas accept complete requests and reject missing business in
   assert.equal(valid('context', { ...graph, target: 'pay', relationTypes: [] }), false);
   assert.equal(valid('list_graphs', {}), true, 'no-argument schemas stay permissive');
   assert.equal(valid('symbols_search', { query: 'pay' }), true);
+  assert.equal(valid('code_search', { query: 'pay' }), true);
+  assert.equal(valid('code_search', { query: 'pay', mode: 'hybrid', limit: 50, allowPartial: true }), true);
+  assert.equal(valid('code_search', { query: 'pay', mode: 'vector' }), false, 'unknown mode rejected');
+  assert.equal(valid('code_search', { query: 'pay', limit: 51 }), false, 'limit bounded');
+  assert.equal(valid('code_search', {}), false, 'query required');
 });
 
 test('mutating report tools are not advertised as read-only', async () => {

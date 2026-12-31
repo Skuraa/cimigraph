@@ -105,6 +105,30 @@ const projectionTools = [
     ['query'],
   ],
   [
+    'code_search',
+    'Hybrid lexical+semantic code search across a knowledge base (RRF-fused files, symbols and lines)',
+    (kb, a) => ({
+      method: 'POST',
+      path: `/api/v1/knowledge-bases/${kb}/code/search`,
+      body: strip(a, ['kb']),
+    }),
+    {
+      query: { type: 'string', description: 'Free-text code query: identifier, phrase or CJK' },
+      graphIds: {
+        type: 'array',
+        minItems: 1,
+        maxItems: 64,
+        items: { type: 'string' },
+        description: 'Restrict the search to these graphs',
+      },
+      mode: { type: 'string', enum: ['lexical', 'semantic', 'hybrid'] },
+      includeTests: { type: 'boolean' },
+      limit: { type: 'integer', minimum: 1, maximum: 50 },
+      allowPartial: { type: 'boolean', description: 'Answer from ready graphs when others are still indexing' },
+    },
+    ['query'],
+  ],
+  [
     'impact',
     'Who is affected if this method changes: direct and indirect callers, files, lines',
     impactBuild('impact'),

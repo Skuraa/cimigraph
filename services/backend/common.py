@@ -102,6 +102,158 @@ def lock_graph(db, graph):
     db.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s,31))", (graph,))
 
 
+SEARCH_DISABLED = {"enabled": False, "status": "disabled", "ready": False}
+
+
+def search_registry(db):
+    """True when the v8 search tables exist; a pre-migration database reads
+    the whole hybrid-search stage as disabled instead of erroring."""
+    return bool(
+        db.execute("SELECT to_regclass('cimigraph_search_settings') AS t").fetchone()["t"]
+    )
+
+
+def search_stage(db, kb, gid, revision, job_id=None):
+    """Read-model view of the search stage for one graph revision (§2.2):
+    stage, coverage, redacted failure; ready only when the active head
+    serves the revision the graph pointer is on."""
+    if not search_registry(db):
+        return dict(SEARCH_DISABLED)
+    settings = db.execute(
+        "SELECT enabled,profile_id FROM cimigraph_search_settings WHERE kb_id=%s", (kb,)
+    ).fetchone()
+    if not settings or not settings["enabled"] or not settings["profile_id"]:
+        return dict(SEARCH_DISABLED)
+    status, stage, progress, error, coverage = "pending", "queued", 0, None, None
+    link = (
+        db.execute(
+            "SELECT search_job_id FROM cimigraph_search_job_links"
+            " WHERE index_job_id=%s AND profile_id=%s",
+            (job_id, settings["profile_id"]),
+        ).fetchone()
+        if job_id
+        else None
+    )
+    if link:
+        job = db.execute(
+            "SELECT state,checkpoint,failure FROM cimigraph_search_jobs WHERE job_id=%s",
+            (link["search_job_id"],),
+        ).fetchone()
+        if job:
+            try:
+                mark = json.loads(job["checkpoint"] or "{}")
+            except ValueError:
+                mark = {}
+            status = "pending" if job["state"] == "queued" else job["state"]
+            stage = "queued" if job["state"] == "queued" else mark.get("stage")
+            progress = 100 if job["state"] == "succeeded" else int(mark.get("progress") or 0)
+            total = mark.get("chunksTotal") or 0
+            if total > 0:
+                coverage = min(1.0, (mark.get("chunksDone") or 0) / total)
+            error = job["failure"]
+    head = db.execute(
+        "SELECT state,revision FROM cimigraph_search_heads"
+        " WHERE kb_id=%s AND graph_id=%s AND profile_id=%s",
+        (kb, gid, settings["profile_id"]),
+    ).fetchone()
+    return dict(
+        enabled=True,
+        profileId=settings["profile_id"],
+        status=status,
+        stage=stage,
+        progress=progress,
+        coverage=coverage,
+        error=error,
+        revision=revision,
+        ready=status == "succeeded"
+        and bool(head)
+        and head["state"] == "active"
+        and head["revision"] == revision,
+    )
+
+
+def search_retire_graph(db, kb, gid):
+    """Graph deletion breaks search visibility immediately and files the
+    cleanup: running builds stop, published manifests enter their grace
+    period, heads retire (design §4.3). No cascade may erase the clues the
+    collector needs, so rows are state-flipped, never dropped here."""
+    if not search_registry(db):
+        return
+    db.execute(
+        f"""UPDATE cimigraph_search_jobs SET state='cancelled',failure='graph_deleted',finished={NOW},
+        owner=NULL,lease_until=NULL,next_run=NULL
+        WHERE kb_id=%s AND graph_id=%s AND state IN ('queued','running')""",
+        (kb, gid),
+    )
+    db.execute(
+        f"UPDATE cimigraph_search_manifests SET state='retired',retire_after={NOW}+600000"
+        " WHERE kb_id=%s AND graph_id=%s AND state='published'",
+        (kb, gid),
+    )
+    db.execute(
+        f"UPDATE cimigraph_search_heads SET state='retired',updated={NOW}"
+        " WHERE kb_id=%s AND graph_id=%s AND state<>'retired'",
+        (kb, gid),
+    )
+
+
+def search_ensure_job(db, kb, gid, revision, source_id, commit_sha=None):
+    """File the search task inside the publication transaction of the direct
+    PUT /graphs path (design §4.2 step 1), mirroring ensureSearchJob in
+    index-versions.js: bump the epoch, stale old heads, supersede stale
+    builds, then enqueue one task per (graph,revision,profile)."""
+    if not search_registry(db):
+        return
+    db.execute(
+        """INSERT INTO cimigraph_search_epochs(kb_id,generation) VALUES (%s,1)
+        ON CONFLICT(kb_id) DO UPDATE SET generation=cimigraph_search_epochs.generation+1""",
+        (kb,),
+    )
+    settings = db.execute(
+        "SELECT enabled,profile_id FROM cimigraph_search_settings WHERE kb_id=%s", (kb,)
+    ).fetchone()
+    db.execute(
+        f"UPDATE cimigraph_search_heads SET state='stale',updated={NOW}"
+        " WHERE kb_id=%s AND graph_id=%s AND state='active' AND revision<>%s",
+        (kb, gid, revision),
+    )
+    db.execute(
+        f"""UPDATE cimigraph_search_jobs SET state='superseded',finished={NOW},owner=NULL,
+        lease_until=NULL,next_run=NULL
+        WHERE kb_id=%s AND graph_id=%s AND state IN ('queued','running') AND revision<>%s""",
+        (kb, gid, revision),
+    )
+    if not settings or not settings["enabled"] or not settings["profile_id"]:
+        return
+    graph = db.execute(
+        "SELECT storage_id FROM cimigraph_graphs WHERE kb_id=%s AND graph_id=%s AND revision=%s",
+        (kb, gid, revision),
+    ).fetchone()
+    if not graph:
+        return
+    db.execute(
+        f"""INSERT INTO cimigraph_search_jobs
+        (job_id,kb_id,graph_id,source_id,revision,storage_id,commit_sha,profile_id,
+        state,attempt,cancel_requested,checkpoint,created)
+        VALUES (%s,%s,%s,%s,%s,%s,%s,%s,'queued',0,0,'{{"stage":"queued","progress":0}}',{NOW})
+        ON CONFLICT(kb_id,graph_id,revision,profile_id) DO UPDATE SET
+          source_id=EXCLUDED.source_id,commit_sha=EXCLUDED.commit_sha,
+          state=CASE WHEN cimigraph_search_jobs.state IN ('failed','cancelled') THEN 'queued'
+            ELSE cimigraph_search_jobs.state END,
+          failure=NULL,next_run=NULL""",
+        (
+            str(uuid4()),
+            kb,
+            gid,
+            source_id,
+            revision,
+            graph["storage_id"],
+            commit_sha,
+            settings["profile_id"],
+        ),
+    )
+
+
 def metadata(row):
     data = json.loads(row["metadata"])
     data.pop("fileManifest", None)

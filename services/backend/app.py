@@ -10,6 +10,7 @@ import auth
 import graphs
 import jobs
 import reports
+import search
 from common import Problem, require, uid
 from flask import Flask, g, jsonify, request
 from neo4j import GraphDatabase
@@ -38,6 +39,17 @@ def create_app(env=None, pool=None, driver=None, cache=None):
     require(app.config["GRAPH_BACKEND"] in ("neo4j", "sql"), "Invalid graph backend")
     app.slots = threading.BoundedSemaphore(ceiling)
     app.stream_slots = threading.BoundedSemaphore(16)
+    app.search_slots = threading.BoundedSemaphore(
+        max(1, int(env.get("CIMIGRAPH_MAX_SEARCH_QUERIES", "16")))
+    )
+    app.config.update(
+        SEARCH_ES_URL=env.get("CIMIGRAPH_SEARCH_ES_URL", "http://127.0.0.1:9200"),
+        SEARCH_ES_INDEX=env.get("CIMIGRAPH_SEARCH_ES_INDEX", "cimigraph-code"),
+        SEARCH_ES_API_KEY=env.get("CIMIGRAPH_SEARCH_ES_API_KEY", ""),
+        SEARCH_TIMEOUT_MS=max(250, int(env.get("CIMIGRAPH_SEARCH_TIMEOUT_MS", "1500"))),
+        EMBEDDING_URL=env.get("CIMIGRAPH_EMBEDDING_URL", ""),
+        EMBEDDING_MODEL=env.get("CIMIGRAPH_EMBEDDING_MODEL", ""),
+    )
     app.db = pool or ConnectionPool(
         env["DATABASE_URL"],
         open=True,
@@ -67,7 +79,7 @@ def create_app(env=None, pool=None, driver=None, cache=None):
             socket_timeout=0.15,
             retry_on_timeout=False,
         )
-    for bp in (jobs.bp, graphs.bp, reports.bp, analysis.bp):
+    for bp in (jobs.bp, graphs.bp, reports.bp, analysis.bp, search.bp):
         app.register_blueprint(bp)
 
     @app.before_request

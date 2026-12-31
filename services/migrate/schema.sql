@@ -79,4 +79,71 @@ CREATE TABLE IF NOT EXISTS cimigraph_results (
 CREATE INDEX IF NOT EXISTS cimigraph_edges_src ON cimigraph_edges(graph_id,src,rel);
 CREATE INDEX IF NOT EXISTS cimigraph_edges_dst ON cimigraph_edges(graph_id,dst,rel);
 CREATE UNIQUE INDEX IF NOT EXISTS cimigraph_active ON cimigraph_graphs(storage_id);
-INSERT INTO cimigraph_schema(version) SELECT generate_series(1,7) ON CONFLICT DO NOTHING;
+
+CREATE TABLE IF NOT EXISTS cimigraph_search_settings (
+    kb_id TEXT COLLATE "C" PRIMARY KEY, enabled INTEGER NOT NULL DEFAULT 0,
+    profile_id TEXT, updated BIGINT NOT NULL DEFAULT 0);
+
+CREATE TABLE IF NOT EXISTS cimigraph_search_epochs (
+    kb_id TEXT COLLATE "C" PRIMARY KEY, generation BIGINT NOT NULL);
+
+CREATE TABLE IF NOT EXISTS cimigraph_search_profiles (
+    profile_id TEXT PRIMARY KEY, kb_id TEXT COLLATE "C" NOT NULL,
+    model_digest TEXT NOT NULL, dims INTEGER NOT NULL, metric TEXT NOT NULL, tokenizer TEXT NOT NULL,
+    prompt_ver TEXT NOT NULL, chunk_ver TEXT NOT NULL, analyzer_ver TEXT NOT NULL, policy_ver TEXT NOT NULL,
+    targets TEXT NOT NULL, created BIGINT NOT NULL, retired BIGINT);
+
+CREATE TABLE IF NOT EXISTS cimigraph_search_jobs (
+    job_id TEXT PRIMARY KEY, kb_id TEXT COLLATE "C" NOT NULL, graph_id TEXT COLLATE "C" NOT NULL,
+    source_id TEXT NOT NULL, revision TEXT NOT NULL, storage_id TEXT NOT NULL, commit_sha TEXT,
+    profile_id TEXT NOT NULL, state TEXT NOT NULL, owner TEXT, lease_until BIGINT,
+    attempt INTEGER NOT NULL DEFAULT 0, next_run BIGINT, cancel_requested INTEGER NOT NULL DEFAULT 0,
+    checkpoint TEXT, failure TEXT, created BIGINT NOT NULL, started BIGINT, finished BIGINT,
+    UNIQUE(kb_id,graph_id,revision,profile_id));
+
+CREATE INDEX IF NOT EXISTS cimigraph_search_pending ON cimigraph_search_jobs(state,next_run,created,job_id)
+    WHERE state IN ('queued','failed');
+
+CREATE INDEX IF NOT EXISTS cimigraph_search_attempts ON cimigraph_search_jobs(storage_id) WHERE state='running';
+
+CREATE INDEX IF NOT EXISTS cimigraph_search_running ON cimigraph_search_jobs(lease_until) WHERE state='running';
+
+CREATE TABLE IF NOT EXISTS cimigraph_search_job_links (
+    index_job_id TEXT NOT NULL, profile_id TEXT NOT NULL, search_job_id TEXT NOT NULL,
+    revision TEXT NOT NULL, required INTEGER NOT NULL DEFAULT 1, outcome TEXT,
+    PRIMARY KEY(index_job_id,profile_id));
+
+CREATE INDEX IF NOT EXISTS cimigraph_search_link_job ON cimigraph_search_job_links(search_job_id);
+
+CREATE TABLE IF NOT EXISTS cimigraph_search_manifests (
+    manifest_id TEXT PRIMARY KEY, kb_id TEXT COLLATE "C" NOT NULL, graph_id TEXT COLLATE "C" NOT NULL,
+    revision TEXT NOT NULL, profile_id TEXT NOT NULL, state TEXT NOT NULL,
+    expected_chunks INTEGER NOT NULL DEFAULT 0, verified_chunks INTEGER NOT NULL DEFAULT 0,
+    created BIGINT NOT NULL, retire_after BIGINT);
+
+CREATE INDEX IF NOT EXISTS cimigraph_search_manifest_retire ON cimigraph_search_manifests(state,retire_after);
+
+CREATE TABLE IF NOT EXISTS cimigraph_search_heads (
+    kb_id TEXT COLLATE "C" NOT NULL, graph_id TEXT COLLATE "C" NOT NULL, profile_id TEXT NOT NULL,
+    revision TEXT NOT NULL, manifest_id TEXT NOT NULL, state TEXT NOT NULL, updated BIGINT NOT NULL,
+    PRIMARY KEY(kb_id,graph_id,profile_id));
+
+CREATE TABLE IF NOT EXISTS cimigraph_search_manifest_parts (
+    manifest_id TEXT NOT NULL, bucket_no INTEGER NOT NULL, part_id TEXT NOT NULL,
+    PRIMARY KEY(manifest_id,bucket_no));
+
+CREATE INDEX IF NOT EXISTS cimigraph_search_part_refs ON cimigraph_search_manifest_parts(part_id);
+
+CREATE TABLE IF NOT EXISTS cimigraph_search_parts (
+    part_id TEXT PRIMARY KEY, kb_id TEXT COLLATE "C" NOT NULL, graph_id TEXT COLLATE "C" NOT NULL,
+    profile_id TEXT NOT NULL, bucket_no INTEGER NOT NULL, digest TEXT NOT NULL, target_refs TEXT NOT NULL,
+    state TEXT NOT NULL, doc_count INTEGER NOT NULL DEFAULT 0, delete_after BIGINT);
+
+CREATE INDEX IF NOT EXISTS cimigraph_search_parts_gc ON cimigraph_search_parts(kb_id,graph_id,profile_id,state);
+
+CREATE TABLE IF NOT EXISTS cimigraph_search_files (
+    part_id TEXT NOT NULL, path_key TEXT NOT NULL, blob_oid TEXT NOT NULL,
+    symbol_digest TEXT NOT NULL, input_digest TEXT NOT NULL, chunk_count INTEGER NOT NULL,
+    chunk_map_ref TEXT, PRIMARY KEY(part_id,path_key));
+
+INSERT INTO cimigraph_schema(version) SELECT generate_series(1,8) ON CONFLICT DO NOTHING;
