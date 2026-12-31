@@ -111,12 +111,37 @@ export function createEsWriter(opts = {}) {
     };
     try {
       await call('PUT', `/${index}`, body, { okStatuses: [200, 201] });
+      return { index, dims };
     } catch (err) {
       const alreadyExists =
         err instanceof EsError &&
         err.status === 400 &&
         /resource_already_exists_exception/.test(JSON.stringify(err.body || ''));
       if (!alreadyExists) throw err;
+    }
+    // Repair plan B: the index already exists — verify its mapping matches
+    // the template this build was compiled against (vector dims and every
+    // static field's type). A stale or hand-rolled template must fail the
+    // build loudly instead of surfacing later as unexplained mapper errors.
+    const existing = await call('GET', `/${index}/_mapping`);
+    const properties =
+      (((existing || {})[index] || {}).mappings || {}).properties || {};
+    const problems = [];
+    for (const [field, spec] of Object.entries(SCHEMA_STATIC_PROPERTIES)) {
+      const actual = properties[field];
+      if (!actual) problems.push(`missing field ${field}`);
+      else if (spec.type && actual.type !== spec.type) {
+        problems.push(`${field} is ${actual.type}, expected ${spec.type}`);
+      }
+    }
+    const embedding = properties.embedding || {};
+    if (embedding.dims !== dims) {
+      problems.push(`embedding dims ${embedding.dims} !== ${dims}`);
+    }
+    if (problems.length) {
+      const err = new Error(`elasticsearch mapping mismatch for ${index}: ${problems.join('; ')}`);
+      err.code = 'schema_mismatch';
+      throw err;
     }
     return { index, dims };
   }

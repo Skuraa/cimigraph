@@ -19,6 +19,11 @@ export const SEARCH_JOB_STATES = [
 export const SEARCH_GRACE_MS = 600000;
 // Finished-task history, aligned with index-job pruning.
 export const SEARCH_RETENTION_MS = 2592000000;
+// First-release retry policy (repair plan A2): three claims total, with the
+// backoff between the first (30s) and the second (120s) attempt. A failure
+// with no scheduled retry is terminal.
+export const SEARCH_MAX_ATTEMPTS = 3;
+export const SEARCH_RETRY_DELAYS_MS = [30000, 120000];
 const lease = 90000;
 
 function markOf(raw) {
@@ -96,10 +101,13 @@ export async function setSearchEnabled(db, kb, enabled, profileId = null) {
     // previous configuration had in flight: tasks, heads and manifests.
     const scope = !on || (profileId != null && previous != null && profileId !== previous) ? previous : null;
     if (scope) {
+      // Switching off withdraws everything in flight, including tasks that
+      // failed and are waiting out their retry backoff (repair plan A3).
       const cancelled = await q(
         `UPDATE cimigraph_search_jobs SET state='cancelled',failure='disabled',finished=${now},
         owner=NULL,lease_until=NULL,next_run=NULL
-        WHERE kb_id=? AND profile_id=? AND state IN ('queued','running') RETURNING job_id`,
+        WHERE kb_id=? AND profile_id=? AND
+        (state IN ('queued','running') OR (state='failed' AND next_run IS NOT NULL)) RETURNING job_id`,
         [kb, scope],
       );
       await setLinkOutcome(q, cancelled.map((r) => r.job_id), 'cancelled');
@@ -142,7 +150,8 @@ export async function ensureSearchJob(db, q, opts) {
   );
   const superseded = await q(
     `UPDATE cimigraph_search_jobs SET state='superseded',finished=${now},owner=NULL,lease_until=NULL,next_run=NULL
-    WHERE kb_id=? AND graph_id=? AND state IN ('queued','running') AND revision<>? RETURNING job_id`,
+    WHERE kb_id=? AND graph_id=? AND revision<>? AND
+    (state IN ('queued','running') OR (state='failed' AND next_run IS NOT NULL)) RETURNING job_id`,
     [kb, graphId, revision],
   );
   await setLinkOutcome(q, superseded.map((r) => r.job_id), 'superseded');
@@ -152,6 +161,13 @@ export async function ensureSearchJob(db, q, opts) {
     [kb, graphId, revision],
   );
   if (!graph) throw new ApiError(409, 'Graph revision is no longer active');
+  // Repair plan A.3: only the currently managed source may build. A graph
+  // with no cimigraph_sources binding, or one bound to another source, is a
+  // manual publish: the task is recorded as terminally failed
+  // 'unsupported_source' (design: manual graphs keep symbol-only capability
+  // in the first release) instead of queueing work that no worker may run.
+  const [binding] = await q('SELECT source_id FROM cimigraph_sources WHERE graph_id=?', [graphId]);
+  const managed = !!binding && binding.source_id === sourceId;
   const commit = commitSha ?? (markOf(graph.metadata).lastCommit || null);
   const checkpoint = JSON.stringify({
     stage: 'queued',
@@ -167,7 +183,7 @@ export async function ensureSearchJob(db, q, opts) {
     ON CONFLICT(kb_id,graph_id,revision,profile_id) DO UPDATE SET
       source_id=EXCLUDED.source_id,commit_sha=EXCLUDED.commit_sha,
       state=CASE WHEN cimigraph_search_jobs.state IN ('failed','cancelled') THEN 'queued' ELSE cimigraph_search_jobs.state END,
-      failure=NULL,next_run=NULL,
+      failure=NULL,next_run=NULL,cancel_requested=0,attempt=0,started=NULL,
       checkpoint=CASE WHEN cimigraph_search_jobs.state IN ('failed','cancelled') THEN EXCLUDED.checkpoint
         ELSE cimigraph_search_jobs.checkpoint END
     RETURNING *`,
@@ -181,6 +197,24 @@ export async function ensureSearchJob(db, q, opts) {
       revision=EXCLUDED.revision,required=1,outcome=NULL`,
       [indexJobId, settings.profileId, job.job_id, revision],
     );
+  if (!managed) {
+    // Terminal, no scheduled retry: failed + next_run IS NULL (repair plan A2).
+    // A manual publish over a previously managed graph also withdraws its
+    // serving head even for the same revision string (repair plan A3): the
+    // old manifest's chunks describe the replaced graph, not this one.
+    const [unsupported] = await q(
+      `UPDATE cimigraph_search_jobs SET state='failed',failure='unsupported_source',finished=${now},
+      owner=NULL,lease_until=NULL,next_run=NULL WHERE job_id=? RETURNING *`,
+      [job.job_id],
+    );
+    await q(
+      `UPDATE cimigraph_search_heads SET state='stale',updated=${now}
+      WHERE kb_id=? AND graph_id=? AND state='active'`,
+      [kb, graphId],
+    );
+    await setLinkOutcome(q, [job.job_id], 'failed');
+    return unsupported || job;
+  }
   return job;
 }
 
@@ -206,7 +240,7 @@ export async function searchStatus(db, kb, graphId, revision) {
   );
   const serving = !!head && head.state === 'active' && head.revision === revision;
   const [job] = await db.query(
-    'SELECT state,checkpoint,failure FROM cimigraph_search_jobs WHERE kb_id=? AND graph_id=? AND revision=? AND profile_id=?',
+    'SELECT state,checkpoint,failure,next_run FROM cimigraph_search_jobs WHERE kb_id=? AND graph_id=? AND revision=? AND profile_id=?',
     [kb, graphId, revision, settings.profileId],
   );
   let status = 'pending';
@@ -215,7 +249,11 @@ export async function searchStatus(db, kb, graphId, revision) {
   let error = null;
   if (job) {
     const mark = markOf(job.checkpoint);
-    status = job.state === 'queued' ? 'pending' : job.state;
+    // A failure waiting out its retry backoff is still "in progress" for the
+    // user (repair plan A2); only a failure without a scheduled retry is a
+    // terminal outcome.
+    const waitingRetry = job.state === 'failed' && job.next_run != null;
+    status = job.state === 'queued' ? 'pending' : waitingRetry ? 'running' : job.state;
     stage = job.state === 'queued' ? 'queued' : mark.stage ?? null;
     progress = job.state === 'succeeded' ? 100 : Number(mark.progress ?? 0);
     error = job.failure || null;
@@ -325,7 +363,7 @@ export function searchQueue(db) {
           lease_until=NULL,next_run=NULL WHERE owner=?`,
           [owner],
         );
-      else if (Number(attempt) >= 3)
+      else if (Number(attempt) >= SEARCH_MAX_ATTEMPTS)
         await q(
           `UPDATE cimigraph_search_jobs SET state='failed',failure='lease_expired',finished=${now},owner=NULL,
           lease_until=NULL,next_run=NULL WHERE owner=?`,
@@ -342,12 +380,22 @@ export function searchQueue(db) {
   async function claim() {
     return db.transaction(async (q) => {
       await recoverLeases(q);
-      // Only revisions that are still the active graph version are claimable;
-      // a publish that moved the pointer has already superseded the rest.
+      // Claimability (repair plan A2): only queued tasks, or failed tasks
+      // whose scheduled retry (next_run) has expired — a failure without a
+      // scheduled retry is terminal and must never be re-armed by the queue.
+      // The configuration (enabled + pinned profile), the managed-source
+      // binding, the active graph revision and the cancel bit are all
+      // re-checked while the row is selected (repair plan A3).
       const [next] = await q(
         `SELECT j.job_id FROM cimigraph_search_jobs j
         JOIN cimigraph_graphs g ON g.kb_id=j.kb_id AND g.graph_id=j.graph_id AND g.revision=j.revision
-        WHERE (j.state='queued' OR (j.state='failed' AND (j.next_run IS NULL OR j.next_run<=${now})))
+        WHERE (j.state='queued' OR (j.state='failed' AND j.next_run IS NOT NULL AND j.next_run<=${now}))
+        AND j.cancel_requested=0
+        AND g.storage_id=j.storage_id
+        AND EXISTS (SELECT 1 FROM cimigraph_search_settings st
+          WHERE st.kb_id=j.kb_id AND st.enabled=1 AND st.profile_id=j.profile_id)
+        AND EXISTS (SELECT 1 FROM cimigraph_sources s
+          WHERE s.graph_id=j.graph_id AND s.source_id=j.source_id)
         ORDER BY j.created,j.job_id LIMIT 1` +
           (db.driver === 'postgres' ? ' FOR UPDATE OF j SKIP LOCKED' : ''),
       );
@@ -395,26 +443,76 @@ export function searchQueue(db) {
         return merged;
       });
     },
+    // Lease renewal touches the lease column only (repair plan A4): a parent
+    // process renews on its own cadence while the child reports progress
+    // separately, so renewal can never clobber a concurrent progress write.
+    async renew(job) {
+      const rows = await db.query(
+        `UPDATE cimigraph_search_jobs SET lease_until=${now}+${lease} WHERE ${held} RETURNING cancel_requested`,
+        [job.job_id, job.owner],
+      );
+      if (!rows.length) throw new ApiError(409, 'Task lease lost');
+      if (rows[0].cancel_requested) throw new ApiError(409, 'Task cancelled');
+      return true;
+    },
+    // Progress reporting is owner-guarded and never touches the lease: a
+    // supervisor that lost the lease cannot overwrite the new owner's state.
+    async progress(job, mark = null) {
+      return db.transaction(async (q) => {
+        const [row] = await q(
+          `SELECT checkpoint,cancel_requested FROM cimigraph_search_jobs WHERE ${held}`,
+          [job.job_id, job.owner],
+        );
+        if (!row) throw new ApiError(409, 'Task lease lost');
+        if (row.cancel_requested) throw new ApiError(409, 'Task cancelled');
+        const merged = { ...markOf(row.checkpoint), ...(mark || {}) };
+        const rows = await q(
+          `UPDATE cimigraph_search_jobs SET checkpoint=? WHERE ${held} RETURNING job_id`,
+          [JSON.stringify(merged), job.job_id, job.owner],
+        );
+        if (!rows.length) throw new ApiError(409, 'Task lease lost');
+        return merged;
+      });
+    },
     complete(q, job, state, options = {}) {
-      const { failure = null, nextRun = null } = options;
+      const { failure = null, nextRun = null, retryDelayMs = null } = options;
       return (async () => {
         // A cancelled build can never flip to success: the revoke flag lives
         // on the leased row, so the window between "worker decided success"
         // and "platform requested cancel" is closed atomically here.
+        //
+        // next_run binding (repair plan A1): the two former time placeholders
+        // collapsed into one explicitly-cast BIGINT parameter. PostgreSQL
+        // infers CASE-of-placeholders as text, which 42804s against the
+        // BIGINT column; SQLite is dynamically typed and never caught it.
+        // Success, cancellation and permanent failure all bind NULL.
+        //
+        // Backoff anchoring (repair plan A2): a relative retryDelayMs makes
+        // the database clock compute next_run (${now}+delay), so replicas
+        // with skewed system clocks cannot starve or accelerate each
+        // other's retries; an absolute nextRun is still accepted for tests
+        // and administrative scheduling.
         const revoked = state === 'succeeded' ? ' AND cancel_requested=0' : '';
+        const backoff =
+          retryDelayMs != null ? `${now}+CAST(? AS BIGINT)` : 'CAST(? AS BIGINT)';
         const rows = await q(
           `UPDATE cimigraph_search_jobs SET
           state=CASE WHEN cancel_requested<>0 THEN 'cancelled' ELSE ? END,
           finished=${now},
           failure=CASE WHEN cancel_requested<>0 THEN 'cancelled' ELSE ? END,
-          next_run=CASE WHEN ?='failed' AND ? IS NOT NULL THEN ? ELSE NULL END,
-          owner=NULL,lease_until=NULL WHERE ${held}${revoked} RETURNING job_id,state`,
-          [state, failure, state, nextRun, nextRun, job.job_id, job.owner],
+          next_run=CASE WHEN cancel_requested=0 AND ?='failed' THEN ${backoff} ELSE NULL END,
+          owner=NULL,lease_until=NULL WHERE ${held}${revoked} RETURNING job_id,state,next_run`,
+          [state, failure, state, retryDelayMs != null ? retryDelayMs : nextRun, job.job_id, job.owner],
         );
         if (!rows.length)
           throw new ApiError(409, 'Task lease lost' + (state === 'failed' ? '' : ' or cancelled'));
-        await setLinkOutcome(q, rows.map((r) => r.job_id), rows[0].state);
-        return rows[0].state;
+        // Only a terminal outcome closes the request link (repair plan A2):
+        // a failure waiting for its scheduled retry keeps the link pending so
+        // the user-facing view stays "in progress".
+        const finalRow = rows[0];
+        if (finalRow.state !== 'failed' || finalRow.next_run == null)
+          await setLinkOutcome(q, rows.map((r) => r.job_id), finalRow.state);
+        return finalRow;
       })();
     },
     async recover() {
@@ -430,7 +528,7 @@ export async function reconcileSearch(db) {
     const now = dbTime(db);
     const superseded = await q(
       `UPDATE cimigraph_search_jobs SET state='superseded',finished=${now},owner=NULL,lease_until=NULL,next_run=NULL
-      WHERE state IN ('queued','running') AND NOT EXISTS (
+      WHERE (state IN ('queued','running') OR (state='failed' AND next_run IS NOT NULL)) AND NOT EXISTS (
         SELECT 1 FROM cimigraph_graphs g WHERE g.kb_id=cimigraph_search_jobs.kb_id
         AND g.graph_id=cimigraph_search_jobs.graph_id AND g.revision=cimigraph_search_jobs.revision)
       RETURNING job_id`,
@@ -463,12 +561,17 @@ export async function reconcileSearch(db) {
         AND j.profile_id=cimigraph_search_manifests.profile_id AND j.state='running')
        RETURNING manifest_id`,
     );
+    // Only terminal states heal the link outcome (repair plan A2): a failure
+    // waiting for its scheduled retry keeps the link pending so the view
+    // stays "in progress"; it resolves when the task reaches a terminal
+    // state (retry exhausted, cancelled or superseded).
     const healed = await q(
       `UPDATE cimigraph_search_job_links SET outcome=(SELECT j.state FROM cimigraph_search_jobs j
         WHERE j.job_id=cimigraph_search_job_links.search_job_id)
       WHERE outcome IS NULL AND EXISTS (SELECT 1 FROM cimigraph_search_jobs j
         WHERE j.job_id=cimigraph_search_job_links.search_job_id
-        AND j.state IN ('succeeded','failed','cancelled','superseded'))`,
+        AND (j.state IN ('succeeded','cancelled','superseded')
+          OR (j.state='failed' AND j.next_run IS NULL)))`,
     );
     links += healed.length;
     return {

@@ -25,7 +25,7 @@ from common import (
     one,
     require,
     search_ensure_job,
-    search_retire_graph,
+    search_revoke_graph,
     search_stage,
     string,
     uid,
@@ -203,7 +203,7 @@ def remove(kb, gid):
             "DELETE FROM cimigraph_graphs WHERE graph_id=%s AND kb_id=%s", (gid, kb)
         )
         retire(db, old)
-        search_retire_graph(db, kb, gid)
+        search_revoke_graph(db, kb, gid)
     return "", 204
 
 

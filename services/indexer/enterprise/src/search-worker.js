@@ -5,8 +5,36 @@
 // clock, sleep) are injectable so tests run hermetically.
 
 import { createHash, randomUUID } from 'node:crypto';
-import { searchQueue, lockSearchJob, publishSearchManifest, reconcileSearch } from './search-queue.js';
+import {
+  searchQueue,
+  lockSearchJob,
+  publishSearchManifest,
+  reconcileSearch,
+  SEARCH_MAX_ATTEMPTS,
+  SEARCH_RETRY_DELAYS_MS,
+} from './search-queue.js';
 import { createEsWriter, esDocId } from './es-writer.js';
+import { ApiError } from './api-error.js';
+import {
+  GRAPH_READER_PERMANENT_FAILURES,
+  iterateGraphRecords,
+  key,
+  nodeIdentity,
+  openGraph,
+} from './graph-reader.js';
+
+// Failures that another claim of the same task cannot fix: no retry is
+// scheduled, the task goes terminal immediately (repair plan A2).
+const PERMANENT_FAILURES = new Set([
+  'permanent_write_error',
+  'profile_mismatch',
+  'unsupported_source',
+  'commit_unavailable',
+  'empty_projection',
+  'pipeline_no_output',
+  'schema_mismatch',
+  ...GRAPH_READER_PERMANENT_FAILURES,
+]);
 
 const sha256 = (s) => createHash('sha256').update(s).digest('hex');
 
@@ -38,8 +66,9 @@ export function normalizePathKey(filePath) {
     .replace(/^\/+/, '')
     .split('/')
     .filter((p) => p && p !== '.')
-    .join('/')
-    .toLowerCase();
+    // Git paths keep their case (repair plan B.3): A.ts and a.ts are
+    // distinct files in the index, matching the graph projection.
+    .join('/');
 }
 
 export function bucketFor(pathKey, buckets) {
@@ -73,44 +102,47 @@ export function lexicalTerms(text) {
   return [...out].slice(0, 512);
 }
 
-// Streams graph nodes from cimigraph_pages (payload = JSON array of
-// {type:'node'|'relationship', data}); relationship rows are skipped.
-export async function* graphNodes(db, storageId) {
-  const pages = await db.query(
-    'SELECT page,payload FROM cimigraph_pages WHERE graph_id=? ORDER BY page',
-    [storageId],
-  );
-  for (const page of pages) {
-    let rows;
-    try {
-      rows = JSON.parse(page.payload);
-    } catch {
-      continue;
+// Repair plan B.4: the embedding configuration is resolved by merging the
+// compiled retrieval module's DEFAULT_EMBEDDING_CONFIG with explicit
+// overrides, then validated at startup — input budget, chunk size, overlap
+// and dimensions must be sane before any job is claimed.
+export function validateEmbeddingConfig(config) {
+  const positiveInt = (name) => {
+    const value = config?.[name];
+    if (!Number.isSafeInteger(value) || value <= 0) {
+      throw new ApiError(500, `invalid embedding config: ${name} must be a positive integer`);
     }
-    if (!Array.isArray(rows)) continue;
-    for (const row of rows) {
-      if (!row || row.type !== 'node' || !row.data) continue;
-      const d = row.data;
-      const props = d.properties || {};
-      yield {
-        label: d.label || props.label || '',
-        name: props.name ?? d.name ?? '',
-        content: props.content ?? d.content ?? '',
-        filePath: props.filePath ?? d.filePath ?? props.path ?? d.path ?? '',
-        startLine: Number(props.startLine ?? d.startLine ?? 0) || 0,
-        endLine: Number(props.endLine ?? d.endLine ?? 0) || 0,
-        classDeclaration: props.classDeclaration ?? d.classDeclaration ?? null,
-        methodNames: props.methodNames ?? d.methodNames ?? null,
-        fieldNames: props.fieldNames ?? d.fieldNames ?? null,
-      };
-    }
+  };
+  positiveInt('maxInputChars');
+  positiveInt('dimensions');
+  positiveInt('maxSnippetLength');
+  positiveInt('chunkSize');
+  positiveInt('maxDescriptionLength');
+  const overlap = config.overlap;
+  if (!Number.isSafeInteger(overlap) || overlap < 0 || overlap >= config.chunkSize) {
+    throw new ApiError(500, 'invalid embedding config: overlap must be in [0, chunkSize)');
   }
+  if (config.modelId != null && typeof config.modelId !== 'string') {
+    throw new ApiError(500, 'invalid embedding config: modelId must be a string');
+  }
+  return config;
 }
 
-async function* defaultPipeline(node) {
+export async function resolveEmbeddingConfig(overrides = {}) {
   const mod = await import('../../cimigraph/dist/core/retrieval/index.js');
-  const config = { modelId: process.env.CIMIGRAPH_EMBEDDING_MODEL || '' };
-  yield* mod.iterateEmbeddingInputs(node, config);
+  const merged = {
+    ...mod.DEFAULT_EMBEDDING_CONFIG,
+    ...(process.env.CIMIGRAPH_EMBEDDING_MODEL
+      ? { modelId: process.env.CIMIGRAPH_EMBEDDING_MODEL }
+      : {}),
+    ...overrides,
+  };
+  return { mod, config: validateEmbeddingConfig(merged) };
+}
+
+async function* defaultPipeline(node, { config } = {}) {
+  const mod = await import('../../cimigraph/dist/core/retrieval/index.js');
+  yield* mod.iterateEmbeddingInputs(node, config ?? mod.DEFAULT_EMBEDDING_CONFIG);
 }
 
 async function defaultEmbed(texts) {
@@ -219,17 +251,74 @@ export async function runSearchOnce(db, opts = {}) {
     fetchImpl = fetch,
     clock = Date.now,
     sleep = defaultSleep,
+    log = (...args) => console.error(...args),
     writer: injectedWriter = null,
+    // Repair plan B: reader knobs (page batch size, node budget, injected
+    // page reader for the neo4j backend) and the merged embedding config.
+    reader = {},
+    embeddingConfig = null,
   } = opts;
+
+  // Repair plan B.4: validate the inference configuration at startup, before
+  // any job is claimed — a broken budget/chunk/overlap/dims combination is a
+  // process-level misconfiguration, not a job failure.
+  let config = null;
+  if (embeddingConfig) config = validateEmbeddingConfig(embeddingConfig);
+  else if (pipeline === defaultPipeline) {
+    // Default pipeline in use: validate the merged DEFAULT + env config now.
+    config = (await resolveEmbeddingConfig()).config;
+  }
 
   await reconcileSearch(db).catch(() => {});
   const q = searchQueue(db);
   const job = await q.claim();
   if (!job) return { claimed: false };
 
-  const fail = async (failure, nextRun = null) => {
-    await db.transaction((tx) => q.complete(tx, job, 'failed', { failure, nextRun }));
-    return { claimed: true, state: 'failed', failure };
+  // Repair plan A2: transient failures schedule the next claim on the
+  // database clock — attempt 1 waits 30s, attempt 2 waits 120s, attempt 3 is
+  // terminal (failed + next_run IS NULL). Permanent failures never schedule
+  // a retry. The stored failure is the redacted code only; raw error text
+  // stays in the process log together with the job id.
+  const fail = async (failure) => {
+    const attempt = Number(job.attempt) || 1;
+    const permanent = PERMANENT_FAILURES.has(failure);
+    const backoff = SEARCH_RETRY_DELAYS_MS[attempt - 1];
+    const retryable = !permanent && attempt < SEARCH_MAX_ATTEMPTS && backoff != null;
+    let row = null;
+    try {
+      // retryDelayMs anchors the backoff to clock_timestamp() inside the
+      // completion transaction, so a skewed worker clock cannot starve or
+      // accelerate the retry.
+      row = await db.transaction((tx) =>
+        q.complete(tx, job, 'failed', { failure, retryDelayMs: retryable ? backoff : null }),
+      );
+    } catch (writeBack) {
+      // Repair plan A1: the write-back itself failed. Record a redacted
+      // error plus the job id, then re-read the row — if the update
+      // committed but the receipt was lost, the row already holds the
+      // intended state and the task stays where it is; otherwise the row
+      // is no longer ours and reconciliation owns its next state.
+      log(`search job ${job.job_id} failure write-back error: ${writeBack.code || 'write_back_error'}`);
+      const [current] = await db
+        .query('SELECT state,next_run,owner FROM cimigraph_search_jobs WHERE job_id=?', [job.job_id])
+        .catch(() => []);
+      const settled =
+        current &&
+        (current.state === 'failed' || current.state === 'cancelled' || current.state === 'superseded') &&
+        (!retryable || current.next_run != null);
+      if (!settled) {
+        log(
+          `search job ${job.job_id} lease lost during failure write-back; ` +
+            `state=${current ? current.state : 'gone'}`,
+        );
+      }
+    }
+    return {
+      claimed: true,
+      state: retryable ? 'retry_scheduled' : 'failed',
+      failure,
+      nextRun: row ? row.next_run : null,
+    };
   };
 
   try {
@@ -254,7 +343,14 @@ export async function runSearchOnce(db, opts = {}) {
 
     // Pass 1: project every embeddable node into per-bucket file groups.
     const bucketFiles = new Map(); // bucket -> Map(pathKey -> file)
-    await projectGraph(db, job, { pipeline, embed, buckets, bucketFiles });
+    const projection = await projectGraph(db, job, {
+      pipeline,
+      embed,
+      buckets,
+      bucketFiles,
+      config,
+      reader,
+    });
 
     // Pass 2: per bucket decide reuse vs write.
     const parts = [];
@@ -289,6 +385,29 @@ export async function runSearchOnce(db, opts = {}) {
     }
     finalizeRecords(parts, { profileId: job.profile_id, dims: resolvedIdentity.dimensions });
 
+    // Repair plan B.2: the chunker must emit at least one input for every
+    // node it accepts — a file node with zero chunks is a silent drop and a
+    // hard, permanent failure.
+    if (projection.excluded.no_chunks > 0) {
+      const result = await fail('pipeline_no_output');
+      return { ...result, parts, projection };
+    }
+    // Repair plan B.2: zero-document publishing is allowed only when the
+    // graph is itself empty, or when every single node has an explicit
+    // structural exclusion (no usable file path). Anything else means
+    // records were dropped without explanation and nothing is sealed.
+    const excludedTotal = Object.values(projection.excluded).reduce((n, c) => n + c, 0);
+    // Count records on the current projection (docCount is only finalized
+    // in Pass 3, so measure from the file groups themselves).
+    const recordTotal = [...bucketFiles.values()].reduce(
+      (n, files) => n + [...files.values()].reduce((m, f) => m + f.records.length, 0),
+      0,
+    );
+    if (recordTotal === 0 && projection.nodesSeen > 0 && excludedTotal !== projection.nodesSeen) {
+      const result = await fail('empty_projection');
+      return { ...result, parts, projection };
+    }
+
     // Pass 3: write new parts with bounded retries; check cancellation between parts.
     for (const part of parts) {
       if (!part.write) continue;
@@ -309,13 +428,13 @@ export async function runSearchOnce(db, opts = {}) {
         sleep,
       });
       if (outcome.error) {
-        await fail(outcome.error, clock() + 60000);
-        return { claimed: true, state: 'failed', failure: outcome.error, parts };
+        const result = await fail(outcome.error);
+        return { ...result, parts };
       }
       const visible = await writer.verifyVisible(part.partId, part.docCount);
       if (!visible.visible) {
-        await fail('visibility_mismatch', clock() + 60000);
-        return { claimed: true, state: 'failed', failure: 'visibility_mismatch', parts };
+        const result = await fail('visibility_mismatch');
+        return { ...result, parts };
       }
       writtenParts.add(part.partId);
       await touchLease(q, job, { writtenParts: [...writtenParts] });
@@ -324,65 +443,110 @@ export async function runSearchOnce(db, opts = {}) {
     // Pass 4: seal — parts/files rows plus the manifest under the queue lock.
     const totalDocs = parts.reduce((n, p) => n + p.docCount, 0);
     const manifestId = `mf-${randomUUID()}`;
-    await db.transaction(async (tx) => {
-      await lockSearchJob(db, tx, job);
-      for (const part of parts) {
-        await tx(
-          `INSERT INTO cimigraph_search_parts(part_id,kb_id,graph_id,profile_id,bucket_no,digest,target_refs,state,doc_count)
-           VALUES (?,?,?,?,?,?,?,?,?)
-           ON CONFLICT(part_id) DO UPDATE SET state='active',digest=EXCLUDED.digest,
-             doc_count=EXCLUDED.doc_count,target_refs=EXCLUDED.target_refs,delete_after=NULL`,
-          [
-            part.partId,
-            job.kb_id,
-            job.graph_id,
-            job.profile_id,
-            part.bucketNo,
-            part.digest,
-            JSON.stringify(targets),
-            'active',
-            part.docCount,
-          ],
-        );
-        for (const file of part.files.values()) {
+    let sealed = false;
+    try {
+      await db.transaction(async (tx) => {
+        await lockSearchJob(db, tx, job);
+        for (const part of parts) {
           await tx(
-            `INSERT INTO cimigraph_search_files(part_id,path_key,blob_oid,symbol_digest,input_digest,chunk_count)
-             VALUES (?,?,?,?,?,?)
-             ON CONFLICT(part_id,path_key) DO UPDATE SET input_digest=EXCLUDED.input_digest,
-               chunk_count=EXCLUDED.chunk_count,symbol_digest=EXCLUDED.symbol_digest`,
-            [part.partId, file.pathKey, file.blobOid, file.symbolDigest, file.inputDigest, file.records.length],
+            `INSERT INTO cimigraph_search_parts(part_id,kb_id,graph_id,profile_id,bucket_no,digest,target_refs,state,doc_count)
+             VALUES (?,?,?,?,?,?,?,?,?)
+             ON CONFLICT(part_id) DO UPDATE SET state='active',digest=EXCLUDED.digest,
+               doc_count=EXCLUDED.doc_count,target_refs=EXCLUDED.target_refs,delete_after=NULL`,
+            [
+              part.partId,
+              job.kb_id,
+              job.graph_id,
+              job.profile_id,
+              part.bucketNo,
+              part.digest,
+              JSON.stringify(targets),
+              'active',
+              part.docCount,
+            ],
           );
+          for (const file of part.files.values()) {
+            await tx(
+              `INSERT INTO cimigraph_search_files(part_id,path_key,blob_oid,symbol_digest,input_digest,chunk_count)
+               VALUES (?,?,?,?,?,?)
+               ON CONFLICT(part_id,path_key) DO UPDATE SET input_digest=EXCLUDED.input_digest,
+                 chunk_count=EXCLUDED.chunk_count,symbol_digest=EXCLUDED.symbol_digest`,
+              [part.partId, file.pathKey, file.blobOid, file.symbolDigest, file.inputDigest, file.records.length],
+            );
+          }
+        }
+        await publishSearchManifest(db, tx, {
+          kb: job.kb_id,
+          graphId: job.graph_id,
+          revision: job.revision,
+          profileId: job.profile_id,
+          manifestId,
+          expectedChunks: totalDocs,
+          verifiedChunks: totalDocs,
+          parts: parts.map((p) => ({ bucketNo: p.bucketNo, partId: p.partId })),
+        });
+        await q.complete(tx, job, 'succeeded');
+      });
+      sealed = true;
+    } catch (sealError) {
+      // Repair plan A4: a lost PG commit receipt is re-verified by job,
+      // attempt and manifest — a transaction that actually committed keeps
+      // its success instead of being reported (and retried) as failed.
+      const [row] = await db
+        .query('SELECT state,attempt FROM cimigraph_search_jobs WHERE job_id=?', [job.job_id])
+        .catch(() => []);
+      const committed =
+        row &&
+        row.state === 'succeeded' &&
+        Number(row.attempt) === Number(job.attempt) &&
+        (await db
+          .query('SELECT manifest_id FROM cimigraph_search_manifests WHERE manifest_id=?', [manifestId])
+          .then((r) => r.length > 0)
+          .catch(() => false));
+      if (committed) {
+        log(`search job ${job.job_id} seal receipt lost but commit verified by manifest`);
+        sealed = true;
+      } else {
+        throw sealError;
+      }
+    }
+    if (sealed)
+      return {
+        claimed: true,
+        state: 'succeeded',
+        manifestId,
+        totalDocs,
+        projection,
+        parts: parts.map((p) => ({
+          bucketNo: p.bucketNo, partId: p.partId, docs: p.docCount, reused: p.reused,
+        })),
+      };
+  } catch (err) {
+    // Repair plan A4: losing the lease or a requested cancel aborts
+    // inference and writes immediately — this process no longer owns the
+    // outcome, so no further ES traffic happens on its behalf.
+    if (err instanceof ApiError && err.status === 409) {
+      // The combined lease/cancel 409 cannot be told apart by message: the
+      // row decides. A live cancel bit ends the task cancelled; otherwise
+      // this process lost the lease and reconciliation owns the outcome.
+      const [row] = await db
+        .query('SELECT cancel_requested FROM cimigraph_search_jobs WHERE job_id=?', [job.job_id])
+        .catch(() => []);
+      if (row && row.cancel_requested) {
+        try {
+          await db.transaction((tx) => q.complete(tx, job, 'cancelled', {}));
+          return { claimed: true, state: 'cancelled' };
+        } catch {
+          // already revoked by the platform — reconciliation owns it
         }
       }
-      await publishSearchManifest(db, tx, {
-        kb: job.kb_id,
-        graphId: job.graph_id,
-        revision: job.revision,
-        profileId: job.profile_id,
-        manifestId,
-        expectedChunks: totalDocs,
-        verifiedChunks: totalDocs,
-        parts: parts.map((p) => ({ bucketNo: p.bucketNo, partId: p.partId })),
-      });
-      await q.complete(tx, job, 'succeeded');
-    });
-    return {
-      claimed: true,
-      state: 'succeeded',
-      manifestId,
-      totalDocs,
-      parts: parts.map((p) => ({
-        bucketNo: p.bucketNo, partId: p.partId, docs: p.docCount, reused: p.reused,
-      })),
-    };
-  } catch (err) {
-    const failure = err && err.code ? err.code : 'internal_error';
-    try {
-      await db.transaction((tx) => q.complete(tx, job, 'failed', { failure, nextRun: clock() + 60000 }));
-    } catch {
-      // lost the lease; reconciliation will requeue or cancel
+      log(`search job ${job.job_id} aborted: lease lost`);
+      return { claimed: true, state: 'lost_lease' };
     }
-    return { claimed: true, state: 'failed', failure, error: err.message };
+    const failure = err && err.code ? err.code : 'internal_error';
+    log(`search job ${job.job_id} failed: ${failure}`);
+    const result = await fail(failure);
+    return { ...result, error: err.message };
   }
 }
 
@@ -395,11 +559,10 @@ async function cancelRequested(db, job) {
 }
 
 async function touchLease(q, job, patch) {
-  try {
-    await q.heartbeat(job, patch);
-  } catch {
-    // lease lost — the next complete() will fail and reconcile picks it up
-  }
+  // Repair plan A4: lease loss or a requested cancel aborts the build — the
+  // thrown 409 propagates to the run loop, which stops all further inference
+  // and ES writes immediately instead of continuing on a dead lease.
+  await q.heartbeat(job, patch);
 }
 
 async function writePartWithRetry(writer, part, chunks, { batchSize, writeAttempts, sleep }) {
@@ -427,36 +590,91 @@ async function writePartWithRetry(writer, part, chunks, { batchSize, writeAttemp
   return { confirmed: confirmedTotal };
 }
 
-async function projectGraph(db, job, { pipeline, embed, buckets, bucketFiles }) {
-  for await (const node of graphNodes(db, job.storage_id)) {
-    if (!node.filePath) continue;
-    const pathKey = normalizePathKey(node.filePath);
-    if (!pathKey) continue;
-    const bucket = bucketFor(pathKey, buckets);
-    let files = bucketFiles.get(bucket);
-    if (!files) {
-      files = new Map();
-      bucketFiles.set(bucket, files);
-    }
-    let file = files.get(pathKey);
-    if (!file) {
-      file = {
-        pathKey,
-        inputDigest: null,
-        blobOid: null,
-        symbolDigest: null,
-        records: [],
-        textAcc: [],
-        contentAcc: [],
-        symbolAcc: [],
+// Repair plan B.3: clamp a pipeline chunk's line range into the node's own
+// bounds (after lineBase conversion) so chunk positions never drift outside
+// the symbol they belong to.
+function clampChunkLines(piece, node) {
+  let startLine = Number.isSafeInteger(piece.startLine) ? piece.startLine : node.startLine;
+  let endLine = Number.isSafeInteger(piece.endLine) ? piece.endLine : node.endLine;
+  const boundsValid =
+    Number.isSafeInteger(node.startLine) &&
+    Number.isSafeInteger(node.endLine) &&
+    node.endLine >= node.startLine &&
+    node.startLine > 0;
+  if (boundsValid) {
+    startLine = Math.min(Math.max(startLine, node.startLine), node.endLine);
+    endLine = Math.min(Math.max(endLine, startLine), node.endLine);
+  }
+  return { startLine, endLine };
+}
+
+// Repair plan B.2/B.3: projects the pinned graph snapshot into per-bucket
+// file groups. Exclusions are explicit and counted — a node without a usable
+// file path is a recorded exclusion, never a silent drop — and the zero-doc
+// policy in runSearchOnce decides publishability from these counts.
+async function projectGraph(db, job, { pipeline, embed, buckets, bucketFiles, config, reader }) {
+  const open = await openGraph(db, job, reader);
+  const projection = {
+    nodesSeen: 0,
+    excluded: { no_file_path: 0, empty_path_key: 0, no_chunks: 0 },
+  };
+  for await (const { records } of iterateGraphRecords(db, job, open, reader)) {
+    for (const record of records) {
+      if (record.type !== 'node') continue;
+      const identity = nodeIdentity(record.data, open);
+      if (!identity.id) {
+        const err = new ApiError(500, 'graph node without id');
+        err.code = 'graph_page_corrupt';
+        throw err;
+      }
+      const props = record.data.properties || {};
+      const node = {
+        ...identity,
+        id: identity.id,
+        content: props.content ?? record.data.content ?? '',
+        classDeclaration: props.classDeclaration ?? record.data.classDeclaration ?? null,
+        methodNames: props.methodNames ?? record.data.methodNames ?? null,
+        fieldNames: props.fieldNames ?? record.data.fieldNames ?? null,
       };
-      files.set(pathKey, file);
-    }
-    file.contentAcc.push(node.content || '');
-    file.symbolAcc.push(String(node.name || ''));
-    const pieces = [];
-    for await (const piece of pipeline(node)) pieces.push(piece);
-    if (pieces.length) {
+      projection.nodesSeen += 1;
+      if (!node.filePath) {
+        projection.excluded.no_file_path += 1;
+        continue;
+      }
+      const pathKey = normalizePathKey(node.filePath);
+      if (!pathKey) {
+        projection.excluded.empty_path_key += 1;
+        continue;
+      }
+      const bucket = bucketFor(pathKey, buckets);
+      let files = bucketFiles.get(bucket);
+      if (!files) {
+        files = new Map();
+        bucketFiles.set(bucket, files);
+      }
+      let file = files.get(pathKey);
+      if (!file) {
+        file = {
+          pathKey,
+          inputDigest: null,
+          blobOid: null,
+          symbolDigest: null,
+          records: [],
+          textAcc: [],
+          contentAcc: [],
+          symbolAcc: [],
+        };
+        files.set(pathKey, file);
+      }
+      file.contentAcc.push(node.content || '');
+      file.symbolAcc.push(String(node.name || ''));
+      const pieces = [];
+      for await (const piece of pipeline(node, { config })) pieces.push(piece);
+      if (!pieces.length) {
+        projection.excluded.no_chunks += 1;
+        continue;
+      }
+      {
       let vectors = null;
       try {
         vectors = await embed(pieces.map((p) => p.text));
@@ -474,7 +692,10 @@ async function projectGraph(db, job, { pipeline, embed, buckets, bucketFiles }) 
           sourceId: job.source_id,
           partId: null,
           profileId: job.profile_id,
-          nodeUid: nodeUidFor(node),
+          // Repair plan B.3: the node UID is the projection key of the
+          // original data.id, so hits resolve directly through context and
+          // impact lookups against cimigraph_nodes.
+          nodeUid: key(node.id),
           nodeKey: `${node.label}:${node.name}`,
           pathKey,
           kind: node.label,
@@ -483,8 +704,7 @@ async function projectGraph(db, job, { pipeline, embed, buckets, bucketFiles }) 
           name: node.name,
           className: node.classDeclaration ? node.classDeclaration.name || null : null,
           signature: null,
-          startLine: piece.startLine ?? node.startLine,
-          endLine: piece.endLine ?? node.endLine,
+          ...clampChunkLines(piece, node),
           chunkOrdinal: i,
           subpartOrdinal: 0,
           isTest: isTestPath(node.filePath),
@@ -500,15 +720,13 @@ async function projectGraph(db, job, { pipeline, embed, buckets, bucketFiles }) 
         });
         file.textAcc.push(piece.text);
       });
+      }
+      file.inputDigest = sha256(file.textAcc.join('\u0000'));
+      file.blobOid = sha256(file.contentAcc.join('\u0000'));
+      file.symbolDigest = sha256(file.symbolAcc.join('\u0000'));
     }
-    file.inputDigest = sha256(file.textAcc.join('\u0000'));
-    file.blobOid = sha256(file.contentAcc.join('\u0000'));
-    file.symbolDigest = sha256(file.symbolAcc.join('\u0000'));
   }
-}
-
-export function nodeUidFor(node) {
-  return `${node.label}:${node.name}:${node.filePath}:${node.startLine}`;
+  return projection;
 }
 
 // Assigns part-scoped ids (doc id + vector key) once partIds are known.

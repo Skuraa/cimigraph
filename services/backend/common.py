@@ -136,7 +136,7 @@ def search_stage(db, kb, gid, revision, job_id=None):
     )
     if link:
         job = db.execute(
-            "SELECT state,checkpoint,failure FROM cimigraph_search_jobs WHERE job_id=%s",
+            "SELECT state,checkpoint,failure,next_run FROM cimigraph_search_jobs WHERE job_id=%s",
             (link["search_job_id"],),
         ).fetchone()
         if job:
@@ -144,7 +144,16 @@ def search_stage(db, kb, gid, revision, job_id=None):
                 mark = json.loads(job["checkpoint"] or "{}")
             except ValueError:
                 mark = {}
-            status = "pending" if job["state"] == "queued" else job["state"]
+            # A failure waiting out its retry backoff is still "in progress"
+            # for the user (repair plan A2); only a failure without a
+            # scheduled retry is a terminal outcome.
+            waiting_retry = job["state"] == "failed" and job["next_run"] is not None
+            if job["state"] == "queued":
+                status = "pending"
+            elif waiting_retry:
+                status = "running"
+            else:
+                status = job["state"]
             stage = "queued" if job["state"] == "queued" else mark.get("stage")
             progress = 100 if job["state"] == "succeeded" else int(mark.get("progress") or 0)
             total = mark.get("chunksTotal") or 0
@@ -172,19 +181,34 @@ def search_stage(db, kb, gid, revision, job_id=None):
     )
 
 
-def search_retire_graph(db, kb, gid):
-    """Graph deletion breaks search visibility immediately and files the
-    cleanup: running builds stop, published manifests enter their grace
-    period, heads retire (design §4.3). No cascade may erase the clues the
-    collector needs, so rows are state-flipped, never dropped here."""
+def search_revoke_graph(db, kb, gid):
+    """Unbind, delete and manual-publish-over-managed all revoke search
+    visibility in the caller's transaction (repair plan A.3): related work is
+    withdrawn — including failures waiting out their retry backoff — the
+    current head stops serving, and the visibility epoch moves so in-flight
+    readers re-check. No cascade may erase the clues the collector needs, so
+    rows are state-flipped, never dropped here."""
     if not search_registry(db):
         return
     db.execute(
-        f"""UPDATE cimigraph_search_jobs SET state='cancelled',failure='graph_deleted',finished={NOW},
-        owner=NULL,lease_until=NULL,next_run=NULL
-        WHERE kb_id=%s AND graph_id=%s AND state IN ('queued','running')""",
-        (kb, gid),
+        """INSERT INTO cimigraph_search_epochs(kb_id,generation) VALUES (%s,1)
+        ON CONFLICT(kb_id) DO UPDATE SET generation=cimigraph_search_epochs.generation+1""",
+        (kb,),
     )
+    revoked = db.execute(
+        f"""UPDATE cimigraph_search_jobs SET state='cancelled',failure='revoked',finished={NOW},
+        owner=NULL,lease_until=NULL,next_run=NULL
+        WHERE kb_id=%s AND graph_id=%s AND
+        (state IN ('queued','running') OR (state='failed' AND next_run IS NOT NULL))
+        RETURNING job_id""",
+        (kb, gid),
+    ).fetchall()
+    if revoked:
+        db.execute(
+            "UPDATE cimigraph_search_job_links SET outcome='cancelled'"
+            " WHERE outcome IS NULL AND search_job_id = ANY(%s)",
+            ([row["job_id"] for row in revoked],),
+        )
     db.execute(
         f"UPDATE cimigraph_search_manifests SET state='retired',retire_after={NOW}+600000"
         " WHERE kb_id=%s AND graph_id=%s AND state='published'",
@@ -201,7 +225,10 @@ def search_ensure_job(db, kb, gid, revision, source_id, commit_sha=None):
     """File the search task inside the publication transaction of the direct
     PUT /graphs path (design §4.2 step 1), mirroring ensureSearchJob in
     index-versions.js: bump the epoch, stale old heads, supersede stale
-    builds, then enqueue one task per (graph,revision,profile)."""
+    builds — including failures waiting out their retry backoff — then
+    enqueue one task per (graph,revision,profile). A manual publish (no
+    matching managed source) records the terminal unsupported_source outcome
+    instead of queueing work no worker may claim (repair plan A.3)."""
     if not search_registry(db):
         return
     db.execute(
@@ -217,12 +244,20 @@ def search_ensure_job(db, kb, gid, revision, source_id, commit_sha=None):
         " WHERE kb_id=%s AND graph_id=%s AND state='active' AND revision<>%s",
         (kb, gid, revision),
     )
-    db.execute(
+    superseded = db.execute(
         f"""UPDATE cimigraph_search_jobs SET state='superseded',finished={NOW},owner=NULL,
         lease_until=NULL,next_run=NULL
-        WHERE kb_id=%s AND graph_id=%s AND state IN ('queued','running') AND revision<>%s""",
+        WHERE kb_id=%s AND graph_id=%s AND revision<>%s AND
+        (state IN ('queued','running') OR (state='failed' AND next_run IS NOT NULL))
+        RETURNING job_id""",
         (kb, gid, revision),
-    )
+    ).fetchall()
+    if superseded:
+        db.execute(
+            "UPDATE cimigraph_search_job_links SET outcome='superseded'"
+            " WHERE outcome IS NULL AND search_job_id = ANY(%s)",
+            ([row["job_id"] for row in superseded],),
+        )
     if not settings or not settings["enabled"] or not settings["profile_id"]:
         return
     graph = db.execute(
@@ -231,7 +266,12 @@ def search_ensure_job(db, kb, gid, revision, source_id, commit_sha=None):
     ).fetchone()
     if not graph:
         return
-    db.execute(
+    binding = db.execute(
+        "SELECT source_id FROM cimigraph_sources WHERE graph_id=%s", (gid,)
+    ).fetchone()
+    managed = bool(binding) and binding["source_id"] == source_id
+    job = one(
+        db,
         f"""INSERT INTO cimigraph_search_jobs
         (job_id,kb_id,graph_id,source_id,revision,storage_id,commit_sha,profile_id,
         state,attempt,cancel_requested,checkpoint,created)
@@ -240,7 +280,10 @@ def search_ensure_job(db, kb, gid, revision, source_id, commit_sha=None):
           source_id=EXCLUDED.source_id,commit_sha=EXCLUDED.commit_sha,
           state=CASE WHEN cimigraph_search_jobs.state IN ('failed','cancelled') THEN 'queued'
             ELSE cimigraph_search_jobs.state END,
-          failure=NULL,next_run=NULL""",
+          failure=NULL,next_run=NULL,cancel_requested=0,attempt=0,started=NULL,
+          checkpoint=CASE WHEN cimigraph_search_jobs.state IN ('failed','cancelled')
+            THEN EXCLUDED.checkpoint ELSE cimigraph_search_jobs.checkpoint END
+        RETURNING job_id""",
         (
             str(uuid4()),
             kb,
@@ -252,6 +295,22 @@ def search_ensure_job(db, kb, gid, revision, source_id, commit_sha=None):
             settings["profile_id"],
         ),
     )
+    if not managed:
+        # Terminal, no scheduled retry: failed + next_run IS NULL (repair
+        # plan A2). A manual publish over a previously managed graph also
+        # withdraws its serving head even for the same revision string
+        # (repair plan A3): the old manifest's chunks describe the replaced
+        # graph, not this one.
+        db.execute(
+            f"UPDATE cimigraph_search_heads SET state='stale',updated={NOW}"
+            " WHERE kb_id=%s AND graph_id=%s AND state='active'",
+            (kb, gid),
+        )
+        db.execute(
+            f"""UPDATE cimigraph_search_jobs SET state='failed',failure='unsupported_source',
+            finished={NOW},owner=NULL,lease_until=NULL,next_run=NULL WHERE job_id=%s""",
+            (job["job_id"],),
+        )
 
 
 def metadata(row):

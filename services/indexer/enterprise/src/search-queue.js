@@ -10,4 +10,6 @@ export {
   searchSettings,
   setSearchEnabled,
   SEARCH_GRACE_MS,
+  SEARCH_MAX_ATTEMPTS,
+  SEARCH_RETRY_DELAYS_MS,
 } from './index-versions.js';

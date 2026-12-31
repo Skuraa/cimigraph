@@ -15,6 +15,7 @@ from common import (
     encode,
     identifier,
     lock_graph,
+    search_revoke_graph,
     search_stage,
     number,
     one,
@@ -263,6 +264,11 @@ def source(kb, gid):
                 "Wait for indexing to finish",
                 409,
             )
+            # Unbinding withdraws the managed source: the search work it
+            # owned — including failures waiting out their retry backoff — is
+            # revoked, the head stops serving and the epoch moves, all in this
+            # same transaction (repair plan A.3).
+            search_revoke_graph(db, kb, gid)
             db.execute(
                 "DELETE FROM cimigraph_sources WHERE graph_id=%s AND kb_id=%s",
                 (gid, kb),
