@@ -6,7 +6,7 @@
 
 ## 修改这个方法，会涉及哪些代码
 
-以下示例使用 [端到端测试](../../enterprise/test/native.e2e.js) 的 TypeScript 代码。示例知识库为 shop，图谱使用 orders。路径和 ID 换成实际值。先通过只读令牌搜索。
+以下示例演示 TypeScript 代码的查询方式。示例知识库为 shop，图谱使用 orders。路径和 ID 换成实际值。先通过只读令牌搜索。
 
 ```sh
 KB="$BASE_URL/api/v1/knowledge-bases/shop"

@@ -1,57 +1,14 @@
-// Two layers of verification for the adapter:
-//  1. dispatchTool/readResource against a real enterprise API (in-process,
-//     SQLite) — every mapped HTTP operation and its error surface.
-//  2. the stdio server end to end: spawn the adapter, speak MCP with the SDK
-//     client, and confirm a tool call round-trips to the same HTTP API.
-import { after, before, test } from 'node:test';
+// The Python integration suite starts the backend and seeds a read-only test scope.
+import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { randomUUID } from 'node:crypto';
-import { once } from 'node:events';
 import { join } from 'node:path';
-import { openDatabase, migrate } from '../../contract-tests/src/database.js';
-import { catalog } from '../../contract-tests/src/catalog.js';
-import { createApi } from '../../contract-tests/src/service-http.js';
 import { TOOLS, createApiClient, dispatchTool, readResource } from '../src/api.js';
 
-const kb = randomUUID();
-const node = (id) => ({
-  type: 'node',
-  data: { id, label: 'Method', name: id, filePath: id + '.ts' },
-});
-const edge = (sourceId, targetId) => ({
-  type: 'relationship',
-  data: { type: 'CALLS', sourceId, targetId },
-});
-const records = [
-  node('pay'),
-  node('send'),
-  node('extra'),
-  edge('send', 'pay'),
-  edge('extra', 'send'),
-];
-
-let db, api, token, client;
-
-before(async () => {
-  db = await openDatabase({ CIMIGRAPH_DRIVER: 'sqlite', CIMIGRAPH_SQLITE: ':memory:' });
-  await migrate(db);
-  await catalog(db).publish(kb, 'orders', { name: 'orders' }, records);
-  token = randomUUID();
-  api = createApi(db, [{ token, knowledgeBases: [kb], write: false }]);
-  api.listen(0, '127.0.0.1');
-  await once(api, 'listening');
-  client = createApiClient({
-    baseUrl: 'http://127.0.0.1:' + api.address().port,
-    token,
-    kb,
-  });
-});
-
-after(async () => {
-  api.close();
-  await once(api, 'close');
-  await db.close();
-});
+const kb = 'test';
+const baseUrl = process.env.TEST_API_URL;
+const token = process.env.TEST_API_TOKEN;
+assert.ok(baseUrl && token, 'Run pytest services/backend/tests with TEST_DATABASE_URL');
+const client = createApiClient({ baseUrl, token, kb });
 
 test('the tool table maps only graph operations', () => {
   const names = TOOLS.map((t) => t.name);
@@ -110,7 +67,7 @@ test('mutating report tools are not advertised as read-only', async () => {
     args: [join(import.meta.dirname, '..', 'src', 'index.js')],
     env: {
       ...process.env,
-      CIMIGRAPH_API_URL: 'http://127.0.0.1:' + api.address().port,
+      CIMIGRAPH_API_URL: baseUrl,
       CIMIGRAPH_API_TOKEN: token,
       CIMIGRAPH_KB: kb,
     },
@@ -195,7 +152,7 @@ test('stdio server speaks MCP end to end against the same API', async () => {
     args: [join(import.meta.dirname, '..', 'src', 'index.js')],
     env: {
       ...process.env,
-      CIMIGRAPH_API_URL: 'http://127.0.0.1:' + api.address().port,
+      CIMIGRAPH_API_URL: baseUrl,
       CIMIGRAPH_API_TOKEN: token,
       CIMIGRAPH_KB: kb,
     },

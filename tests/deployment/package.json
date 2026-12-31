@@ -1,0 +1,12 @@
+{
+  "name": "deployment-tests",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test kubernetes.js"
+  },
+  "devDependencies": {
+    "kubernetes-models": "5.1.0",
+    "yaml": "2.9.1"
+  }
+}

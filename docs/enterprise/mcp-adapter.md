@@ -9,7 +9,7 @@ CIMIGRAPH_KB=kb-demo \
 node mcp-adapter/src/index.js     # stdio MCP 服务器
 ```
 
-自测：`npm test --prefix mcp-adapter`（含 stdio 端到端：SDK Client → 适配器 → 企业 HTTP API 往返）。
+按[测试指南](../../TESTING.md)准备空数据库和依赖，运行 `python -m pytest services/backend/tests/test_api.py -k mcp_adapter`，通过 SDK Client、stdio 和真实 Python HTTP 服务验证工具调用。
 
 ## 能力映射（M03 对照表）
 

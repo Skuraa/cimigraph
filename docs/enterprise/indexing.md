@@ -1,6 +1,6 @@
 # 知识库统一调度代码索引
 
-知识库服务决定何时同步、用户是否有权刷新以及哪个知识库拥有仓库。cimigraph 接收请求、排队、拉取 Git、分析和发布。知识库服务只需要 HTTP 凭据。现有系统可以直接使用 [OpenAPI](openapi.yaml) 或引入 [Node.js 接入模块](../../enterprise/integration/knowledge-base.js)。
+知识库服务决定何时同步、用户是否有权刷新以及哪个知识库拥有仓库。cimigraph 接收请求、排队、拉取 Git、分析和发布。知识库服务只需要 HTTP 凭据。现有系统可以直接使用 [OpenAPI](openapi.yaml)。
 
 ```mermaid
 flowchart LR
@@ -76,32 +76,7 @@ curl -fsS -N -H "Authorization: Bearer $INDEX_TOKEN" "$KB/index-jobs/$JOB_ID/eve
 
 ## 知识库侧接入
 
-以下代码运行在知识库服务进程中。挂载 Webhook 时保留原始请求字节，路由放在 JSON 解析中间件之前。以服务端配置选择绑定，禁止通过外部回调直接指定知识库、令牌或 URL。绑定随第一次提交自动完成，再启用定时任务。示例为 Node.js HTTP 处理器，使用 Express 时可直接接到对应 POST 路由。
-
-```js
-import { indexingClient, githubWebhook, startSchedule }
-  from './enterprise/integration/knowledge-base.js';
-
-const client = indexingClient({
-  baseUrl: process.env.CIMIGRAPH_URL,
-  token: process.env.INDEX_TOKEN,
-  knowledgeBaseId: 'kb-demo',
-  graphId: 'orders',
-});
-
-// 首次提交即绑定来源，之后同一来源的请求都是刷新
-await client.submit('orders-20261229-001', 'https://code.example.org/acme/orders.git', 'main');
-app.post('/hooks/orders', githubWebhook(client, process.env.ORDERS_HOOK_SECRET));
-const stop = startSchedule(client, 60);
-process.once('SIGTERM', stop);
-
-// 用户点击刷新后，校验业务权限，再调用 client.refresh(actionId, false)
-// 使用 client.status(jobId) 查询进度
-```
-
-GitHub Webhook 选择 push 和 application/json，使用独立随机密钥，至少 32 个字符。接入模块按 [GitHub 的签名校验方式](https://docs.github.com/en/webhooks/using-webhooks/validating-webhook-deliveries) 校验原始请求的 X-Hub-Signature-256，最多接收 5 MiB，过滤仓库、分支和删除事件。相同签名内容重复投递只创建一次任务。其他 Git 平台由知识库服务按对应协议验证后调用 client.push(eventId)。
-
-startSchedule 启动时检查当前 UTC 时间段，每 15 秒检查是否进入新的时间段。重复的知识库服务副本提交相同的时间段 ID，在服务端去重。已有调度平台可直接调用 client.scheduled(slotId)，无需另启定时器。该适配器需要安装到现有知识库服务，cimigraph 不会自行注册外部 Webhook 或启动知识库定时器。
+平台通过 HTTP 提交任务并保存返回的 jobId 以查询进度。参见[索引集成测试](../../services/backend/tests/test_contract.py)。
 
 ## 全局并发与资源
 
@@ -143,8 +118,6 @@ curl -fsS -H "Authorization: Bearer $ADMIN_TOKEN" "$BASE_URL/api/v1/index-limits
 
 **Kubernetes**。按[部署说明](deployment.md)配置 indexer 的临时磁盘空间和 Git 访问凭据。
 
-变更配置后滚动重启使用该配置的角色（API、解析、查询或 Worker）以加载新环境变量，tokens 文件须保留仍在使用的其他令牌。私有 Git 使用只读凭据和平台提供的 GIT_ASKPASS，可选 Secret cimigraph-index-git 的 askpass 文件按可执行文件挂载到 /run/git/askpass。按批准的主机和仓库控制凭据范围。需要内部 CA 时将证书挂载到 Worker 并配置 GIT_SSL_CAINFO。离线环境可由管理员在 Worker 设置 CIMIGRAPH_INDEX_MIRRORS，将批准的 URL 映射到只读本地镜像的绝对路径。该路径不接受 HTTP 传参。
+变更配置后滚动重启使用该配置的角色（backend 或 indexer）以加载新环境变量，tokens 文件须保留仍在使用的其他令牌。私有 Git 使用只读凭据和平台提供的 GIT_ASKPASS，可选 Secret cimigraph-index-git 的 askpass 文件按可执行文件挂载到 /run/git/askpass。按批准的主机和仓库控制凭据范围。需要内部 CA 时将证书挂载到 Worker 并配置 GIT_SSL_CAINFO。离线环境可由管理员在 Worker 设置 CIMIGRAPH_INDEX_MIRRORS，将批准的 URL 映射到只读本地镜像的绝对路径。该路径不接受 HTTP 传参。
 
 只将 index-jobs、index-source 和 index-limits 开放给相应的内网服务。配置网关时注意普通查询和管理路径的访问边界。定时任务与 Webhook 在知识库侧接入后再开启流量。直接写库的一次性 Kubernetes Job 入口已退役，勿与受管队列混用。
-
-升级前排空旧索引任务，停止依赖源码卷的旧副本。首次刷新旧图时重新建立索引设置元数据。

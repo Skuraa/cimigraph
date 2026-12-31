@@ -8,4 +8,4 @@
 
 排空旧索引任务，停止使用源码卷的旧查询和索引副本。按[部署说明](deployment.md)上线新镜像。验证图谱查询及刷新后，由存储管理员按保留要求处理旧 PVC 和后端存储。更新清单不会自动清除旧卷中的源码。
 
-[真实 Git 回归测试](../../enterprise/test/index-worker.e2e.js)覆盖图谱版本更新、同提交跳过、强制刷新、任务取消和工作目录清理。
+[索引集成测试](../../services/backend/tests/test_contract.py) 使用临时 Git 仓库提交任务，通过 Python 后端查询索引器发布的符号。
