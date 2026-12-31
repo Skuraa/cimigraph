@@ -1,0 +1,141 @@
+# Kibana Dev Tools Console 片段。仅在全新的隔离测试索引中逐段执行。
+# 若该名字已存在请先统一替换为新名字。未包含删除操作。
+# 本例仅验证过滤与可见性，3 维向量为人工数据。生产文档契约见 hybrid-search-design.md。
+PUT cimigraph-hybrid-smoke-v1
+{
+  "settings": {"number_of_shards": 1, "number_of_replicas": 0},
+  "mappings": {
+    "dynamic": "strict",
+    "properties": {
+      "kb_id": {"type": "keyword"},
+      "graph_id": {"type": "keyword"},
+      "part_id": {"type": "keyword"},
+      "profile_id": {"type": "keyword"},
+      "uid": {"type": "keyword"},
+      "is_test": {"type": "boolean"},
+      "body_terms": {"type": "text", "analyzer": "whitespace", "similarity": "BM25"},
+      "embedding": {"type": "dense_vector", "dims": 3, "index": true, "similarity": "cosine"}
+    }
+  }
+}
+
+# 仅测试使用 refresh=wait_for。核对 errors 为 false，每项均为 201。
+POST cimigraph-hybrid-smoke-v1/_bulk?refresh=wait_for
+{"create":{"_id":"current"}}
+{"uid":"current","kb_id":"shop","graph_id":"orders","part_id":"orders-new","body_terms":"取消 库存","embedding":[0.8,0.6,0],"profile_id":"p1","is_test":false}
+{"create":{"_id":"old"}}
+{"uid":"old","kb_id":"shop","graph_id":"orders","part_id":"orders-old","body_terms":"取消 库存 库存","embedding":[1,0,0],"profile_id":"p1","is_test":false}
+{"create":{"_id":"foreign"}}
+{"uid":"foreign","kb_id":"other","graph_id":"other-orders","part_id":"foreign-new","body_terms":"取消 库存 库存","embedding":[1,0,0],"profile_id":"p1","is_test":false}
+
+# BM25 只应返回 current。旧版本和其他知识库有更强的词频。
+POST cimigraph-hybrid-smoke-v1/_search
+{
+  "size": 10,
+  "_source": [
+    "uid",
+    "kb_id",
+    "graph_id",
+    "part_id"
+  ],
+  "query": {
+    "bool": {
+      "filter": [
+        {
+          "term": {
+            "kb_id": "shop"
+          }
+        },
+        {
+          "terms": {
+            "graph_id": [
+              "orders"
+            ]
+          }
+        },
+        {
+          "term": {
+            "profile_id": "p1"
+          }
+        },
+        {
+          "terms": {
+            "part_id": [
+              "orders-new"
+            ]
+          }
+        },
+        {
+          "term": {
+            "is_test": false
+          }
+        }
+      ],
+      "must": [
+        {
+          "match": {
+            "body_terms": "库存"
+          }
+        }
+      ]
+    }
+  }
+}
+
+# kNN 只应返回 current，即使两个干扰向量都与查询向量完全一致。
+POST cimigraph-hybrid-smoke-v1/_search
+{
+  "size": 10,
+  "_source": [
+    "uid",
+    "kb_id",
+    "graph_id",
+    "part_id"
+  ],
+  "query": {
+    "knn": {
+      "field": "embedding",
+      "query_vector": [
+        1,
+        0,
+        0
+      ],
+      "k": 3,
+      "num_candidates": 10,
+      "filter": [
+        {
+          "term": {
+            "kb_id": "shop"
+          }
+        },
+        {
+          "terms": {
+            "graph_id": [
+              "orders"
+            ]
+          }
+        },
+        {
+          "term": {
+            "profile_id": "p1"
+          }
+        },
+        {
+          "terms": {
+            "part_id": [
+              "orders-new"
+            ]
+          }
+        },
+        {
+          "term": {
+            "is_test": false
+          }
+        }
+      ]
+    }
+  }
+}
+
+# 仅在隔离测试集重复。将两路 part_id 列表均改为 ["orders-old"]，应只返回 old。
+# 保留 shop 和 orders 过滤，同时将 part_id 改为 ["foreign-new"]，两路都应为空。
