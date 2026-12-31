@@ -168,11 +168,17 @@ def test_unready_graph_needs_allow_partial(backend, ready, monkeypatch):
     monkeypatch.setattr(search_module, "_embed_query", embed_ok)
     client = app.test_client()
     assert (
-        client.post(ENDPOINT, headers=auth(reader), json={"query": "x"}).status_code
+        client.post(
+            ENDPOINT,
+            headers=auth(reader),
+            json={"query": "x", "graphIds": ["sg1", "sg2"]},
+        ).status_code
         == 503
     )
     ok = client.post(
-        ENDPOINT, headers=auth(reader), json={"query": "x", "allowPartial": True}
+        ENDPOINT,
+        headers=auth(reader),
+        json={"query": "x", "graphIds": ["sg1", "sg2"], "allowPartial": True},
     )
     assert ok.status_code == 200, ok.data
     assert ok.json["coverage"] == {"requested": 2, "ready": 1}
@@ -226,7 +232,9 @@ def test_lexical_mode_never_embeds(backend, ready, monkeypatch):
     monkeypatch.setattr(search_module, "_es_call", FakeEs())
     monkeypatch.setattr(search_module, "_embed_query", no_embed)
     result = app.test_client().post(
-        ENDPOINT, headers=auth(reader), json={"query": "fuser", "mode": "lexical"}
+        ENDPOINT,
+        headers=auth(reader),
+        json={"query": "fuser", "graphIds": ["sg1"], "mode": "lexical"},
     )
     assert result.status_code == 200, result.data
     assert result.json["effectiveMode"] == "lexical"
@@ -239,11 +247,15 @@ def test_semantic_failure_is_503_hybrid_degrades(backend, ready, monkeypatch):
     monkeypatch.setattr(search_module, "_embed_query", embed_dead)
     client = app.test_client()
     gone = client.post(
-        ENDPOINT, headers=auth(reader), json={"query": "x", "mode": "semantic"}
+        ENDPOINT,
+        headers=auth(reader),
+        json={"query": "x", "graphIds": ["sg1"], "mode": "semantic"},
     )
     assert gone.status_code == 503
     downgraded = client.post(
-        ENDPOINT, headers=auth(reader), json={"query": "x", "mode": "hybrid"}
+        ENDPOINT,
+        headers=auth(reader),
+        json={"query": "x", "graphIds": ["sg1"], "mode": "hybrid"},
     )
     assert downgraded.status_code == 200, downgraded.data
     body = downgraded.json
@@ -271,7 +283,7 @@ def test_query_terms_mirror_indexer(backend, ready, monkeypatch):
     result = app.test_client().post(
         ENDPOINT,
         headers=auth(reader),
-        json={"query": "合并搜索 mergeWithRRF", "mode": "lexical"},
+        json={"query": "合并搜索 mergeWithRRF", "graphIds": ["sg1"], "mode": "lexical"},
     )
     assert result.status_code == 200, result.data
     should = es.payloads[0]["query"]["bool"]["should"]
@@ -290,7 +302,9 @@ def test_limit_caps_items(backend, ready, monkeypatch):
     monkeypatch.setattr(search_module, "_es_call", FakeEs())
     monkeypatch.setattr(search_module, "_embed_query", embed_ok)
     result = app.test_client().post(
-        ENDPOINT, headers=auth(reader), json={"query": "x", "limit": 2}
+        ENDPOINT,
+        headers=auth(reader),
+        json={"query": "x", "graphIds": ["sg1"], "limit": 2},
     )
     assert result.status_code == 200
     assert len(result.json["items"]) == 2

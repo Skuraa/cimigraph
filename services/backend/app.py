@@ -96,7 +96,7 @@ def create_app(env=None, pool=None, driver=None, cache=None):
         res.headers["Cache-Control"] = "no-store"
         if res.status_code == 401:
             res.headers["WWW-Authenticate"] = "Bearer"
-        if res.status_code == 429:
+        if res.status_code in (429, 503):
             res.headers["Retry-After"] = "10"
         return res
 

@@ -175,7 +175,7 @@ def _read_snapshot(db, kb, graph_ids):
     parts = []
     if ready:
         parts = [
-            r[0]
+            r["part_id"]
             for r in db.execute(
                 """SELECT mp.part_id FROM cimigraph_search_manifest_parts mp
                 JOIN cimigraph_search_parts p ON p.part_id=mp.part_id
