@@ -1,5 +1,7 @@
 # cimigraph
 
+[Web](services/web) 使用 Nginx 提供静态页面和同源 API 转发。[Python 后端](services/backend) 负责 API、任务调度、图谱解析和查询。[Node.js 索引器](services/indexer) 负责 Git 检出和代码分析。[迁移程序](services/migrate) 在后端启动前初始化数据库。每个目录均支持独立执行 `docker build .`，统一使用根目录的 [deployment.yaml](deployment.yaml) 部署。
+
 把代码仓库分析为节点、调用关系、社区和执行流程。知识库平台可以用一个知识库 ID 查询多个图谱，并按版本读取节点和边。企业服务从受管 Git 来源构图，使用 Neo4j 保存图数据，使用 PostgreSQL 管理图谱目录和任务。
 
 [企业版交付](docs/enterprise/enterprise-only.md) · [统一索引任务 API](docs/enterprise/indexing.md) · [方法影响分析与查询示例](docs/enterprise/query.md) · [大图报告与增量发布](docs/enterprise/large-impact.md) · [设计方案](docs/enterprise/design.md) · [OpenAPI 3.0](docs/enterprise/openapi.yaml) · [Kubernetes 部署](docs/enterprise/deployment.md) · [验证记录与基准](docs/enterprise/verification.md)
@@ -31,7 +33,7 @@ curl -fsS "$BASE_URL/api/v1/knowledge-bases/kb-demo/impact" \
   -d '{"target":"calculateDiscount","className":"PricingService","maxDepth":3,"includeTests":true}'
 ```
 
-结果按层给出调用方、文件、行号和路径证据。同名时先选择候选，再用 graphId、revision 与 targetUid 精确查询。Web 入口为 `/?view=impact&kb=kb-demo`，需配置同源 API 路由。跨仓契约和图谱查询见[查询指南](docs/enterprise/query.md)。已有实例先[补建关系索引](docs/enterprise/deployment.md#升级已有图谱)。
+结果按层给出调用方、文件、行号和路径证据。同名时先选择候选，再用 graphId、revision 与 targetUid 精确查询。Web 入口为 `/?view=impact&kb=kb-demo`，需配置同源 API 路由。跨仓契约和图谱查询见[查询指南](docs/enterprise/query.md)。
 
 ## 部署与验证
 

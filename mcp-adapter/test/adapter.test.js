@@ -8,9 +8,9 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { join } from 'node:path';
-import { openDatabase, migrate } from '../../enterprise/src/database.js';
-import { catalog } from '../../enterprise/src/catalog.js';
-import { createApi } from '../../enterprise/src/service-http.js';
+import { openDatabase, migrate } from '../../contract-tests/src/database.js';
+import { catalog } from '../../contract-tests/src/catalog.js';
+import { createApi } from '../../contract-tests/src/service-http.js';
 import { TOOLS, createApiClient, dispatchTool, readResource } from '../src/api.js';
 
 const kb = randomUUID();

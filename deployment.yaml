@@ -1,12 +1,14 @@
-# 首次部署：在仓库根目录分别构建和推送六个应用镜像，按实际镜像仓库修改各容器的 image。
-# 示例：docker build -f Dockerfile.parser -t cimigraph-parser:1.0.0 .
+# 首次部署：四个服务目录均可单独执行 docker build .，构建上下文为当前目录。
+# 仓库根目录示例：docker build -t cimigraph-backend:1.0.0 services/backend
+# 分别构建并推送 web、backend、indexer、migrate，再调整下方应用镜像的仓库和标签。
+# Web 通过同源 /api/ 转发至 backend。backend 负责鉴权、索引调度和图谱查询。
+# indexer 通过 PostgreSQL 领取任务。migrate 作为 backend 的初始化容器，执行成功后退出。
 # 默认 StorageClass 需支持 ReadWriteOnce。部署前在目标命名空间创建以下 Secret。
 # 【必填】cimigraph-db：password、database-url、migration-url。首次部署两个 URL 可共用有建表权限的账号。
 #   连接串格式 postgresql://cimigraph:<URL 编码后的密码>@postgres:5432/cimigraph，password 使用原始密码。
 # 【必填】cimigraph-neo4j：url 为 bolt://neo4j:7687，password 为 neo4j 用户密码。
-# 【必填】cimigraph-auth：tokens 为非空 JSON 数组。每个 token 唯一，业务和内部令牌均使用 32～256 个无空格可见 ASCII 字符。
+# 【必填】cimigraph-auth：tokens 为非空 JSON 数组。每个 token 唯一，业务令牌均使用 32～256 个无空格可见 ASCII 字符。
 #   格式示例 [{"token":"<替换为随机业务令牌>","knowledgeBases":["demo"],"write":false,"index":true}]
-# 【必填】cimigraph-internal：token 为独立随机令牌，不能与业务令牌相同。
 # 【可选】cimigraph-index-sources：sources 为 JSON 数组。启用 Git 索引时必填，缺省为 []，拒绝所有来源。
 #   示例 [{"knowledgeBaseId":"demo","gitUrl":"https://git.example.org/team/repo.git","branch":"main"}]
 # 【可选】cimigraph-index-git：askpass 为私有 Git 仓库的可执行凭据脚本，仅挂到 indexer。
@@ -19,37 +21,11 @@
 apiVersion: v1
 kind: Service
 metadata:
-  name: cimigraph-api
+  name: cimigraph-backend
 spec:
   type: ClusterIP
   selector:
-    app: cimigraph-api
-  ports:
-    - name: http
-      port: 8080
-      targetPort: http
----
-apiVersion: v1
-kind: Service
-metadata:
-  name: cimigraph-query
-spec:
-  type: ClusterIP
-  selector:
-    app: cimigraph-query
-  ports:
-    - name: http
-      port: 8080
-      targetPort: http
----
-apiVersion: v1
-kind: Service
-metadata:
-  name: cimigraph-parser
-spec:
-  type: ClusterIP
-  selector:
-    app: cimigraph-parser
+    app: cimigraph-backend
   ports:
     - name: http
       port: 8080
@@ -223,221 +199,22 @@ spec:
           ports:
             - containerPort: 4173
           env:
-            # 【可选】Web 监听端口，默认 4173。需与 Service 及就绪探针一致。
+            # 【可选】Nginx 监听端口，默认 4173。修改时还需同步 Service 和就绪探针。
             - { name: PORT, value: '4173' }
-            # 【必填】浏览器请求 API 的基地址。设为 / 表示使用 Web 同源代理。
-            - { name: CIMIGRAPH_BACKEND_URL, value: '/' }
-            # 【必填】代理转发 /api 请求的集群内地址，指向 API 网关。
-            - { name: CIMIGRAPH_UPSTREAM_URL, value: 'http://cimigraph-api:8080' }
-            # 【必填】本方案设为 1，透传浏览器的 Authorization 给 API 鉴权。与固定代理令牌互斥。
-            - { name: CIMIGRAPH_PROXY_FORWARD_AUTH, value: '1' }
-            # 【可选】默认关闭。仅在可信入口重写 X-Forwarded-For 时设为 1。
-            - { name: CIMIGRAPH_PROXY_TRUST_XFF, value: '0' }
-            # 【可选】代理请求空闲超时，单位毫秒，默认 120000，0 表示关闭。
+            # 【必填】同源代理的目标地址。使用命名空间内的后端 Service，只转发浏览器携带的 Authorization。
+            - { name: CIMIGRAPH_UPSTREAM_URL, value: 'http://cimigraph-backend:8080' }
+            # 【可选】流式进度和大图查询的上游空闲超时，单位毫秒，默认 120000。
             - { name: CIMIGRAPH_PROXY_TIMEOUT_MS, value: '120000' }
-            # 【可选】连接上游的总尝试次数，默认 3，设为 1 禁用重试。
+            # 【可选】连接尝试次数，正整数，默认 3。已发往后端的写操作不自动重放。
             - { name: CIMIGRAPH_PROXY_RETRY_ATTEMPTS, value: '3' }
-            # 【可选】允许缓存以便重试的请求体上限，默认 262144 字节。
-            - { name: CIMIGRAPH_PROXY_RETRY_MAX_BODY_BYTES, value: '262144' }
-            # 【可选】读取可重试请求体的超时，默认跟随上游超时，单位毫秒。0 表示关闭。
-            # - { name: CIMIGRAPH_PROXY_CLIENT_BODY_TIMEOUT_MS, value: '120000' }
-            # 【可选】CIMIGRAPH_SERVE_AUTH_TOKEN 为固定代理令牌，至少 32 个字符。启用时删除 CIMIGRAPH_PROXY_FORWARD_AUTH。
-            # 此模式下所有浏览器请求共用同一身份，需先创建下方 Secret。
-            # - name: CIMIGRAPH_SERVE_AUTH_TOKEN
-            #   valueFrom:
-            #     secretKeyRef: { name: cimigraph-web-auth, key: token }
-            # 【可选】仅当未定义 CIMIGRAPH_BACKEND_URL 时用作前端 API 地址的后备值。
-            # - { name: RENDER_EXTERNAL_URL, value: 'https://web.example.org' }
           readinessProbe:
             tcpSocket: { port: 4173 }
 ---
-# API 网关验证业务令牌，并把请求转发给集群内的 parser 或 query。
+# Python 后端（HTTP API、任务调度、查询、报告）和一次性数据库初始化容器。
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: cimigraph-api
-  labels: &labels
-    app: cimigraph-api
-spec:
-  replicas: 2
-  revisionHistoryLimit: 3
-  strategy:
-    rollingUpdate: { maxUnavailable: 0, maxSurge: 1 }
-  selector:
-    matchLabels:
-      app: cimigraph-api
-  template:
-    metadata:
-      labels: *labels
-    spec:
-      automountServiceAccountToken: false
-      terminationGracePeriodSeconds: 30
-      securityContext:
-        runAsNonRoot: true
-        runAsUser: 1000
-        runAsGroup: 1000
-        seccompProfile: { type: RuntimeDefault }
-      containers:
-        - name: cimigraph-api
-          image: cimigraph-api:1.0.0
-          imagePullPolicy: IfNotPresent
-          env:
-            # 【可选】Node.js 运行模式，镜像默认 production。
-            - { name: NODE_ENV, value: 'production' }
-            # 【可选】HTTP 监听端口，镜像默认 8080。需与 Service 及探针保持一致。
-            - { name: PORT, value: '8080' }
-            # 【可选】镜像默认 0.0.0.0，监听 Pod 内的所有网卡，供 Service 和探针访问。
-            - name: HOST
-              value: 0.0.0.0
-            # 【必填】API、parser 与 query 共用的内部认证令牌，取自 cimigraph-internal/token。
-            - name: CIMIGRAPH_INTERNAL_TOKEN
-              valueFrom:
-                secretKeyRef:
-                  name: cimigraph-internal
-                  key: token
-            # 【可选】索引任务及图写入请求的上游地址，当前值为程序默认值。
-            - name: CIMIGRAPH_PARSER_URL
-              value: http://cimigraph-parser:8080
-            # 【可选】图谱查询和报告的上游地址，当前值为程序默认值。
-            - name: CIMIGRAPH_QUERY_URL
-              value: http://cimigraph-query:8080
-            # 【必填】业务令牌 JSON 数组。API、parser 与 query 统一使用 cimigraph-auth/tokens 的知识库范围和权限。
-            - name: CIMIGRAPH_TOKENS
-              valueFrom:
-                secretKeyRef:
-                  name: cimigraph-auth
-                  key: tokens
-          ports:
-            - name: http
-              containerPort: 8080
-          readinessProbe:
-            httpGet: { path: /readyz, port: http }
-            periodSeconds: 10
-          livenessProbe:
-            httpGet: { path: /livez, port: http }
-            periodSeconds: 10
-          resources:
-            requests: { cpu: 200m, memory: 192Mi }
-            limits: { cpu: '1', memory: 512Mi }
-          securityContext:
-            allowPrivilegeEscalation: false
-            readOnlyRootFilesystem: true
-            capabilities: { drop: ['ALL'] }
-          volumeMounts:
-            - name: tmp
-              mountPath: /tmp
-      volumes:
-        - name: tmp
-          emptyDir: {}
----
-# parser 管理索引任务和来源绑定，Git 凭据仅供 indexer 使用。
-apiVersion: apps/v1
-kind: Deployment
-metadata:
-  name: cimigraph-parser
-spec:
-  replicas: 2
-  revisionHistoryLimit: 3
-  strategy:
-    rollingUpdate:
-      maxUnavailable: 0
-      maxSurge: 1
-  selector:
-    matchLabels:
-      app: cimigraph-parser
-  template:
-    metadata:
-      labels:
-        app: cimigraph-parser
-    spec:
-      automountServiceAccountToken: false
-      terminationGracePeriodSeconds: 35
-      securityContext:
-        runAsNonRoot: true
-        runAsUser: 1000
-        runAsGroup: 1000
-        seccompProfile:
-          type: RuntimeDefault
-      topologySpreadConstraints:
-        - maxSkew: 1
-          topologyKey: kubernetes.io/hostname
-          whenUnsatisfiable: ScheduleAnyway
-          labelSelector:
-            matchLabels:
-              app: cimigraph-parser
-      containers:
-        - name: parser
-          image: cimigraph-parser:1.0.0
-          ports:
-            - { name: http, containerPort: 8080 }
-          env:
-            # 【可选】Node.js 运行模式，镜像默认 production。
-            - { name: NODE_ENV, value: 'production' }
-            # 【可选】HTTP 监听端口，镜像默认 8080。需与 Service 及探针保持一致。
-            - { name: PORT, value: '8080' }
-            # 【可选】镜像默认 0.0.0.0，监听 Pod 内的所有网卡，供 Service 和探针访问。
-            - { name: HOST, value: '0.0.0.0' }
-            # 【可选】关系数据库驱动，默认 postgres。本架构的 Neo4j 后端依赖 PostgreSQL。
-            - { name: CIMIGRAPH_DRIVER, value: 'postgres' }
-            # 【可选】目标图数据库，默认 neo4j。建库初始化、图谱写入和查询使用同一名称。
-            - { name: CIMIGRAPH_NEO4J_DATABASE, value: 'neo4j' }
-            # 【必填】此架构使用 neo4j，缺省会选择 sql。四个连接图数据库的容器须保持一致。
-            - { name: CIMIGRAPH_GRAPH_BACKEND, value: neo4j }
-            # 【必填】Neo4j 的 Bolt 连接地址，集群内使用 bolt://neo4j:7687。
-            - name: CIMIGRAPH_NEO4J_URL
-              valueFrom:
-                secretKeyRef: { name: cimigraph-neo4j, key: url }
-            # 【必填】应用固定使用 neo4j 用户，密码与数据库初始化时使用的 Secret 一致。
-            - name: CIMIGRAPH_NEO4J_PASSWORD
-              valueFrom:
-                secretKeyRef: { name: cimigraph-neo4j, key: password }
-            # 【必填】PostgreSQL 业务连接串，取自 cimigraph-db/database-url，指向 cimigraph 库。
-            - name: DATABASE_URL
-              valueFrom:
-                secretKeyRef:
-                  name: cimigraph-db
-                  key: database-url
-            # 【必填】业务令牌 JSON 数组。API、parser 与 query 统一使用 cimigraph-auth/tokens 的知识库范围和权限。
-            - name: CIMIGRAPH_TOKENS
-              valueFrom:
-                secretKeyRef:
-                  name: cimigraph-auth
-                  key: tokens
-            # 【必填】API、parser 与 query 共用的内部认证令牌，取自 cimigraph-internal/token。
-            - name: CIMIGRAPH_INTERNAL_TOKEN
-              valueFrom:
-                secretKeyRef:
-                  name: cimigraph-internal
-                  key: token
-            # 【可选】Git 来源白名单，默认 [] 拒绝全部来源。启用索引时 parser 与 indexer 须使用相同的知识库、仓库和分支规则。
-            - name: CIMIGRAPH_INDEX_SOURCES
-              valueFrom:
-                secretKeyRef:
-                  name: cimigraph-index-sources
-                  key: sources
-                  optional: true
-          securityContext:
-            readOnlyRootFilesystem: true
-            allowPrivilegeEscalation: false
-            capabilities:
-              drop: ['ALL']
-          resources:
-            requests: { cpu: 200m, memory: 192Mi }
-            limits: { cpu: '1', memory: 768Mi }
-          readinessProbe:
-            httpGet: { path: /readyz, port: http }
-            timeoutSeconds: 5
-            periodSeconds: 6
-          livenessProbe:
-            httpGet: { path: /livez, port: http }
-            timeoutSeconds: 3
-            periodSeconds: 10
----
-# query 提供图谱查询和异步报告。初始化容器 migrate 先创建表和索引。
-apiVersion: apps/v1
-kind: Deployment
-metadata:
-  name: cimigraph-query
+  name: cimigraph-backend
 spec:
   replicas: 3
   revisionHistoryLimit: 3
@@ -447,11 +224,11 @@ spec:
       maxSurge: 1
   selector:
     matchLabels:
-      app: cimigraph-query
+      app: cimigraph-backend
   template:
     metadata:
       labels:
-        app: cimigraph-query
+        app: cimigraph-backend
     spec:
       automountServiceAccountToken: false
       terminationGracePeriodSeconds: 35
@@ -468,18 +245,14 @@ spec:
           whenUnsatisfiable: ScheduleAnyway
           labelSelector:
             matchLabels:
-              app: cimigraph-query
+              app: cimigraph-backend
       initContainers:
         - name: migrate
           image: cimigraph-migrate:1.0.0
           env:
-            # 【可选】Node.js 运行模式，镜像默认 production。
-            - { name: NODE_ENV, value: 'production' }
-            # 【可选】关系数据库驱动，默认 postgres。本架构的 Neo4j 后端依赖 PostgreSQL。
-            - { name: CIMIGRAPH_DRIVER, value: 'postgres' }
             # 【可选】目标图数据库，默认 neo4j。建库初始化、图谱写入和查询使用同一名称。
             - { name: CIMIGRAPH_NEO4J_DATABASE, value: 'neo4j' }
-            # 【必填】此架构使用 neo4j，缺省会选择 sql。四个连接图数据库的容器须保持一致。
+            # 【必填】此架构使用 neo4j，缺省会选择 sql。三个连接图数据库的容器须保持一致。
             - { name: CIMIGRAPH_GRAPH_BACKEND, value: neo4j }
             # 【必填】Neo4j 的 Bolt 连接地址，集群内使用 bolt://neo4j:7687。
             - name: CIMIGRAPH_NEO4J_URL
@@ -504,18 +277,21 @@ spec:
             requests: { cpu: 50m, memory: 64Mi }
             limits: { cpu: 500m, memory: 256Mi }
       containers:
-        - name: query
-          image: cimigraph-query:1.0.0
+        - name: backend
+          image: cimigraph-backend:1.0.0
           ports:
             - { name: http, containerPort: 8080 }
           env:
-            # 【可选】Node.js 运行模式，镜像默认 production。
-            - { name: NODE_ENV, value: 'production' }
-            # 【可选】关系数据库驱动，默认 postgres。本架构的 Neo4j 后端依赖 PostgreSQL。
-            - { name: CIMIGRAPH_DRIVER, value: 'postgres' }
+            # 【可选】Git 来源白名单，默认 [] 拒绝全部来源。启用索引时 backend 与 indexer 须使用相同的知识库、仓库和分支规则。
+            - name: CIMIGRAPH_INDEX_SOURCES
+              valueFrom:
+                secretKeyRef:
+                  name: cimigraph-index-sources
+                  key: sources
+                  optional: true
             # 【可选】目标图数据库，默认 neo4j。建库初始化、图谱写入和查询使用同一名称。
             - { name: CIMIGRAPH_NEO4J_DATABASE, value: 'neo4j' }
-            # 【必填】此架构使用 neo4j，缺省会选择 sql。四个连接图数据库的容器须保持一致。
+            # 【必填】此架构使用 neo4j，缺省会选择 sql。三个连接图数据库的容器须保持一致。
             - { name: CIMIGRAPH_GRAPH_BACKEND, value: neo4j }
             # 【必填】Neo4j 的 Bolt 连接地址，集群内使用 bolt://neo4j:7687。
             - name: CIMIGRAPH_NEO4J_URL
@@ -525,7 +301,7 @@ spec:
             - name: CIMIGRAPH_NEO4J_PASSWORD
               valueFrom:
                 secretKeyRef: { name: cimigraph-neo4j, key: password }
-            # 【可选】镜像默认 0.0.0.0，监听 Pod 内的所有网卡，供 Service 和探针访问。
+            # 【可选】Python 服务监听地址，默认 0.0.0.0，供集群内流量访问。
             - name: HOST
               value: 0.0.0.0
             # 【可选】HTTP 监听端口，镜像默认 8080。需与 Service 及探针保持一致。
@@ -537,22 +313,16 @@ spec:
                 secretKeyRef:
                   name: cimigraph-db
                   key: database-url
-            # 【必填】业务令牌 JSON 数组。API、parser 与 query 统一使用 cimigraph-auth/tokens 的知识库范围和权限。
+            # 【必填】非空业务令牌 JSON 数组。统一校验知识库范围、写权限和索引权限。
             - name: CIMIGRAPH_TOKENS
               valueFrom:
                 secretKeyRef:
                   name: cimigraph-auth
                   key: tokens
-            # 【必填】API、parser 与 query 共用的内部认证令牌，取自 cimigraph-internal/token。
-            - name: CIMIGRAPH_INTERNAL_TOKEN
-              valueFrom:
-                secretKeyRef:
-                  name: cimigraph-internal
-                  key: token
             # 【可选】查询缓存地址。删除此项可关闭缓存，Redis 故障时查询回退到数据库。
             - name: CIMIGRAPH_REDIS_URL
               value: 'redis://redis:6379'
-            # 【可选】每个 query 副本的并发图查询上限，正整数，默认 32。达到上限后新查询返回 503。
+            # 【可选】每个 backend 副本的并发图查询上限，正整数，默认 32。达到上限后新查询返回 503。
             - { name: CIMIGRAPH_MAX_ACTIVE_QUERIES, value: '32' }
           securityContext:
             readOnlyRootFilesystem: true
@@ -609,7 +379,7 @@ spec:
             - { name: CIMIGRAPH_DRIVER, value: 'postgres' }
             # 【可选】目标图数据库，默认 neo4j。建库初始化、图谱写入和查询使用同一名称。
             - { name: CIMIGRAPH_NEO4J_DATABASE, value: 'neo4j' }
-            # 【必填】此架构使用 neo4j，缺省会选择 sql。四个连接图数据库的容器须保持一致。
+            # 【必填】此架构使用 neo4j，缺省会选择 sql。三个连接图数据库的容器须保持一致。
             - { name: CIMIGRAPH_GRAPH_BACKEND, value: neo4j }
             # 【必填】Neo4j 的 Bolt 连接地址，集群内使用 bolt://neo4j:7687。
             - name: CIMIGRAPH_NEO4J_URL
@@ -629,7 +399,7 @@ spec:
             - name: DATABASE_URL
               valueFrom:
                 secretKeyRef: { name: cimigraph-db, key: database-url }
-            # 【可选】Git 来源白名单，默认 [] 拒绝全部来源。启用索引时 parser 与 indexer 须使用相同的知识库、仓库和分支规则。
+            # 【可选】Git 来源白名单，默认 [] 拒绝全部来源。启用索引时 backend 与 indexer 须使用相同的知识库、仓库和分支规则。
             - name: CIMIGRAPH_INDEX_SOURCES
               valueFrom:
                 secretKeyRef: { name: cimigraph-index-sources, key: sources, optional: true }

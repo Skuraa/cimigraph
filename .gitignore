@@ -1,4 +1,9 @@
 # Dependencies
+.service-venv/
+**/__pycache__/
+**/.pytest_cache/
+**/.ruff_cache/
+**/.venv/
 node_modules/
 
 # Build output
@@ -33,11 +38,11 @@ npm-debug.log*
 coverage/
 .vitest/
 .tmp-test/
-cimigraph/.tmp-test/
+services/indexer/cimigraph/.tmp-test/
 # Mutation testing (cimigraph/tools/mutation). Prepared copies and run directories live
 # outside the checkout; these catch a Stryker run started inside it.
 .stryker-tmp/
-cimigraph/reports/mutation/
+services/indexer/cimigraph/reports/mutation/
 
 # Misc
 *.local
@@ -68,9 +73,9 @@ assets/
 repomix-output*
 
 # Playwright artifacts
-cimigraph-web/playwright-report/
-cimigraph-web/test-results/
-cimigraph-web/e2e/screenshots/
+services/web/playwright-report/
+services/web/test-results/
+services/web/e2e/screenshots/
 
 # Python test artifacts
 eval/.coverage
@@ -81,13 +86,13 @@ docs/*
 !docs/fork/
 !docs/fork/**
 
-cimigraph/test/fixtures/mini-repo/*.md
-cimigraph/test/fixtures/mini-repo/.claude
-cimigraph/test/fixtures/mini-repo/.gitignore
+services/indexer/cimigraph/test/fixtures/mini-repo/*.md
+services/indexer/cimigraph/test/fixtures/mini-repo/.claude
+services/indexer/cimigraph/test/fixtures/mini-repo/.gitignore
 
 # Ignore csharp generated obj and bin folders
-cimigraph/test/fixtures/lang-resolution/**/obj
-cimigraph/test/fixtures/lang-resolution/**/bin
+services/indexer/cimigraph/test/fixtures/lang-resolution/**/obj
+services/indexer/cimigraph/test/fixtures/lang-resolution/**/bin
 cimigraph.sln
 # Git worktrees
 .worktrees/
@@ -95,8 +100,8 @@ cimigraph.sln
 
 # Vendored tree-sitter grammar build artifacts (created at install time,
 # never committed). See docs/plans/2026-04-15-002-fix-tree-sitter-proto-vendor-deps-plan.md
-cimigraph/vendor/**/build/
-cimigraph/vendor/**/node_modules/
+services/indexer/cimigraph/vendor/**/build/
+services/indexer/cimigraph/vendor/**/node_modules/
 
 /github/scripts/triage/__pycache__/
 
@@ -136,17 +141,17 @@ local_docs/
 .agents/plugins/*
 !.agents/plugins/marketplace.json
 .context/
-cimigraph/web/
+services/indexer/cimigraph/web/
 
 # Local copies of CI execution receipts.
-cimigraph/benchmarks.json
-cimigraph/java-benchmarks.json
-cimigraph/preflight.json
-cimigraph/test-results.json
-cimigraph/windows-latest-*.json
-cimigraph/macos-latest-*.json
-cimigraph/macos-26-*.json
-cimigraph-web/web-test-results.json
+services/indexer/cimigraph/benchmarks.json
+services/indexer/cimigraph/java-benchmarks.json
+services/indexer/cimigraph/preflight.json
+services/indexer/cimigraph/test-results.json
+services/indexer/cimigraph/windows-latest-*.json
+services/indexer/cimigraph/macos-latest-*.json
+services/indexer/cimigraph/macos-26-*.json
+services/web/web-test-results.json
 
 # Machine-local skill-evolution evidence (consumed by eval/workflow_bench/evolve.py)
 eval/workflow_bench/learnings.jsonl
@@ -158,3 +163,6 @@ eval/workflow_bench/learnings.jsonl
 *.secret.json
 !docs/enterprise/
 !docs/enterprise/**
+__pycache__/
+.pytest_cache/
+.ruff_cache/

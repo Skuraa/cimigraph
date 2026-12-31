@@ -1,0 +1,14 @@
+**/node_modules
+**/.git
+**/dist
+**/.env*
+**/*.sqlite*
+**/*.tsbuildinfo
+**/coverage
+**/.cimigraph
+**/*.log
+**/.cache
+**/test-results
+**/playwright-report
+**/*.secret.*
+shared/dist

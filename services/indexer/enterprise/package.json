@@ -1,0 +1,17 @@
+{
+  "name": "cimigraph-indexer",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.13"
+  },
+  "scripts": {
+    "start": "node src/index-worker.js",
+    "test": "node --test test/*.test.js"
+  },
+  "dependencies": {
+    "neo4j-driver": "5.28.2",
+    "pg": "8.23.1"
+  }
+}

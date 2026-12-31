@@ -17,14 +17,29 @@ jobs:
         with:
           node-version: 24
       - run: npm ci --ignore-scripts
-      - run: npm ci --prefix cimigraph --foreground-scripts
-      - run: node cimigraph/tools/contracts/check.mjs
-      - run: npm test --prefix cimigraph -- test/integration/resolver-coverage.test.ts test/unit/scope-resolution/reconcile-ownership.test.ts test/unit/scope-resolution/construction-syntax-wiring.test.ts
-      - run: npm ci --prefix enterprise
-      - run: node --test docker-server.test.mjs
-      - run: npm test --prefix enterprise
-      - run: npm ci --prefix cimigraph-web
-      - run: npm run build --prefix cimigraph-web
-      - run: npm test --prefix cimigraph-web
+      - run: npm ci --prefix services/indexer/cimigraph-shared
+      - run: npm ci --prefix services/indexer/enterprise
+      - run: npm ci --prefix services/indexer/cimigraph --foreground-scripts
+      - run: node services/indexer/cimigraph/tools/contracts/check.mjs
+      - run: npm test --prefix services/indexer/cimigraph -- test/integration/resolver-coverage.test.ts test/unit/scope-resolution/reconcile-ownership.test.ts test/unit/scope-resolution/construction-syntax-wiring.test.ts
+      - run: npm ci --prefix contract-tests
+      - run: npm run test:k8s --prefix contract-tests
+      - run: npm test --prefix contract-tests
+      - run: npm ci --prefix services/web
+      - run: npm run build --prefix services/web
+      - run: npm test --prefix services/web
       - run: npm ci --prefix mcp-adapter
       - run: npm test --prefix mcp-adapter
+      - run: python -m pip install -r services/backend/requirements.txt pytest
+      - run: python -m pytest services/backend/tests
+        env:
+          TEST_DATABASE_URL: postgresql://postgres:fixture@localhost:5432/contract
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_PASSWORD: fixture
+          POSTGRES_DB: contract
+        ports:
+          - 5432:5432
+        options: --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
