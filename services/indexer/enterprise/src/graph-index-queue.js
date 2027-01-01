@@ -44,7 +44,7 @@ const describe = (r) => ({
 const lease = 90000;
 export { dbTime };
 
-export function indexQueue(db, policy = sourcePolicy(process.env.CIMIGRAPH_INDEX_SOURCES)) {
+export function graphIndexQueue(db, policy = sourcePolicy(process.env.CIMIGRAPH_INDEX_SOURCES)) {
   // Use the database clock for all leases. No synchronized clocks required across pods.
   const now = dbTime(db);
   const limits = async (q) =>

@@ -1,7 +1,7 @@
-// Standalone search collector (repair plan D): reconciliation, physical
+// Standalone search index garbage collector (repair plan D): reconciliation, physical
 // deletion of unreferenced parts, orphan re-checks and retention pruning run
 // here on their own cadence, so a busy graph queue never starves them. The
-// hourly piggyback that used to live in index-worker.js is retired.
+// hourly piggyback that used to live in graph-indexer.js is retired.
 //
 // Physical deletion is a two-phase state machine:
 //   pending_delete --(lock tx)--> deleting --(deletePart + audit)--> deleted
@@ -14,7 +14,7 @@ import { pathToFileURL } from 'node:url';
 import { openDatabase } from './database.js';
 import { createEsWriter } from './es-writer.js';
 import { dbTime } from './db-time.js';
-import { collectSearch, missingSearchRegistry, reconcileSearch } from './index-versions.js';
+import { collectSearch, missingSearchRegistry, reconcileSearch } from './search-index-versions.js';
 
 // A locked physical delete must finish within this window before another
 // collector may re-claim it. Generous on purpose: a slow ES with a large
@@ -170,7 +170,7 @@ export async function gcOnce(db, opts = {}) {
   return { reconcile, collected, parts };
 }
 
-// Resident entry point: node src/search-gc.js [--once]
+// Resident entry point: node src/search-index-gc.js [--once]
 async function main() {
   const once = process.argv.includes('--once');
   const intervalMs = intEnv('CIMIGRAPH_SEARCH_GC_INTERVAL_MS', 300000);
@@ -195,7 +195,7 @@ async function main() {
         }
         if (!once) await sleep(intervalMs);
       } catch (err) {
-        console.error('Search collector unavailable', err.code || err.name);
+        console.error('Search index GC unavailable', err.code || err.name);
         if (once) throw err;
         await sleep(3000);
       }

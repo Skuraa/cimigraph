@@ -1,10 +1,10 @@
-// Administrative entry for the hybrid search plane (repair plan D):
+// Administrative entry for the search index (repair plan D):
 //
-//   node src/search-admin.js init
-//   node src/search-admin.js enable <kb> [--profile <id>]
-//   node src/search-admin.js disable <kb>
-//   node src/search-admin.js check <kb>
-//   node src/search-admin.js backfill <kb> [--batch-size <n>]
+//   node src/search-index-admin.js init
+//   node src/search-index-admin.js enable <kb> [--profile <id>]
+//   node src/search-index-admin.js disable <kb>
+//   node src/search-index-admin.js check <kb>
+//   node src/search-index-admin.js backfill <kb> [--batch-size <n>]
 //
 // Target readiness is validated before any switch flips: an unreachable
 // Elasticsearch, a mismatched index mapping or a broken embedding
@@ -15,11 +15,11 @@ import { pathToFileURL } from 'node:url';
 import { openDatabase } from './database.js';
 import { createEsWriter } from './es-writer.js';
 import {
-  ensureSearchJob,
+  ensureSearchIndexJob,
   searchSettings,
   setSearchEnabled,
-} from './index-versions.js';
-import { resolveEmbeddingConfig, validateEmbeddingConfig } from './search-worker.js';
+} from './search-index-versions.js';
+import { resolveEmbeddingConfig, validateEmbeddingConfig } from './search-index-builder.js';
 
 const esUrl = () => process.env.CIMIGRAPH_SEARCH_ES_URL || 'http://127.0.0.1:9200';
 const esIndex = () => process.env.CIMIGRAPH_SEARCH_ES_INDEX || 'cimigraph-code';
@@ -52,7 +52,7 @@ export async function adminInit(db, opts = {}) {
 // enable: target readiness first, then the switch, then a backfill pass so
 // every already-published graph revision of the knowledge base gets exactly
 // one search task. Re-enabling the same configuration files no new work —
-// ensureSearchJob re-arms only failed or cancelled tasks (its UNIQUE
+// ensureSearchIndexJob re-arms only failed or cancelled tasks (its UNIQUE
 // constraint keys one logical task per kb,graph,revision,profile).
 export async function adminEnable(db, kb, opts = {}) {
   const { profileId = null, batchSize = 16 } = opts;
@@ -102,7 +102,7 @@ export async function adminBackfill(db, kb, opts = {}) {
       continue;
     }
     const job = await db.transaction((q) =>
-      ensureSearchJob(db, q, {
+      ensureSearchIndexJob(db, q, {
         kb,
         graphId: g.graph_id,
         revision: g.revision,
@@ -226,7 +226,7 @@ async function main() {
         ),
       );
     } else {
-      throw new Error('usage: search-admin.js init|enable|disable|check|backfill ...');
+      throw new Error('usage: search-index-admin.js init|enable|disable|check|backfill ...');
     }
   } finally {
     await db.close();

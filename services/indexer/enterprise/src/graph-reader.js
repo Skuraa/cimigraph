@@ -12,7 +12,7 @@
 import { ApiError } from './api-error.js';
 import { key, testFile } from './projection.js';
 
-// Failure codes surfaced through the queue (search-worker.js maps err.code
+// Failure codes surfaced through the queue (search-index-builder.js maps err.code
 // to the job's failure column). Integrity failures are permanent: rerunning
 // the same graph read cannot fix a missing page or an untrusted metadata
 // block — the graph must be republished (controlled rebuild).

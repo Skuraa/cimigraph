@@ -374,8 +374,8 @@ def search_revoke_graph(db, kb, gid):
 
 def search_ensure_job(db, kb, gid, revision, source_id, commit_sha=None):
     """File the search task inside the publication transaction of the direct
-    PUT /graphs path (design §4.2 step 1), mirroring ensureSearchJob in
-    index-versions.js: bump the epoch, stale old heads, supersede stale
+    PUT /graphs path (design §4.2 step 1), mirroring ensureSearchIndexJob in
+    search-index-versions.js: bump the epoch, stale old heads, supersede stale
     builds — including failures waiting out their retry backoff — then
     enqueue one task per (graph,revision,profile). A manual publish (no
     matching managed source) records the terminal unsupported_source outcome

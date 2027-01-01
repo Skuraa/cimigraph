@@ -39,7 +39,7 @@ done
 
 ## 异步调度
 
-API 进程在空闲时每 500 毫秒尝试推进报告，处理中的批次间隔约 15 毫秒。PostgreSQL 用事务级 advisory lock 限制整个集群同时推进一个批次，队列上限 100 个活跃报告，满时返回 429。该限额独立于索引 Worker 的并行度。执行顺序按上次推进时间轮转。部署使用现有 server.js，无需额外 Pod。只嵌入 createApi 的测试或自定义程序需另行驱动 impactJobs(db).advance()。
+`cimigraph-api` 的后台线程推进报告。PostgreSQL 用事务级 advisory lock 限制整个集群同时推进一个批次，队列上限 100 个活跃报告，满时返回 429。该限额独立于 `graph-indexer` 的并行度。执行顺序按上次推进时间轮转。[API 入口](../../services/api/app.py)会启动该线程，无需额外 Pod。只调用 `create_app` 的测试或自定义程序需自行驱动 `reports.advance(app)`。
 
 每批最多展开同一图同一深度的 128 个父节点，读取最多 500 条命中和一条探测记录。cimigraph_reports 保存任务进度、参数和快照，cimigraph_results 以稳定序号保存已发现节点，同时作为广度优先遍历队列和去重集合。单批事务提交进度和命中，异常退出会回滚这一批。下一副本可接手。查询结果翻页只读已物化的行。最终去重文件数按图谱和路径计算。高并发或超大结果仍需评估数据库容量、最终聚合和过期清理开销。
 
@@ -47,25 +47,25 @@ API 进程在空闲时每 500 毫秒尝试推进报告，处理中的批次间�
 
 1. 从完整导出流核对记录类型和统计。按 500 条或约 512 KiB 切页。比较旧版本对应页，最多缓存 8 个变更页、合计 4 MiB 的新旧内容。小改动仍需读取完整导出，不能将它等同于只分析一个文件。
 2. 若新增和删除合计不超过 128 条，按记录多重集合求差，保留平行边的数量。条件更新 revision、节点和关系差量、变化页、索引任务成功状态在短事务内提交。节点改名按一删一增计算，物理存储可复用。
-3. 新图、投影格式不同或变更超限时，分批写入不可见的 storage_id。激活事务重新检查绑定、旧版本、暂存有效期和 Worker 租约，切换目录指针。失败时保持原图。每页续期一小时，失联暂存过期后禁止激活。
+3. 新图、投影格式不同或变更超限时，分批写入不可见的 storage_id。激活事务重新检查绑定、旧版本、暂存有效期和 `graph-indexer` 租约，切换目录指针。失败时保持原图。每页续期一小时，失联暂存过期后禁止激活。
 4. 读请求通过目录定位生效数据，公开 graphId 保持不变。分页仍按 revision 拒绝过期请求。旧存储由 API 后台分批回收，每个事务最多删除 5,000 个节点或关系，或 32 个数据页。磁盘预算应同时容纳旧版、新版、报告和 WAL。
 
 升级旧库请先阅读[部署步骤](deployment.md)。不要让旧版写入程序连接升级后的数据库。
 
 ## 引擎维护
 
-九个必填字段保留在 BaseResolver。导入、工作区、类型形状、构造、限定名、继承、接收者和调用分别由八个子接口描述。ScopeResolver 组合这些协议，已有 provider 无需改写。R 的名称、导入解释、绑定、参数数量和导出匹配已抽入私有 [语义包](../../cimigraph/src/core/ingestion/languages/r/semantics/package.json)，有独立 TS 构建边界，其余解析器仍在主项目内。
+九个必填字段保留在 BaseResolver。导入、工作区、类型形状、构造、限定名、继承、接收者和调用分别由八个子接口描述。ScopeResolver 组合这些协议，已有 provider 无需改写。R 的名称、导入解释、绑定、参数数量和导出匹配已抽入私有 [语义包](../../services/indexer/cimigraph/src/core/ingestion/languages/r/semantics/package.json)，有独立 TS 构建边界，其余解析器仍在主项目内。
 
 从仓库根目录执行以下检查，需安装根项目和 cimigraph 依赖。
 
 ```sh
-npm run build --prefix cimigraph
-node cimigraph/tools/contracts/check.mjs
-npm test --prefix cimigraph -- test/integration/resolver-coverage.test.ts
-npm run build --prefix cimigraph/src/core/ingestion/languages/r/semantics
+npm run build --prefix services/indexer/cimigraph
+node services/indexer/cimigraph/tools/contracts/check.mjs
+npm test --prefix services/indexer/cimigraph -- test/integration/resolver-coverage.test.ts
+npm run build --prefix services/indexer/cimigraph/src/core/ingestion/languages/r/semantics
 ```
 
-[能力清单](../../cimigraph/tools/contracts/capabilities.json) 固定每个成员的注册语言。新增或变更能力时审查对应语义测试，再用 check.mjs --write 更新清单。[技术债清单](../../cimigraph/tools/contracts/semantic-debt.json) 记录直接调用预算、退出条件及样例补偿数。静态检查按 AST 识别直接调用和常见的 model.scopes 访问，不能证明所有别名和外部消费者都已清零。十九种语言分别运行一个实际调用样例。删除补偿层还需要在更广语料库上关闭补偿后对比图谱。
+[能力清单](../../services/indexer/cimigraph/tools/contracts/capabilities.json) 固定每个成员的注册语言。新增或变更能力时审查对应语义测试，再用 check.mjs --write 更新清单。[技术债清单](../../services/indexer/cimigraph/tools/contracts/semantic-debt.json) 记录直接调用预算、退出条件及样例补偿数。静态检查按 AST 识别直接调用和常见的 model.scopes 访问，不能证明所有别名和外部消费者都已清零。十九种语言分别运行一个实际调用样例。删除补偿层还需要在更广语料库上关闭补偿后对比图谱。
 
 ## 运维诊断
 

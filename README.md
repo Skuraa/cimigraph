@@ -1,6 +1,8 @@
 # cimigraph
 
-[Web](services/web) 使用 Nginx 提供静态页面和同源 API 转发。[Python 后端](services/backend) 负责 API、任务调度、图谱解析和查询。[Node.js 索引器](services/indexer) 负责 Git 检出和代码分析。[迁移程序](services/migrate) 在后端启动前初始化数据库。每个目录均支持独立执行 `docker build .`，统一使用根目录的 [deployment.yaml](deployment.yaml) 部署。
+[Web](services/web) 通过同源 `/api/` 访问 [cimigraph-api](services/api)。API 负责鉴权、任务调度、图谱查询和在线代码检索。[db-migrate](services/db-migrate) 在 API 启动前初始化数据库。
+
+[Node.js 索引镜像](services/indexer) 提供四个入口。`graph-indexer` 拉取 Git 并构建图谱，`search-indexer` 从已发布的图谱构建关键词和向量索引，`search-index-gc` 回收过期分区，`search-index-admin` 按需执行初始化、启停、检查和回填。首次部署见 [deployment.yaml](deployment.yaml)，已有集群升级前请看[服务更名与迁移说明](docs/enterprise/service-naming.md)。
 
 把代码仓库分析为节点、调用关系、社区和执行流程。知识库平台可以用一个知识库 ID 查询多个图谱，并按版本读取节点和边。企业服务从受管 Git 来源构图，使用 Neo4j 保存图数据，使用 PostgreSQL 管理图谱目录和任务。
 
@@ -21,7 +23,7 @@ curl -fsS -H "Authorization: Bearer $TOKEN" \
 
 ## 通过知识库服务发起索引
 
-首次绑定、Git 推送、手动刷新和定时检查统一调用 `POST /api/v1/knowledge-bases/{knowledgeBaseId}/graphs/{graphId}/index-jobs`。任务由受限 Worker 池执行，默认最多并行 2 个，同一图谱串行，按 jobId 查看进度。需要预先注册可信来源、开通 index 权限并启动 Worker。详见[接入和部署操作](docs/enterprise/indexing.md)。
+首次绑定、Git 推送、手动刷新和定时检查统一调用 `POST /api/v1/knowledge-bases/{knowledgeBaseId}/graphs/{graphId}/index-jobs`。图谱任务由 `graph-indexer` 执行，默认最多并行 2 个，同一图谱串行，按 jobId 查看进度。需要预先注册可信来源、开通 index 权限并启动 `graph-indexer`。已启用混合检索的知识库还需运行 `search-indexer` 和 `search-index-gc`。详见[接入和部署操作](docs/enterprise/indexing.md)。
 
 ## 修改一个方法会影响哪些代码
 

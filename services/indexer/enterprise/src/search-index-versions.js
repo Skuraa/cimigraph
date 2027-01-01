@@ -129,7 +129,7 @@ export async function setSearchEnabled(db, kb, enabled, profileId = null) {
 // transaction that publishes the graph pointer (design §4.2 step 1). The
 // switch-off dry run still maintains epoch and head visibility but creates
 // no task; an unconfigured knowledge base is a pure no-op returning null.
-export async function ensureSearchJob(db, q, opts) {
+export async function ensureSearchIndexJob(db, q, opts) {
   const { kb, graphId, revision, sourceId, indexJobId, commitSha = null, estimatedNodes = null } = opts;
   let settings;
   try {
@@ -227,7 +227,7 @@ export async function searchHead(db, kb, graphId, profileId) {
 }
 
 // Read-model view of the search stage for one graph revision (design §2.2).
-// Mirrors the backend job view: status pending|running|succeeded|failed|
+// Mirrors the API job view: status pending|running|succeeded|failed|
 // cancelled|superseded|disabled, ready only when the active head serves the
 // revision the graph pointer is on.
 export async function searchStatus(db, kb, graphId, revision) {
@@ -273,7 +273,7 @@ export async function searchStatus(db, kb, graphId, revision) {
 // Lock and validate one running search task for its final transaction
 // (design §4.2 step 6): owner, lease, cancel bit and the still-active graph
 // revision are all checked while the row is held.
-export async function lockSearchJob(db, q, job) {
+export async function lockSearchIndexJob(db, q, job) {
   const now = dbTime(db);
   const [row] = await q(
     `SELECT * FROM cimigraph_search_jobs WHERE job_id=? AND owner=? AND state='running' AND lease_until>${now}` +
@@ -352,7 +352,7 @@ export async function publishSearchManifest(db, q, opts) {
   return { manifestId, revision, generation };
 }
 
-export function searchQueue(db) {
+export function searchIndexQueue(db) {
   // Use the database clock for all leases. No synchronized clocks required
   // across pods.
   const now = dbTime(db);
@@ -592,7 +592,7 @@ export async function reconcileSearch(db) {
 }
 
 // One bounded garbage-collection unit (design §4.3). ES deletion is confirmed
-// by the search worker through part state 'deleted'; PG only drops rows whose
+// by search-index-gc through part state 'deleted'; PG only drops rows whose
 // physical deletion is already confirmed. Returns whether any unit did work.
 export async function collectSearch(db) {
   return db.transaction(async (q) => {

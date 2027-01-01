@@ -1,7 +1,7 @@
-// Resident search runner (repair plan D): node src/search-runner.js [--once]
+// Resident search indexer (repair plan D): node src/search-indexer.js [--once]
 //
 // The parent loop reconciles and claims ONE task per iteration, then forks
-// src/search-attempt.js to execute it. Claiming and execution are split on
+// src/search-index-attempt.js to execute it. Claiming and execution are split on
 // purpose: the parent owns the lease (renewing it on its own cadence while
 // the child reports progress separately) and the child owns inference and ES
 // writes — neither can claim a second task while one is in flight.
@@ -13,11 +13,11 @@ import { openDatabase } from './database.js';
 import {
   missingSearchRegistry,
   reconcileSearch,
-  searchQueue,
+  searchIndexQueue,
   SEARCH_MAX_ATTEMPTS,
   SEARCH_RETRY_DELAYS_MS,
-} from './index-versions.js';
-import { resolveEmbeddingConfig } from './search-worker.js';
+} from './search-index-versions.js';
+import { resolveEmbeddingConfig } from './search-index-builder.js';
 
 const intEnv = (name, fallback) => {
   const raw = process.env[name];
@@ -29,7 +29,7 @@ const JOB_TIMEOUT_MS = intEnv('CIMIGRAPH_SEARCH_JOB_TIMEOUT_MS', 3600000);
 const IDLE_MS = intEnv('CIMIGRAPH_SEARCH_IDLE_MS', 2000);
 
 const defaultSpawn = (job) => {
-  const child = fork(new URL('./search-attempt.js', import.meta.url), {
+  const child = fork(new URL('./search-index-attempt.js', import.meta.url), {
     detached: true,
     stdio: ['ignore', 'ignore', 'inherit', 'ipc'],
   });
@@ -55,12 +55,12 @@ const defaultSpawn = (job) => {
 // child reports progress through its own heartbeats, so a renewal can never
 // clobber a concurrent progress write. onTerminate registers this task's
 // kill hook with the process-level signal handler.
-export async function superviseSearchJob(db, job, opts = {}) {
+export async function superviseSearchIndexJob(db, job, opts = {}) {
   const {
     spawn = defaultSpawn,
     renewMs = RENEW_MS,
     timeoutMs = JOB_TIMEOUT_MS,
-    queue = searchQueue(db),
+    queue = searchIndexQueue(db),
     onTerminate = null,
   } = opts;
   const child = spawn(job);
@@ -89,7 +89,7 @@ export async function superviseSearchJob(db, job, opts = {}) {
         .query('SELECT state FROM cimigraph_search_jobs WHERE job_id=?', [job.job_id])
         .catch(() => []);
       if (current && current.state === 'running') {
-        // Mirror the worker's own backoff table (repair plan A2): a crashed
+        // Mirror the builder's own backoff table (repair plan A2): a crashed
         // child is transient, so the failure keeps its scheduled retry.
         const attempt = Number(job.attempt) || 1;
         const backoff = SEARCH_RETRY_DELAYS_MS[attempt - 1];
@@ -111,7 +111,7 @@ export async function superviseSearchJob(db, job, opts = {}) {
           return { outcome: state, failure: normalized };
         } catch {
           // The lease expired mid-write-back: reconciliation owns the
-          // outcome now, exactly like the worker's own lost write-back.
+          // outcome now, exactly like the builder's own lost write-back.
           return { outcome: 'settled_externally', state: current.state };
         }
       }
@@ -128,7 +128,7 @@ export async function superviseSearchJob(db, job, opts = {}) {
 
 async function main() {
   const db = await openDatabase();
-  const queue = searchQueue(db);
+  const queue = searchIndexQueue(db);
   let stopping = false;
   let terminate;
   const stop = () => {
@@ -158,7 +158,7 @@ async function main() {
           terminate = () => superviseTerminate('worker_stopped');
           let superviseTerminate = () => {};
           try {
-            const result = await superviseSearchJob(db, job, {
+            const result = await superviseSearchIndexJob(db, job, {
               onTerminate: (hook) => {
                 superviseTerminate = hook;
               },
@@ -175,7 +175,7 @@ async function main() {
           await sleep(IDLE_MS);
         }
       } catch (err) {
-        console.error('Search runner unavailable', err.code || err.name);
+        console.error('Search indexer unavailable', err.code || err.name);
         if (process.argv.includes('--once')) throw err;
         await sleep(3000);
       }

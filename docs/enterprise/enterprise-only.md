@@ -1,9 +1,7 @@
 # 企业版交付
 
-根目录的 Compose 启动企业 API、解析服务、查询服务、索引执行池、PostgreSQL 和 Neo4j。镜像分别用 `Dockerfile.enterprise` 和 `Dockerfile.engine` 构建，通过 `CIMIGRAPH_API_IMAGE` 和 `CIMIGRAPH_ENGINE_IMAGE` 注入。索引镜像通过角色配置启动企业进程。
+[部署清单](../../deployment.yaml)使用四个应用镜像。`cimigraph-web` 提供控制台，`cimigraph-api` 提供统一 HTTP 接口，`cimigraph-db-migrate` 在 API 启动前初始化数据库。`cimigraph-indexer` 按启动命令运行图谱索引器、检索索引器、检索索引回收进程或管理 Job。构建命令和配置见[部署指南](deployment.md)。
 
-解析器从受管 Git 提交直接生成图记录并发布到 Neo4j。索引器完成解析后清理临时工作目录，PostgreSQL 保存元数据、版本指针、任务和报告。提交变化时全量重建，未变化时跳过。原有候选版本隔离、PG 事务切换和读租约继续生效。
+`graph-indexer` 从受管 Git 提交生成图谱并发布到 Neo4j，随后清理临时目录。PostgreSQL 保存元数据、版本指针、任务和报告。启用混合检索后，`search-indexer` 读取图谱快照，生成关键词和向量索引并写入 Elasticsearch。`search-index-gc` 负责对账与回收，`search-index-admin` 提供初始化、启停、检查和回填命令。
 
-企业图接口保留符号搜索、邻域、上下文、调用链、影响和报告。企业 API 和 MCP 工具清单采用统一的远程查询契约。解析管线仍可生成 PDG 图记录。
-
-Helm 和 Kustomize 使用外部 Neo4j，通过 `cimigraph-neo4j` Secret 传入 `url` 和 `password`。
+API 和 MCP 提供符号搜索、代码检索、邻域、上下文、调用链、影响和报告。详见[架构图](../../ARCHITECTURE.md)和[服务更名记录](service-naming.md)。

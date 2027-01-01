@@ -1,6 +1,6 @@
 import { deltaWriter } from './delta.js';
-import { touchVersion, retireVersion } from './versions.js';
-import { dbTime, lockGraph } from './index-queue.js';
+import { touchGraphVersion, retireGraphVersion } from './graph-versions.js';
+import { dbTime, lockGraph } from './graph-index-queue.js';
 import { project } from './projection.js';
 import { randomUUID } from 'node:crypto';
 
@@ -88,7 +88,7 @@ export function catalog(db) {
           );
         staged = true;
         await db.transaction(async (query) => {
-          await touchVersion(db, query, storage);
+          await touchGraphVersion(db, query, storage);
           if (neo) return neo.stage(storage, page, payload, fromIndex);
           await project(query, storage, JSON.parse(payload), fromIndex);
           await query('INSERT INTO cimigraph_pages(graph_id,page,payload) VALUES (?,?,?)', [
@@ -153,7 +153,7 @@ export function catalog(db) {
         if (neo) {
           for (let page = 0; !fromIndex && page < pages; page++) {
             await db.transaction(async (query) => {
-              await touchVersion(db, query, storage);
+              await touchGraphVersion(db, query, storage);
               await neo.attachEdges(storage, page);
             });
           }
@@ -181,7 +181,7 @@ export function catalog(db) {
         const result = await db.transaction(async (query) => {
           await lockGraph(db, query, id);
           const old = await checkBinding(query);
-          if (!patch) await touchVersion(db, query, storage, true);
+          if (!patch) await touchGraphVersion(db, query, storage, true);
           if (old) {
             const rows = await query(
               'UPDATE cimigraph_graphs SET revision=?,metadata=?,storage_id=? WHERE graph_id=? AND kb_id=? AND revision=? RETURNING graph_id',
@@ -196,7 +196,7 @@ export function catalog(db) {
             );
             if (!rows.length) throw new ApiError(412, 'Graph revision conflict');
             if (patch) await patch.apply(query);
-            else await retireVersion(db, query, old.storage_id);
+            else await retireGraphVersion(db, query, old.storage_id);
           } else {
             await query(
               'INSERT INTO cimigraph_graphs(graph_id,kb_id,revision,metadata,storage_id) VALUES (?,?,?,?,?)',

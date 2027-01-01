@@ -10,19 +10,19 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { openDatabase } from '../src/database.js';
 import {
-  ensureSearchJob,
+  ensureSearchIndexJob,
   searchSettings,
   setSearchEnabled,
-  searchQueue,
-} from '../src/index-versions.js';
-import { executeSearchJob } from '../src/search-worker.js';
-import { adminInit, adminEnable, adminDisable, adminBackfill, adminCheck } from '../src/search-admin.js';
+  searchIndexQueue,
+} from '../src/search-index-versions.js';
+import { executeSearchIndexJob } from '../src/search-index-builder.js';
+import { adminInit, adminEnable, adminDisable, adminBackfill, adminCheck } from '../src/search-index-admin.js';
 
 const env = { ...process.env, CIMIGRAPH_DRIVER: 'sqlite' };
 let db;
 
 async function applySchema(file) {
-  const raw = await readFile(new URL('../../../migrate/schema.sql', import.meta.url), 'utf8');
+  const raw = await readFile(new URL('../../../db-migrate/schema.sql', import.meta.url), 'utf8');
   const sqliteDdl = raw
     .replaceAll(' COLLATE "C"', '')
     .split('\n')
@@ -161,7 +161,7 @@ const pipeline = async function* (node) {
 const embed = async (texts) => texts.map((_, i) => Float32Array.from([i % 4, 1, 2, 3]));
 const identity = async () => ({ model: 'model-x', dimensions: 4, provider: 'http:test' });
 
-const workerOpts = (es, over = {}) => ({
+const builderOpts = (es, over = {}) => ({
   esUrl: 'http://es.test',
   esIndex: 'idx',
   buckets: 1,
@@ -177,7 +177,7 @@ const workerOpts = (es, over = {}) => ({
 
 async function queueJob(kb, gid, rev) {
   return db.transaction((q) =>
-    ensureSearchJob(db, q, { kb, graphId: gid, revision: rev, sourceId: `src-${gid}`, indexJobId: `ij-${kb}-${rev}` }),
+    ensureSearchIndexJob(db, q, { kb, graphId: gid, revision: rev, sourceId: `src-${gid}`, indexJobId: `ij-${kb}-${rev}` }),
   );
 }
 
@@ -198,8 +198,8 @@ async function buildOnce(kb, gid, rev, storage, es) {
     fileNode('src/b.ts', 'bbb', 'b.ts'),
   ]);
   await queueJob(kb, gid, rev);
-  const job = await searchQueue(db).claim();
-  const result = await executeSearchJob(db, job, workerOpts(es));
+  const job = await searchIndexQueue(db).claim();
+  const result = await executeSearchIndexJob(db, job, builderOpts(es));
   assert.equal(result.state, 'succeeded');
 }
 

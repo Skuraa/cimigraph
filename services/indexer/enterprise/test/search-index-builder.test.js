@@ -1,4 +1,4 @@
-// Search worker pipeline tests (design §5.1/§7/§9.2): projection into bucketed
+// Search index builder pipeline tests (design §5.1/§7/§9.2): projection into bucketed
 // parts, incremental reuse, bounded write retries, permanent-error sealing
 // refusal, visibility verification, mid-build cancellation and profile pinning.
 // Elasticsearch is faked at the fetch boundary; embedding pipeline and identity
@@ -10,22 +10,22 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { openDatabase } from '../src/database.js';
-import { ensureSearchJob, publishSearchManifest, searchHead, setSearchEnabled } from '../src/index-versions.js';
+import { ensureSearchIndexJob, publishSearchManifest, searchHead, setSearchEnabled } from '../src/search-index-versions.js';
 import { createEsWriter } from '../src/es-writer.js';
 import { key } from '../src/projection.js';
 import {
   isTestPath,
   lexicalTerms,
   normalizePathKey,
-  runSearchOnce,
-} from '../src/search-worker.js';
+  runSearchIndexOnce,
+} from '../src/search-index-builder.js';
 
 const env = { ...process.env, CIMIGRAPH_DRIVER: 'sqlite' };
 let db;
 let home;
 
 async function applySchema(file) {
-  const raw = await readFile(new URL('../../../migrate/schema.sql', import.meta.url), 'utf8');
+  const raw = await readFile(new URL('../../../db-migrate/schema.sql', import.meta.url), 'utf8');
   const sqliteDdl = raw
     .replaceAll(' COLLATE "C"', '')
     // SQLite has no ADD COLUMN IF NOT EXISTS; a fresh database already gets
@@ -43,7 +43,7 @@ async function applySchema(file) {
 }
 
 test.before(async () => {
-  home = await mkdtemp(join(tmpdir(), 'cimigraph-worker-test-'));
+  home = await mkdtemp(join(tmpdir(), 'cimigraph-search-index-builder-test-'));
   const file = join(home, 'registry.sqlite');
   await applySchema(file);
   env.CIMIGRAPH_SQLITE = file;
@@ -77,7 +77,7 @@ function fakeEs() {
     if (method === 'PUT' && u.pathname === '/idx') {
       if (state.mapping) {
         // Second creation attempt: the real engine rejects with
-        // resource_already_exists_exception, which sends the worker into the
+        // resource_already_exists_exception, which sends the builder into the
         // mapping-verification path.
         return json({ error: { type: 'resource_already_exists_exception' } }, 400);
       }
@@ -192,7 +192,7 @@ async function seedGraph(kb, gid, revision, storage, nodes, { link = true, lineB
       ],
     );
     // Repair plan A.3: only the currently managed source may build, so the
-    // worker's graphs carry a cimigraph_sources binding matching queueJob.
+    // builder's graphs carry a cimigraph_sources binding matching queueJob.
     await db.query(
       'INSERT INTO cimigraph_sources(graph_id,kb_id,source_id,git_url,branch) VALUES (?,?,?,?,?)',
       [gid, kb, `src-${gid}`, 'https://example.com/repo.git', 'main'],
@@ -251,7 +251,7 @@ const embed = async (texts) => texts.map((_, i) => Float32Array.from([i % 4, 1, 
 const identity = async () => ({ model: 'model-x', dimensions: 4, provider: 'http:test' });
 const fastSleep = async () => {};
 
-const workerOpts = (es, over = {}) => ({
+const builderOpts = (es, over = {}) => ({
   esUrl: 'http://es.test',
   esIndex: 'idx',
   buckets: 1,
@@ -267,7 +267,7 @@ const workerOpts = (es, over = {}) => ({
 
 async function queueJob(kb, gid, rev) {
   return db.transaction((q) =>
-    ensureSearchJob(db, q, { kb, graphId: gid, revision: rev, sourceId: `src-${gid}`, indexJobId: `ij-${kb}-${rev}` }),
+    ensureSearchIndexJob(db, q, { kb, graphId: gid, revision: rev, sourceId: `src-${gid}`, indexJobId: `ij-${kb}-${rev}` }),
   );
 }
 
@@ -281,7 +281,7 @@ test('projects nodes into parts, seals the manifest and pins the profile', async
   ]);
   const job = await queueJob(kb, 'g1', 'r1');
   const es = fakeEs();
-  const result = await runSearchOnce(db, workerOpts(es));
+  const result = await runSearchIndexOnce(db, builderOpts(es));
   assert.equal(result.state, 'succeeded');
   assert.equal(result.totalDocs, 2);
   assert.equal(result.parts.length, 1);
@@ -327,7 +327,7 @@ test('identical rebuilds reuse verified parts without rewriting ES (repair plan 
   await seedGraph(kb, 'g2', 'r1', '@sw2', [fileNode('src/a.ts', 'aaa', 'a.ts')]);
   await queueJob(kb, 'g2', 'r1');
   const es = fakeEs();
-  const first = await runSearchOnce(db, workerOpts(es));
+  const first = await runSearchIndexOnce(db, builderOpts(es));
   assert.equal(first.state, 'succeeded');
   assert.equal(first.parts[0].reused, false);
   const firstPartId = first.parts[0].partId;
@@ -345,7 +345,7 @@ test('identical rebuilds reuse verified parts without rewriting ES (repair plan 
   await db.query('UPDATE cimigraph_graphs SET revision=?,storage_id=? WHERE kb_id=? AND graph_id=?', ['r2', '@sw2b', kb, 'g2']);
   await queueJob(kb, 'g2', 'r2');
   const bulkBefore = es.state.calls.filter((c) => c.path.startsWith('/idx/_bulk')).length;
-  const second = await runSearchOnce(db, workerOpts(es));
+  const second = await runSearchIndexOnce(db, builderOpts(es));
   assert.equal(second.state, 'succeeded');
   assert.equal(second.parts.length, 1);
   assert.equal(second.parts[0].partId, firstPartId, 'identical content reuses the published part id');
@@ -372,7 +372,7 @@ test('identical rebuilds reuse verified parts without rewriting ES (repair plan 
   await seedGraph(kb, 'g2', 'r3', '@sw2c', [fileNode('src/a.ts', 'CHANGED', 'a.ts')], { link: false });
   await db.query('UPDATE cimigraph_graphs SET revision=?,storage_id=? WHERE kb_id=? AND graph_id=?', ['r3', '@sw2c', kb, 'g2']);
   await queueJob(kb, 'g2', 'r3');
-  const third = await runSearchOnce(db, workerOpts(es));
+  const third = await runSearchIndexOnce(db, builderOpts(es));
   assert.equal(third.state, 'succeeded');
   assert.equal(third.parts[0].reused, false);
   assert.notEqual(third.parts[0].partId, firstPartId);
@@ -389,7 +389,7 @@ test('retryable bulk failures are retried until confirmed', async () => {
   const es = fakeEs();
   es.state.bulkFailures.push({ status: 429, type: 'es_rejected_execution_exception' });
   es.state.bulkFailures.push({ status: 503, type: 'es_timeout' });
-  const result = await runSearchOnce(db, workerOpts(es, { writeAttempts: 4 }));
+  const result = await runSearchIndexOnce(db, builderOpts(es, { writeAttempts: 4 }));
   assert.equal(result.state, 'succeeded');
   assert.equal(es.state.docs.size, 1);
 });
@@ -402,7 +402,7 @@ test('permanent bulk errors fail the job and never seal a manifest', async () =>
   await queueJob(kb, 'g4', 'r1');
   const es = fakeEs();
   es.state.bulkFailures.push({ status: 400, type: 'mapper_parsing_exception' });
-  const result = await runSearchOnce(db, workerOpts(es));
+  const result = await runSearchIndexOnce(db, builderOpts(es));
   assert.equal(result.state, 'failed');
   assert.equal(result.failure, 'permanent_write_error');
   const manifests = await db.query('SELECT * FROM cimigraph_search_manifests WHERE kb_id=?', [kb]);
@@ -428,7 +428,7 @@ test('visibility mismatch schedules a retry instead of sealing short', async () 
     verifyRetries: 0,
   });
   es.state.countOverride = () => 0;
-  const result = await runSearchOnce(db, workerOpts(es, { writer }));
+  const result = await runSearchIndexOnce(db, builderOpts(es, { writer }));
   // A visibility mismatch is transient (repair plan A.2): nothing is sealed
   // and the task waits out its database-time retry backoff.
   assert.equal(result.state, 'retry_scheduled');
@@ -453,7 +453,7 @@ test('cancellation requested mid-build ends cancelled with nothing sealed', asyn
     await db.query('UPDATE cimigraph_search_jobs SET cancel_requested=1 WHERE kb_id=?', [kb]);
     yield { text: `${node.name} body`, startLine: 1, endLine: 2 };
   };
-  const result = await runSearchOnce(db, workerOpts(es, { pipeline: cancelDuringProjection }));
+  const result = await runSearchIndexOnce(db, builderOpts(es, { pipeline: cancelDuringProjection }));
   assert.equal(result.state, 'cancelled');
   assert.equal(es.state.docs.size, 0, 'nothing written after cancellation is observed');
   const manifests = await db.query('SELECT * FROM cimigraph_search_manifests WHERE kb_id=?', [kb]);
@@ -472,7 +472,7 @@ test('an engine identity that contradicts the pinned profile fails loudly', asyn
      VALUES ('profile-w7','kb-w7','other-model',4,'cosine','lex-v1','v1','v1','v1','v1','[]',1,NULL)`,
   );
   const es = fakeEs();
-  const result = await runSearchOnce(db, workerOpts(es));
+  const result = await runSearchIndexOnce(db, builderOpts(es));
   assert.equal(result.state, 'failed');
   assert.equal(result.failure, 'profile_mismatch');
 });
@@ -488,14 +488,14 @@ test('transient failures retry at most three times, then go terminal', async () 
   // the failure queue outlives three full job attempts.
   for (let i = 0; i < 12; i += 1) es.state.bulkFailures.push({ status: 429, type: 'es_rejected_execution_exception' });
   const notes = [];
-  const opts = workerOpts(es, { writeAttempts: 1, log: (m) => notes.push(m) });
+  const opts = builderOpts(es, { writeAttempts: 1, log: (m) => notes.push(m) });
   const backoffs = [];
-  let last = await runSearchOnce(db, opts);
+  let last = await runSearchIndexOnce(db, opts);
   backoffs.push(last.nextRun);
   // Attempt 2 and 3: let the scheduled backoff expire and claim again.
   for (let i = 0; i < 2; i += 1) {
     await db.query('UPDATE cimigraph_search_jobs SET next_run=1 WHERE kb_id=?', [kb]);
-    last = await runSearchOnce(db, opts);
+    last = await runSearchIndexOnce(db, opts);
     backoffs.push(last.nextRun);
   }
   // Three transient failures consumed all attempts: terminal, no retry.
@@ -524,7 +524,7 @@ test('a cancelled task re-arms on the next publish with a clean state', async ()
     await db.query('UPDATE cimigraph_search_jobs SET cancel_requested=1 WHERE kb_id=?', [kb]);
     yield { text: `${node.name} body`, startLine: 1, endLine: 2 };
   };
-  const cancelled = await runSearchOnce(db, workerOpts(es, { pipeline: cancelDuringProjection }));
+  const cancelled = await runSearchIndexOnce(db, builderOpts(es, { pipeline: cancelDuringProjection }));
   assert.equal(cancelled.state, 'cancelled');
   assert.equal(es.state.docs.size, 0);
   // The next publish of the same revision re-arms the cancelled task with
@@ -534,7 +534,7 @@ test('a cancelled task re-arms on the next publish with a clean state', async ()
   assert.equal(requeued.state, 'queued');
   assert.equal(requeued.cancel_requested, 0);
   assert.equal(requeued.attempt, 0);
-  const rebuilt = await runSearchOnce(db, workerOpts(es));
+  const rebuilt = await runSearchIndexOnce(db, builderOpts(es));
   assert.equal(rebuilt.state, 'succeeded');
   assert.equal(es.state.docs.size, 1);
 });
@@ -553,9 +553,9 @@ test('a lease stolen mid-build aborts with nothing sealed', async () => {
   const stealLease = async function* (node) {
     yield { text: `${node.name} body`, startLine: 1, endLine: 2 };
   };
-  const worker = runSearchOnce(
+  const build = runSearchIndexOnce(
     db,
-    workerOpts(es, {
+    builderOpts(es, {
       pipeline: async function* (node) {
         yield* stealLease(node);
         await db.query(
@@ -566,7 +566,7 @@ test('a lease stolen mid-build aborts with nothing sealed', async () => {
       log: (m) => notes.push(m),
     }),
   );
-  const result = await worker;
+  const result = await build;
   assert.equal(result.state, 'lost_lease');
   assert.ok(notes.some((m) => /lease lost/.test(m)));
   const manifests = await db.query('SELECT * FROM cimigraph_search_manifests WHERE kb_id=?', [kb]);
@@ -601,7 +601,7 @@ test('case-distinct files coexist and node_uid is the projection key of data.id'
   ]);
   await queueJob(kb, 'g11', 'r1');
   const es = fakeEs();
-  const result = await runSearchOnce(db, workerOpts(es));
+  const result = await runSearchIndexOnce(db, builderOpts(es));
   assert.equal(result.state, 'succeeded');
   assert.equal(result.totalDocs, 2);
   const files = await db.query(
@@ -619,7 +619,7 @@ test('case-distinct files coexist and node_uid is the projection key of data.id'
 });
 
 // Repair plan B.3: graphs imported from an existing index store 0-based
-// lines (lineBase 0); the worker converts every position to 1-based.
+// lines (lineBase 0); the builder converts every position to 1-based.
 test('lineBase 0 graphs convert chunk and node lines to 1-based', async () => {
   const kb = 'kb-w12';
   await isolate(kb);
@@ -633,7 +633,7 @@ test('lineBase 0 graphs convert chunk and node lines to 1-based', async () => {
   const echoing = async function* (n) {
     yield { text: `${n.name} echo`, startLine: n.startLine, endLine: n.endLine };
   };
-  const result = await runSearchOnce(db, workerOpts(es, { pipeline: echoing }));
+  const result = await runSearchIndexOnce(db, builderOpts(es, { pipeline: echoing }));
   assert.equal(result.state, 'succeeded');
   const [doc] = [...es.state.docs.values()];
   assert.equal(doc.start_line, 5);
@@ -654,7 +654,7 @@ test('chunks outside node bounds are clamped into them', async () => {
   const wide = async function* () {
     yield { text: 'wide chunk', startLine: 1, endLine: 99 };
   };
-  const result = await runSearchOnce(db, workerOpts(es, { pipeline: wide }));
+  const result = await runSearchIndexOnce(db, builderOpts(es, { pipeline: wide }));
   assert.equal(result.state, 'succeeded');
   const [doc] = [...es.state.docs.values()];
   assert.equal(doc.start_line, 10);
@@ -670,7 +670,7 @@ test('empty graphs publish a zero-document manifest', async () => {
   await seedGraphRaw(kb, 'g14', 'r1', '@sw14', trustedMeta(0, 0), []);
   await queueJob(kb, 'g14', 'r1');
   const es = fakeEs();
-  const result = await runSearchOnce(db, workerOpts(es));
+  const result = await runSearchIndexOnce(db, builderOpts(es));
   assert.equal(result.state, 'succeeded');
   assert.equal(result.totalDocs, 0);
   const [manifest] = await db.query(
@@ -690,7 +690,7 @@ test('graphs where every node has an explicit exclusion publish zero docs', asyn
   await seedGraph(kb, 'g15', 'r1', '@sw15', [community, { ...community, id: 'c2' }]);
   await queueJob(kb, 'g15', 'r1');
   const es = fakeEs();
-  const result = await runSearchOnce(db, workerOpts(es));
+  const result = await runSearchIndexOnce(db, builderOpts(es));
   assert.equal(result.state, 'succeeded');
   assert.equal(result.totalDocs, 0);
   assert.equal(result.projection.excluded.no_file_path, 2);
@@ -709,7 +709,7 @@ test('unexplained zero-document projections fail permanently', async () => {
   await queueJob(kb, 'g16', 'r1');
   const es = fakeEs();
   const silent = async function* () {};
-  const result = await runSearchOnce(db, workerOpts(es, { pipeline: silent }));
+  const result = await runSearchIndexOnce(db, builderOpts(es, { pipeline: silent }));
   assert.equal(result.state, 'failed');
   assert.equal(result.failure, 'pipeline_no_output');
   assert.equal(result.nextRun, null, 'permanent failure never retries');
@@ -729,7 +729,7 @@ test('a missing page fails the read permanently with nothing sealed', async () =
   ]);
   await queueJob(kb, 'g17', 'r1');
   const es = fakeEs();
-  const result = await runSearchOnce(db, workerOpts(es));
+  const result = await runSearchIndexOnce(db, builderOpts(es));
   assert.equal(result.state, 'failed');
   assert.equal(result.failure, 'graph_page_missing');
   assert.equal(result.nextRun, null, 'integrity failures never retry');
@@ -744,7 +744,7 @@ test('a corrupt page payload fails the read permanently', async () => {
   await seedGraphRaw(kb, 'g18', 'r1', '@sw18', trustedMeta(1, 1), [[0, '{not json']]);
   await queueJob(kb, 'g18', 'r1');
   const es = fakeEs();
-  const result = await runSearchOnce(db, workerOpts(es));
+  const result = await runSearchIndexOnce(db, builderOpts(es));
   assert.equal(result.state, 'failed');
   assert.equal(result.failure, 'graph_page_corrupt');
   const nonArray = 'kb-w18b';
@@ -754,7 +754,7 @@ test('a corrupt page payload fails the read permanently', async () => {
     [0, JSON.stringify({ not: 'an array' })],
   ]);
   await queueJob(nonArray, 'g18b', 'r1');
-  const resultB = await runSearchOnce(db, workerOpts(es));
+  const resultB = await runSearchIndexOnce(db, builderOpts(es));
   assert.equal(resultB.state, 'failed');
   assert.equal(resultB.failure, 'graph_page_corrupt');
 });
@@ -768,7 +768,7 @@ test('a node-count mismatch against the declared stats fails permanently', async
   ]);
   await queueJob(kb, 'g19', 'r1');
   const es = fakeEs();
-  const result = await runSearchOnce(db, workerOpts(es));
+  const result = await runSearchIndexOnce(db, builderOpts(es));
   assert.equal(result.state, 'failed');
   assert.equal(result.failure, 'graph_node_count_mismatch');
 });
@@ -782,7 +782,7 @@ test('legacy metadata without the trusted contract fails permanently', async () 
   ]);
   await queueJob(kb, 'g20', 'r1');
   const es = fakeEs();
-  const result = await runSearchOnce(db, workerOpts(es));
+  const result = await runSearchIndexOnce(db, builderOpts(es));
   assert.equal(result.state, 'failed');
   assert.equal(result.failure, 'graph_metadata_untrusted');
 });
@@ -810,9 +810,9 @@ test('a revision change mid-read aborts the candidate as non-permanent', async (
     );
     yield { text: 'racing body', startLine: 1, endLine: 2 };
   };
-  const result = await runSearchOnce(
+  const result = await runSearchIndexOnce(
     db,
-    workerOpts(es, { pipeline: racing, reader: { pageSize: 1 } }),
+    builderOpts(es, { pipeline: racing, reader: { pageSize: 1 } }),
   );
   assert.equal(result.state, 'retry_scheduled');
   assert.equal(result.failure, 'graph_changed');
@@ -832,7 +832,7 @@ test('reads over the node budget fail permanently', async () => {
   ]);
   await queueJob(kb, 'g22', 'r1');
   const es = fakeEs();
-  const result = await runSearchOnce(db, workerOpts(es, { reader: { maxNodes: 1 } }));
+  const result = await runSearchIndexOnce(db, builderOpts(es, { reader: { maxNodes: 1 } }));
   assert.equal(result.state, 'failed');
   assert.equal(result.failure, 'graph_read_over_budget');
   assert.equal(result.nextRun, null);
@@ -860,9 +860,9 @@ test('neo4j-backed graphs read pages through the page reader', async () => {
   }
   await queueJob(kb, 'g23', 'r1');
   const es = fakeEs();
-  const result = await runSearchOnce(
+  const result = await runSearchIndexOnce(
     db,
-    workerOpts(es, {
+    builderOpts(es, {
       reader: {
         pageReader: async (storageId, page) => {
           const [row] = await db.query(
@@ -890,7 +890,7 @@ test('multi-page graphs stream through in bounded batches', async () => {
   ]);
   await queueJob(kb, 'g24', 'r1');
   const es = fakeEs();
-  const result = await runSearchOnce(db, workerOpts(es, { reader: { pageSize: 2 } }));
+  const result = await runSearchIndexOnce(db, builderOpts(es, { reader: { pageSize: 2 } }));
   assert.equal(result.state, 'succeeded');
   assert.equal(result.totalDocs, 6);
 });
@@ -905,7 +905,7 @@ test('an existing index with a mismatched mapping fails as schema_mismatch', asy
   await seedGraph(kb, 'g25', 'r1', '@sw25', [fileNode('src/a.ts', 'aaa', 'a.ts')]);
   await queueJob(kb, 'g25', 'r1');
   const es = fakeEs();
-  const good = await runSearchOnce(db, workerOpts(es));
+  const good = await runSearchIndexOnce(db, builderOpts(es));
   assert.equal(good.state, 'succeeded');
   assert.ok(es.state.mapping, 'first run created the mapping');
 
@@ -920,7 +920,7 @@ test('an existing index with a mismatched mapping fails as schema_mismatch', asy
   await setSearchEnabled(db, kb2, true, 'profile-w25b');
   await seedGraph(kb2, 'g25b', 'r1', '@sw25b', [fileNode('src/a.ts', 'aaa', 'a.ts')]);
   await queueJob(kb2, 'g25b', 'r1');
-  const result = await runSearchOnce(db, workerOpts(es));
+  const result = await runSearchIndexOnce(db, builderOpts(es));
   assert.equal(result.state, 'failed');
   assert.equal(result.failure, 'schema_mismatch');
   assert.equal(result.nextRun, null, 'template mismatches are permanent');
@@ -935,14 +935,14 @@ test('a matching existing mapping lets the build proceed', async () => {
   await seedGraph(kb, 'g26', 'r1', '@sw26', [fileNode('src/a.ts', 'aaa', 'a.ts')]);
   await queueJob(kb, 'g26', 'r1');
   const es = fakeEs();
-  const first = await runSearchOnce(db, workerOpts(es));
+  const first = await runSearchIndexOnce(db, builderOpts(es));
   assert.equal(first.state, 'succeeded');
   const kb2 = 'kb-w26b';
   await isolate(kb2);
   await setSearchEnabled(db, kb2, true, 'profile-w26b');
   await seedGraph(kb2, 'g26b', 'r1', '@sw26b', [fileNode('src/b.ts', 'bbb', 'b.ts')]);
   await queueJob(kb2, 'g26b', 'r1');
-  const second = await runSearchOnce(db, workerOpts(es));
+  const second = await runSearchIndexOnce(db, builderOpts(es));
   assert.equal(second.state, 'succeeded');
   assert.equal(second.totalDocs, 1);
   const mappingCalls = es.state.calls.filter((c) => c.path === '/idx/_mapping').length;
@@ -971,7 +971,7 @@ test('the compiled default pipeline runs end to end and emits resolvable UIDs', 
   const es = fakeEs();
   // pipeline: undefined falls back to the default (compiled) pipeline; the
   // identity/embed stubs keep the run offline while the chunker stays real.
-  const result = await runSearchOnce(db, workerOpts(es, { pipeline: undefined }));
+  const result = await runSearchIndexOnce(db, builderOpts(es, { pipeline: undefined }));
   assert.equal(result.state, 'succeeded');
   assert.ok(result.totalDocs >= 1, 'default pipeline produced documents');
   // Stronger, direct check: every indexed document UID matches the identity
@@ -1002,7 +1002,7 @@ test('a foreign-owned ES document fails the build as ownership corruption', asyn
     const [id, doc] = [...state.docs.entries()][0];
     state.docs.set(id, { ...doc, kb_id: 'kb-foreign' });
   };
-  const result = await runSearchOnce(db, workerOpts(es, { writeAttempts: 1 }));
+  const result = await runSearchIndexOnce(db, builderOpts(es, { writeAttempts: 1 }));
   assert.equal(result.state, 'failed');
   assert.equal(result.failure, 'part_ownership_mismatch');
   const manifests = await db.query('SELECT * FROM cimigraph_search_manifests WHERE kb_id=?', [kb]);
@@ -1019,7 +1019,7 @@ test('partial shard refreshes are retried as visibility errors, never sealed', a
   await queueJob(kb, 'gc2', 'r1');
   const es = fakeEs();
   es.state.refreshShards = { total: 2, successful: 1 };
-  const result = await runSearchOnce(db, workerOpts(es));
+  const result = await runSearchIndexOnce(db, builderOpts(es));
   assert.equal(result.failure, 'visibility_mismatch');
   assert.ok(['failed', 'retry_scheduled'].includes(result.state));
   const manifests = await db.query('SELECT * FROM cimigraph_search_manifests WHERE kb_id=?', [kb]);
@@ -1034,7 +1034,7 @@ test('mget transport failures degrade to a retryable visibility error', async ()
   await queueJob(kb, 'gc3', 'r1');
   const es = fakeEs();
   es.state.mgetOverride = () => ({ status: 503, error: 'unavailable' });
-  const result = await runSearchOnce(db, workerOpts(es));
+  const result = await runSearchIndexOnce(db, builderOpts(es));
   assert.equal(result.failure, 'visibility_mismatch');
   assert.ok(['failed', 'retry_scheduled'].includes(result.state));
 });
@@ -1050,7 +1050,7 @@ test('duplicated mget rows are rejected as a retryable visibility error', async 
     const docs = body.ids.map((id) => ({ _id: id, found: true, _source: es.state.docs.get(id) }));
     return { docs: [docs[0], docs[0], ...docs.slice(1)] };
   };
-  const result = await runSearchOnce(db, workerOpts(es));
+  const result = await runSearchIndexOnce(db, builderOpts(es));
   assert.equal(result.failure, 'visibility_mismatch');
   assert.ok(['failed', 'retry_scheduled'].includes(result.state));
   const manifests = await db.query('SELECT * FROM cimigraph_search_manifests WHERE kb_id=?', [kb]);
@@ -1065,7 +1065,7 @@ test('a malformed bulk response retries the whole batch and times out', async ()
   await queueJob(kb, 'gc5', 'r1');
   const es = fakeEs();
   es.state.bulkDropItems = 1;
-  const result = await runSearchOnce(db, workerOpts(es, { writeAttempts: 2 }));
+  const result = await runSearchIndexOnce(db, builderOpts(es, { writeAttempts: 2 }));
   assert.equal(result.failure, 'write_timeout');
   assert.ok(['failed', 'retry_scheduled'].includes(result.state));
   const manifests = await db.query('SELECT * FROM cimigraph_search_manifests WHERE kb_id=?', [kb]);
@@ -1084,7 +1084,7 @@ test('candidates are registered before writing and abandoned on write failure', 
   const es = fakeEs();
   // One persistently unconfirmable batch exhausts the retry budget.
   es.state.countOverride = 5;
-  const result = await runSearchOnce(db, workerOpts(es));
+  const result = await runSearchIndexOnce(db, builderOpts(es));
   assert.equal(result.failure, 'visibility_mismatch');
   assert.ok(['failed', 'retry_scheduled'].includes(result.state));
   // The candidate registration survives as an inspectable row, flagged with
@@ -1128,7 +1128,7 @@ test('a preempted search head ends the attempt superseded, not failed', async ()
       });
     });
   };
-  const result = await runSearchOnce(db, workerOpts(es));
+  const result = await runSearchIndexOnce(db, builderOpts(es));
   assert.equal(result.state, 'superseded');
   const [jobRow] = await db.query('SELECT state,failure FROM cimigraph_search_jobs WHERE kb_id=?', [kb]);
   assert.equal(jobRow.state, 'superseded');
@@ -1156,7 +1156,7 @@ test('a lost seal receipt is re-verified instead of reported failed', async () =
   await queueJob(kb, 'gc8', 'r1');
   const es = fakeEs();
   // Simulate a dropped connection after the seal COMMIT: the transaction
-  // resolves server-side, but the client promise rejects. The worker must
+  // resolves server-side, but the client promise rejects. The builder must
   // re-verify by job row + manifest and report success, not failure.
   const origTx = db.transaction.bind(db);
   let sabotageUsed = false;
@@ -1170,7 +1170,7 @@ test('a lost seal receipt is re-verified instead of reported failed', async () =
     return origTx(fn);
   };
   try {
-    const result = await runSearchOnce(db, workerOpts(es));
+    const result = await runSearchIndexOnce(db, builderOpts(es));
     assert.equal(result.state, 'succeeded');
     assert.ok(result.manifestId, 'the committed manifest id is reported');
   } finally {

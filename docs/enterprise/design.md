@@ -1,24 +1,8 @@
 # 企业服务架构
 
-Web、知识库平台与 MCP 适配器通过企业 API 使用受权限约束的知识库。每个知识库可以关联多张图，每张图绑定受管 Git 来源与分支。
+[架构图与数据流](../../ARCHITECTURE.md)说明了在线查询、图谱构建、检索索引构建和回收之间的关系。四个镜像及各运行入口见[服务清单](service-naming.md)。
 
-```mermaid
-flowchart LR
-  Web --> API
-  MCP --> API
-  API --> Parser
-  Parser --> PostgreSQL
-  Worker --> PostgreSQL
-  Worker --> Git
-  Worker --> Analyzer
-  Analyzer --> Neo4j
-  API --> Query
-  Query --> PostgreSQL
-  Query --> Neo4j
-```
-
-Worker 获取租约后检出指定提交，分析器在内存中构图并先发布节点再发布关系。查询服务根据 PostgreSQL 中的版本指针读取已完成的图，读租约保护正在使用的快照。详见[索引协议](indexing.md)。
-
-## 大图浏览
-
-通过知识库控制台选择图谱，按版本读取图页和邻域。客户端切换版本时取消旧请求，影响分析按层展开。详见[查询指南](query.md)。
+- [受管索引任务](indexing.md)说明 Git 来源、图谱发布、检索索引和进度订阅。
+- [混合检索设计](hybrid-search-design.md)记录关键词与向量检索的设计和演进计划。
+- [查询指南](query.md)说明图谱浏览、邻域和影响分析。
+- [部署与验收](deployment.md)说明镜像构建、配置与上线检查。

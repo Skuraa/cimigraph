@@ -1,4 +1,4 @@
-// The Python integration suite starts the backend and seeds a read-only test scope.
+// The Python integration suite starts the API and seeds a read-only test scope.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
@@ -7,7 +7,7 @@ import { TOOLS, createApiClient, dispatchTool, readResource } from '../src/api.j
 const kb = 'test';
 const baseUrl = process.env.TEST_API_URL;
 const token = process.env.TEST_API_TOKEN;
-assert.ok(baseUrl && token, 'Run pytest services/backend/tests with TEST_DATABASE_URL');
+assert.ok(baseUrl && token, 'Run pytest services/api/tests with TEST_DATABASE_URL');
 const client = createApiClient({ baseUrl, token, kb });
 
 test('the tool table maps only graph operations', () => {

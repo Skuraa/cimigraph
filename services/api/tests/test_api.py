@@ -24,8 +24,8 @@ def auth(token):
     return {"Authorization": "Bearer " + token}
 
 
-def test_permissions_and_publication(backend):
-    app, writer, reader = backend
+def test_permissions_and_publication(api):
+    app, writer, reader = api
     client = app.test_client()
     path = BASE + "/publication"
     assert client.get(path).status_code == 401
@@ -50,8 +50,8 @@ def test_permissions_and_publication(backend):
     )
 
 
-def test_mcp_adapter(backend):
-    app, writer, reader = backend
+def test_mcp_adapter(api):
+    app, writer, reader = api
     result = app.test_client().put(GRAPH, json=DATA, headers=auth(writer))
     assert result.status_code == 201, result.data
     server = create_server(app, host="127.0.0.1", port=0)

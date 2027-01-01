@@ -1,13 +1,13 @@
 // Public graph IDs never identify a staging area. Pre-upgrade IDs remain valid
 // physical keys, new keys start with '@' (forbidden in public identifiers).
-import { dbTime } from './index-queue.js';
+import { dbTime } from './graph-index-queue.js';
 import { ApiError } from './api-error.js';
-import { searchProtection, missingSearchRegistry } from './index-versions.js';
+import { searchProtection, missingSearchRegistry } from './search-index-versions.js';
 
 
 // A crash leaves only expiring data. Holding this row while flushing prevents
 // collection from racing an active publisher, even after a long pause.
-export async function touchVersion(db, q, storage, activate = false) {
+export async function touchGraphVersion(db, q, storage, activate = false) {
   const rows = await q(
     `UPDATE cimigraph_versions SET expires=${activate ? 'NULL' : dbTime(db) + '+3600000'}
     WHERE storage_id=? AND expires>${dbTime(db)} RETURNING storage_id`,
@@ -15,11 +15,11 @@ export async function touchVersion(db, q, storage, activate = false) {
   );
   if (!rows.length) throw new ApiError(409, 'Publication expired');
 }
-export async function retireVersion(db, q, storage) {
+export async function retireGraphVersion(db, q, storage) {
   await q(`UPDATE cimigraph_versions SET expires=${dbTime(db)} WHERE storage_id=?`, [storage]);
 }
 
-export async function collectVersions(db) {
+export async function collectGraphVersions(db) {
   // A storage version with an in-flight search build stays pinned (§2.3).
   // Probe outside the collector's transaction: a failed statement inside it
   // would abort the whole transaction on PostgreSQL, and a pre-migration

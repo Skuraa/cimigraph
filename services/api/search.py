@@ -1,7 +1,7 @@
 """Online hybrid code search (design §6.2/§6.3, repair plan batch C).
 
 One POST endpoint per knowledge base. The client never sees Elasticsearch:
-it sends a plain query plus scoping knobs, the backend reads a short PG
+it sends a plain query plus scoping knobs, the API reads a short PG
 snapshot (settings, generation, active heads, the visible part set with
 full ownership), then runs the lexical and semantic lanes against ES with
 authorization filters decided BEFORE candidate generation, folds each
@@ -42,7 +42,7 @@ MODES = ("lexical", "semantic", "hybrid")
 LANE_SIZE = 80
 KNN_CANDIDATES = 320
 RRF_K = 60
-# Keep in sync with services/indexer/enterprise/src/search-worker.js lexicalTerms.
+# Keep in sync with services/indexer/enterprise/src/search-index-builder.js lexicalTerms.
 ASCII_TERM = re.compile(r"[a-z][a-z0-9_$]*|[0-9]+")
 CJK_RUN = re.compile(r"[\u4e00-\u9fff]+")
 SNAPSHOT_SALT = "code-search-v2"
@@ -132,7 +132,7 @@ def _embed_query(app, text):
 
 
 def lexical_terms(text):
-    """Mirror of the indexer's pre-tokenization (§6.1): NFKC + lowercase,
+    """Mirror of the search indexer's pre-tokenization (§6.1): NFKC + lowercase,
     ASCII identifier/number runs, CJK <=3 unigrams else bigrams, cap 512."""
     norm = unicodedata.normalize("NFKC", str(text or "")).lower()
     out = []

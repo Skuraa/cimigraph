@@ -1,13 +1,13 @@
-// Repair plan B acceptance: the worker's embedding configuration is the
+// Repair plan B acceptance: the builder's embedding configuration is the
 // retrieval module's own DEFAULT_EMBEDDING_CONFIG merged with explicit
 // overrides, validated at startup, and the shared chunker guarantees that
 // every accepted node yields at least one embedding input — the foundation
-// the zero-document policy in search-worker.test.js builds on. This file
+// the zero-document policy in search-index-builder.test.js builds on. This file
 // exercises the REAL compiled dist (services/indexer/cimigraph/dist).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { nodeIdentity } from '../src/graph-reader.js';
-import { resolveEmbeddingConfig, validateEmbeddingConfig } from '../src/search-worker.js';
+import { resolveEmbeddingConfig, validateEmbeddingConfig } from '../src/search-index-builder.js';
 
 // The dist is a git-ignored build artifact; keep `npm test` green on fresh
 // clones by skipping (not failing) the dist-backed cases when absent.

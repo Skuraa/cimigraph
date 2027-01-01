@@ -8,14 +8,18 @@ flowchart LR
   B[GitHub Push] --> KB
   C[用户刷新] --> KB
   D[定时检查] --> KB
-  KB -->|POST index-jobs| API[cimigraph API]
+  KB -->|POST index-jobs| API[cimigraph-api]
   KB -->|GET 进度| API
   API --> Q[(PostgreSQL 任务与绑定)]
-  W[受限 Worker 池] -->|领取和续租| Q
+  W[graph-indexer] -->|领取和续租| Q
   W -->|拉取分支| G[Git]
   W -->|临时检出并解析| R[Pod 本地临时目录，任务后清理]
   W -->|发布图谱| P[(Neo4j)]
-  API -->|查询| P
+  S[search-indexer] -->|领取构建任务并发布清单| Q
+  S -->|读取已发布快照| P
+  S -->|写词项和向量| E[(Elasticsearch)]
+  API -->|图查询| P
+  API -->|代码检索| E
 ```
 
 ## 生命周期
@@ -26,9 +30,11 @@ flowchart LR
 | 图谱 | graphId 全局唯一，固定到知识库。每次成功发布生成一个 revision |
 | 索引来源 | 一个 graphId 绑定一个受信任的 Git HTTPS URL 和分支，sourceId 标识这次绑定。相同仓库的多个分支用不同 graphId |
 | 同步任务 | jobId 对应一次请求，记录状态、阶段、提交号、版本、执行次数与错误。结束后保留 30 天，包含请求去重记录 |
-| 执行进程 | 每个 Worker 在独立临时目录解析当前提交，任务结束后清理目录。 |
+| 执行进程 | 每个 `graph-indexer` 副本在独立临时目录解析当前提交，任务结束后清理目录。 |
 
-新流程用受限 Worker 池，任务完全由数据库记录。不要同时为受管图谱运行旧 Job。旧入口和外部 PUT 不可覆盖已绑定图谱。解绑不会删除已发布版本，图谱删除仍然需要 write 权限和 If-Match。
+`graph-indexer` 领取图任务。启用混合检索后，图版本发布或跳过构图时会检查该版本的检索任务。`search-indexer` 读取快照，构建并校验检索索引。`search-index-gc` 定期对账并回收无引用分区。管理入口 `search-index-admin` 可按知识库启停、检查和回填，详见[部署指南](deployment.md)。
+
+所有任务由 PostgreSQL 记录。不要同时为受管图谱运行旧 Job。旧入口和外部 PUT 不可覆盖已绑定图谱。解绑不会删除已发布版本，图谱删除仍然需要 write 权限和 If-Match。
 
 ## 一个构建入口
 
@@ -66,19 +72,21 @@ curl -fsS -X POST -H "Authorization: Bearer $INDEX_TOKEN" "$KB/index-jobs/$JOB_I
 curl -fsS -N -H "Authorization: Bearer $INDEX_TOKEN" "$KB/index-jobs/$JOB_ID/events"
 ```
 
-任务状态可按 2 至 5 秒间隔轮询，收到终态停止。status 为 queued、running、succeeded、skipped、failed 或 cancelled。stage 包含 fetch、analyze、publish，progress 从 0 到 100，按阶段和 CLI 输出估算，不能用于承诺剩余时间。正常结束返回 commit 和 revision。skipped 保留当前 revision。错误示例为 fetch_failed、analyze_failed、publish_failed、timeout 和 lease_expired。已取消的执行中任务在持有者下一次续租时终止，取消请求与发布在同一行上原子互斥，已取消任务不会发布结果。任务响应不返回 Git 日志或凭据。
+任务状态可按 2 至 5 秒间隔轮询，收到终态停止。`graphStatus` 表示图谱阶段，`search.status` 表示检索阶段，`status` 表示本次请求的整体状态。启用检索后，图谱已就绪时整体状态仍可能为 `running`。默认 SSE 在图谱阶段结束时关闭，等待两个阶段请使用 `?scope=overall`。
 
-进度流断开后将最后完整事件的 `id` 原样放入 `Last-Event-ID`。它是不透明的快照游标，不是进度值或可排序序号。服务端只抑制完全相同的非终态快照；重新领取后即使进度降低也会推送，终态总会再次发送后关闭。旧数字 ID 会触发发送当前快照。流同步当前状态，不回放历史进度；旧解析副本不具备新语义，滚动更新时可用状态接口确认终态。
+图谱阶段的状态为 queued、running、succeeded、skipped、failed 或 cancelled。stage 包含 fetch、analyze、publish，progress 从 0 到 100，按构图阶段估算，不能用于承诺剩余时间。正常结束返回 commit 和 revision。skipped 保留当前 revision。错误示例为 fetch_failed、analyze_failed、publish_failed、timeout 和 lease_expired。已取消的执行中任务在持有者下一次续租时终止，取消请求与发布在同一行上原子互斥，已取消任务不会发布结果。任务响应不返回 Git 日志或凭据。
+
+进度流断开后将最后完整事件的 `id` 原样放入 `Last-Event-ID`。它是不透明的快照游标，不是进度值或可排序序号。服务端只抑制完全相同的非终态快照；重新领取后即使进度降低也会推送，终态总会再次发送后关闭。旧数字 ID 会触发发送当前快照。流同步当前状态，不回放历史进度；旧 API 副本不具备新语义，滚动更新时可用状态接口确认终态。
 
 需要改绑时先停止该来源的回调和定时任务，等运行中与排队中的任务结束，从 index-source 获取 sourceId，调用 `DELETE $GRAPH/index-source?sourceId=<当前值>`，成功返回 204。随后用新的 requestId 和新来源重新提交。期间旧图仍可读。
 
-只允许刷新现有绑定的客户端，应将 `GET $GRAPH/index-source` 返回的强 ETag 原样用于索引提交的 `If-Match` 请求头。解析服务在与解绑共用的事务锁下核对当前绑定；变更或解绑后，旧条件返回 412，不创建新任务或绑定。同一已接受请求的幂等重放仍返回原任务。首次提交或平台明确改绑后不带该请求头。先完成所有网关和解析副本升级，再启用依赖该条件的客户端；旧解析副本不保证此语义。
+只允许刷新现有绑定的客户端，应将 `GET $GRAPH/index-source` 返回的强 ETag 原样用于索引提交的 `If-Match` 请求头。API 在与解绑共用的事务锁下核对当前绑定；变更或解绑后，旧条件返回 412，不创建新任务或绑定。同一已接受请求的幂等重放仍返回原任务。首次提交或平台明确改绑后不带该请求头。先完成所有网关和 API 副本升级，再启用依赖该条件的客户端；旧 API 副本不保证此语义。
 
 ## 知识库侧接入
 
-平台通过 HTTP 提交任务并保存返回的 jobId 以查询进度。参见[索引集成测试](../../services/backend/tests/test_contract.py)。
+平台通过 HTTP 提交任务并保存返回的 jobId 以查询进度。参见[索引集成测试](../../services/api/tests/test_contract.py)。
 
-## 全局并发与资源
+## 图谱索引的全局并发与资源
 
 使用独立的 indexAdmin 令牌访问内网管理接口。以下示例限制全局最多 2 个执行中、100 个等待中的请求。
 
@@ -89,17 +97,17 @@ curl -fsS -X PUT "$BASE_URL/api/v1/index-limits" \
 curl -fsS -H "Authorization: Bearer $ADMIN_TOKEN" "$BASE_URL/api/v1/index-limits"
 ```
 
-返回 maxRunning、maxQueued、maxPerKb、running、queued。参数范围依次为 1 至 256、1 至 100000 和 1 至 256；三个字段必须同时提供。maxPerKb 限制单个知识库同时运行的构建任务数，防止一个租户占满执行池。调低上限时已运行任务正常收尾，多余的排队任务继续保留。提高并发不会自动增加 Worker 数量。
+返回 maxRunning、maxQueued、maxPerKb、running、queued。参数范围依次为 1 至 256、1 至 100000 和 1 至 256；三个字段必须同时提供。maxPerKb 限制单个知识库同时运行的构建任务数，防止一个租户占满执行池。调低上限时已运行任务正常收尾，多余的排队任务继续保留。提高并发不会自动增加 `graph-indexer` 副本数。
 
-- 所有副本在同一个 PostgreSQL 库中锁定限额行后领取任务。优先服务最久未领取任务的知识库，同库按创建时间领取，每个图谱最多一个运行任务。实际正常并发不超过 Worker 数和全局限额中的较小者。选择只运行一个 Worker 时，同时将 Deployment 副本数和 maxRunning 设为 1。
-- [部署清单](../../deployment.yaml) 为每个 indexer 副本提供独立的临时工作空间。
-- Worker 每 15 秒续租，租约 90 秒。异常退出后由其他 Worker 检查过期任务，最多尝试 3 次。单次执行最长 1 小时。图谱写入和成功状态在同一事务中提交，过期执行进程失去发布权。租约负责控制发布权，物理资源上限由容器和集群配额保障。非受管旧 Job 不计入队列。
+- 所有副本在同一个 PostgreSQL 库中锁定限额行后领取任务。优先服务最久未领取任务的知识库，同库按创建时间领取，每个图谱最多一个运行任务。实际正常并发不超过图谱索引器副本数和全局限额中的较小者。选择只运行一个副本时，同时将 Deployment 副本数和 maxRunning 设为 1。
+- [部署清单](../../deployment.yaml) 为每个 `graph-indexer` 副本提供独立的临时工作空间。
+- `graph-indexer` 每 15 秒续租，租约 90 秒。异常退出后由其他副本检查过期任务，最多尝试 3 次。单次执行最长 1 小时。图谱写入和成功状态在同一事务中提交，过期执行进程失去发布权。租约负责控制发布权，物理资源上限由容器和集群配额保障。非受管旧 Job 不计入队列。
 
 ## 本地启动与 K8s 发布
 
-首次使用前先迁移数据库，给运行角色授予新增表权限。参照[部署手册](deployment.md)的前 3 节准备镜像、PostgreSQL、Secret 和 API。将本节的来源和令牌配置补充到相应 Secret。普通查询仍可独立运行，不启用同步时不需要额外的来源配置。
+首次使用前先迁移数据库，给运行角色授予新增表权限。参照[部署手册](deployment.md)准备镜像、PostgreSQL、Secret 和 API。将本节的来源和令牌配置补充到相应 Secret。普通查询仍可独立运行，不启用同步时不需要额外的来源配置。
 
-**来源策略**。API 与 Worker 都设置 CIMIGRAPH_INDEX_SOURCES，精确匹配知识库、URL 和分支。只允许已审查的仓库与分支，拒绝客户端传入本地路径、嵌入凭据、重定向、子模块、符号链接和仓库自带的根 .cimigraph 索引。示例为单条规则，多仓库时追加数组元素。不要允许不受信任的代码在共享部署中运行。
+**来源策略**。API 与 `graph-indexer` 都设置 CIMIGRAPH_INDEX_SOURCES，精确匹配知识库、URL 和分支。只允许已审查的仓库与分支，拒绝客户端传入本地路径、嵌入凭据、重定向、子模块、符号链接和仓库自带的根 .cimigraph 索引。示例为单条规则，多仓库时追加数组元素。不要允许不受信任的代码在共享部署中运行。
 
 ```json
 [{"knowledgeBaseId":"kb-demo","gitUrl":"https://code.example.org/acme/orders.git","branch":"main"}]
@@ -114,10 +122,10 @@ curl -fsS -H "Authorization: Bearer $ADMIN_TOKEN" "$BASE_URL/api/v1/index-limits
 ]
 ```
 
-通过[服务部署指南](deployment.md)配置 API、Worker、PostgreSQL 和 Neo4j，使用受管 Git 来源提交索引。
+通过[服务部署指南](deployment.md)配置 API、`graph-indexer`、PostgreSQL 和 Neo4j，使用受管 Git 来源提交索引。
 
-**Kubernetes**。按[部署说明](deployment.md)配置 indexer 的临时磁盘空间和 Git 访问凭据。
+**Kubernetes**。按[部署说明](deployment.md)配置 `graph-indexer` 的临时磁盘空间和 Git 访问凭据。
 
-变更配置后滚动重启使用该配置的角色（backend 或 indexer）以加载新环境变量，tokens 文件须保留仍在使用的其他令牌。私有 Git 使用只读凭据和平台提供的 GIT_ASKPASS，可选 Secret cimigraph-index-git 的 askpass 文件按可执行文件挂载到 /run/git/askpass。按批准的主机和仓库控制凭据范围。需要内部 CA 时将证书挂载到 Worker 并配置 GIT_SSL_CAINFO。离线环境可由管理员在 Worker 设置 CIMIGRAPH_INDEX_MIRRORS，将批准的 URL 映射到只读本地镜像的绝对路径。该路径不接受 HTTP 传参。
+变更配置后滚动重启使用该配置的角色（`cimigraph-api` 或 `cimigraph-graph-indexer`）以加载新环境变量，tokens 文件须保留仍在使用的其他令牌。私有 Git 使用只读凭据和平台提供的 GIT_ASKPASS，可选 Secret cimigraph-index-git 的 askpass 文件按可执行文件挂载到 /run/git/askpass。按批准的主机和仓库控制凭据范围。需要内部 CA 时将证书挂载到 `graph-indexer` 并配置 GIT_SSL_CAINFO。离线环境可由管理员在 `graph-indexer` 设置 CIMIGRAPH_INDEX_MIRRORS，将批准的 URL 映射到只读本地镜像的绝对路径。该路径不接受 HTTP 传参。
 
-只将 index-jobs、index-source 和 index-limits 开放给相应的内网服务。配置网关时注意普通查询和管理路径的访问边界。定时任务与 Webhook 在知识库侧接入后再开启流量。直接写库的一次性 Kubernetes Job 入口已退役，勿与受管队列混用。
+只将 index-jobs、index-source 和 index-limits 开放给相应的内网服务。配置网关时注意普通查询和管理路径的访问边界。定时任务与 Webhook 在知识库侧接入后再开启流量。旧的一次性构图 Job 已退役。`search-index-admin` 管理 Job 仅用于检索索引运维。

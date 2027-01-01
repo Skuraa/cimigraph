@@ -20,10 +20,10 @@ GRAPHS = "/api/v1/knowledge-bases/test/graphs"
 
 
 @pytest.fixture
-def index_backend(backend_env):
+def index_api(api_env):
     token = uuid4().hex
     env = dict(
-        backend_env,
+        api_env,
         CIMIGRAPH_TOKENS=json.dumps(
             [dict(token=token, knowledgeBases=["test"], write=True, index=True)]
         ),
@@ -36,9 +36,9 @@ def index_backend(backend_env):
 
 
 @pytest.fixture
-def db(backend_env):
+def db(api_env):
     with psycopg.connect(
-        backend_env["DATABASE_URL"], autocommit=False, row_factory=psycopg.rows.dict_row
+        api_env["DATABASE_URL"], autocommit=False, row_factory=psycopg.rows.dict_row
     ) as conn:
         yield conn
 
@@ -138,8 +138,8 @@ def view(client, token, jid):
     return r.json
 
 
-def test_overall_running_and_search_outcomes(index_backend, db):
-    app, token = index_backend
+def test_overall_running_and_search_outcomes(index_api, db):
+    app, token = index_api
     client = app.test_client()
     gid = "flow-a"
     job = submit(client, token, gid)
@@ -184,8 +184,8 @@ def test_overall_running_and_search_outcomes(index_backend, db):
     assert seen["search"]["ready"] is True
 
 
-def test_request_history_survives_newer_revision(index_backend, db):
-    app, token = index_backend
+def test_request_history_survives_newer_revision(index_api, db):
+    app, token = index_api
     client = app.test_client()
     gid = "flow-b"
     job = submit(client, token, gid)
@@ -201,8 +201,8 @@ def test_request_history_survives_newer_revision(index_backend, db):
     assert seen["search"]["ready"] is False
 
 
-def test_superseded_and_redacted_failure(index_backend, db):
-    app, token = index_backend
+def test_superseded_and_redacted_failure(index_api, db):
+    app, token = index_api
     client = app.test_client()
     gid = "flow-c"
     job = submit(client, token, gid)
@@ -227,8 +227,8 @@ def test_superseded_and_redacted_failure(index_backend, db):
     assert seen["search"]["error"] == "search_failed"
 
 
-def test_profile_switch_keeps_history_traceable(index_backend, db):
-    app, token = index_backend
+def test_profile_switch_keeps_history_traceable(index_api, db):
+    app, token = index_api
     client = app.test_client()
     gid = "flow-d"
     job = submit(client, token, gid)
@@ -243,8 +243,8 @@ def test_profile_switch_keeps_history_traceable(index_backend, db):
     assert seen["search"]["ready"] is False
 
 
-def test_cancel_releases_only_this_request(index_backend, db):
-    app, token = index_backend
+def test_cancel_releases_only_this_request(index_api, db):
+    app, token = index_api
     client = app.test_client()
     gid = "flow-e"
     first = submit(client, token, gid)
@@ -281,8 +281,8 @@ def test_cancel_releases_only_this_request(index_backend, db):
     assert view(client, token, second["jobId"])["status"] == "cancelled"
 
 
-def test_cancel_closes_queued_search_when_last_waiter(index_backend, db):
-    app, token = index_backend
+def test_cancel_closes_queued_search_when_last_waiter(index_api, db):
+    app, token = index_api
     client = app.test_client()
     gid = "flow-f"
     job = submit(client, token, gid)
@@ -297,8 +297,8 @@ def test_cancel_closes_queued_search_when_last_waiter(index_backend, db):
     assert task["failure"] == "cancelled"
 
 
-def test_retry_search_only_failure_skips_rebuild(index_backend, db):
-    app, token = index_backend
+def test_retry_search_only_failure_skips_rebuild(index_api, db):
+    app, token = index_api
     client = app.test_client()
     gid = "flow-g"
     job = submit(client, token, gid)
@@ -335,8 +335,8 @@ def test_retry_search_only_failure_skips_rebuild(index_backend, db):
     assert r.status_code == 409
 
 
-def test_events_end_on_graph_terminal_by_default(index_backend, db):
-    app, token = index_backend
+def test_events_end_on_graph_terminal_by_default(index_api, db):
+    app, token = index_api
     client = app.test_client()
     gid = "flow-i"
     job = submit(client, token, gid)
@@ -361,8 +361,8 @@ def test_events_end_on_graph_terminal_by_default(index_backend, db):
     )
 
 
-def test_events_overall_scope_ends_after_search(index_backend, db):
-    app, token = index_backend
+def test_events_overall_scope_ends_after_search(index_api, db):
+    app, token = index_api
     client = app.test_client()
     gid = "flow-j"
     job = submit(client, token, gid)
@@ -377,8 +377,8 @@ def test_events_overall_scope_ends_after_search(index_backend, db):
     assert payload["status"] == "succeeded"
 
 
-def test_listing_renders_the_same_view(index_backend, db):
-    app, token = index_backend
+def test_listing_renders_the_same_view(index_api, db):
+    app, token = index_api
     client = app.test_client()
     gid = "flow-k"
     job = submit(client, token, gid)

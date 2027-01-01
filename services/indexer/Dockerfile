@@ -36,7 +36,7 @@ RUN npm prune --omit=dev --prefix cimigraph
 # `npm prune` removes anything not in package.json's dependency tree — which
 # includes the VENDORED tree-sitter grammars (materialized into node_modules/ by
 # postinstall, but not declared as deps) and their freshly-built native bindings.
-# The enterprise worker parses repositories at runtime, so those grammars
+# The graph indexer parses repositories at runtime, so those grammars
 # must survive into the runtime layer. Re-run the grammar postinstall here in the
 # builder (which still has python3/make/g++ and the hoisted node-addon-api /
 # node-gyp-build) to re-materialize + rebuild them after the prune. This is
@@ -71,6 +71,5 @@ COPY enterprise/src ./enterprise/src
 
 USER node
 WORKDIR /app/enterprise
-ENV HOME=/home/node NODE_ENV=production PORT=8080
-EXPOSE 8080
-CMD ["node", "src/index-worker.js"]
+ENV HOME=/home/node NODE_ENV=production
+CMD ["node", "src/graph-indexer.js"]

@@ -1,25 +1,29 @@
-// Repair plan D runner tests: single-flight claims across replicas, lease
+// Repair plan D search indexer tests: single-flight claims across replicas, lease
 // recovery after a dead holder, and the supervise state machine (crash,
 // cancel, graceful stop, timeout, lost write-back, attempt exhaustion).
-// Children are faked at the spawn contract { send, kill, exited }, so the
-// parent logic runs without real forks; Elasticsearch is faked at the fetch
-// boundary.
+// Most tests fake the child at the spawn boundary. The CLI test also
+// exercises the real fork, with local HTTP substitutes for ES and embeddings.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { execFile } from 'node:child_process';
+import { once } from 'node:events';
+import { existsSync } from 'node:fs';
+import { createServer } from 'node:http';
+import { promisify } from 'node:util';
 import { mkdtemp, rm, readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { openDatabase } from '../src/database.js';
-import { ensureSearchJob, searchQueue, setSearchEnabled } from '../src/index-versions.js';
-import { executeSearchJob } from '../src/search-worker.js';
-import { superviseSearchJob } from '../src/search-runner.js';
+import { ensureSearchIndexJob, searchIndexQueue, setSearchEnabled } from '../src/search-index-versions.js';
+import { executeSearchIndexJob } from '../src/search-index-builder.js';
+import { superviseSearchIndexJob } from '../src/search-indexer.js';
 
 const env = { ...process.env, CIMIGRAPH_DRIVER: 'sqlite' };
-let db;
+let db, home;
 
 async function applySchema(file) {
-  const raw = await readFile(new URL('../../../migrate/schema.sql', import.meta.url), 'utf8');
+  const raw = await readFile(new URL('../../../db-migrate/schema.sql', import.meta.url), 'utf8');
   const sqliteDdl = raw
     .replaceAll(' COLLATE "C"', '')
     // SQLite has no ADD COLUMN IF NOT EXISTS; a fresh database already gets
@@ -37,7 +41,7 @@ async function applySchema(file) {
 }
 
 test.before(async () => {
-  const home = await mkdtemp(join(tmpdir(), 'cimigraph-runner-test-'));
+  home = await mkdtemp(join(tmpdir(), 'cimigraph-search-indexer-test-'));
   const file = join(home, 'registry.sqlite');
   await applySchema(file);
   env.CIMIGRAPH_SQLITE = file;
@@ -46,6 +50,7 @@ test.before(async () => {
 
 test.after(async () => {
   await db?.close();
+  if (home) await rm(home, { recursive: true, force: true, maxRetries: 3 });
 });
 
 function fakeEs() {
@@ -155,7 +160,7 @@ const pipeline = async function* (node) {
 const embed = async (texts) => texts.map((_, i) => Float32Array.from([i % 4, 1, 2, 3]));
 const identity = async () => ({ model: 'model-x', dimensions: 4, provider: 'http:test' });
 
-const workerOpts = (es, over = {}) => ({
+const builderOpts = (es, over = {}) => ({
   esUrl: 'http://es.test',
   esIndex: 'idx',
   buckets: 1,
@@ -171,7 +176,7 @@ const workerOpts = (es, over = {}) => ({
 
 async function queueJob(kb, gid, rev) {
   return db.transaction((q) =>
-    ensureSearchJob(db, q, { kb, graphId: gid, revision: rev, sourceId: `src-${gid}`, indexJobId: `ij-${kb}-${rev}` }),
+    ensureSearchIndexJob(db, q, { kb, graphId: gid, revision: rev, sourceId: `src-${gid}`, indexJobId: `ij-${kb}-${rev}` }),
   );
 }
 
@@ -180,6 +185,55 @@ const expireLease = (jobId) =>
 
 const row = async (jobId) =>
   (await db.query('SELECT state,failure,next_run,owner,attempt FROM cimigraph_search_jobs WHERE job_id=?', [jobId]))[0];
+
+test('search-indexer --once forks the index attempt and publishes searchable documents', async (t) => {
+  if (!existsSync(new URL('../../cimigraph/dist/core/retrieval/index.js', import.meta.url))) {
+    return t.skip('cimigraph retrieval dist not built');
+  }
+  const kb = 'kb-cli';
+  await isolate(kb);
+  await setSearchEnabled(db, kb, true, 'profile-cli');
+  await seedGraph(kb, 'gcli', 'r1', '@cli', [fileNode('src/example.ts', 'example')]);
+  const job = await queueJob(kb, 'gcli', 'r1');
+  const es = fakeEs();
+  const server = createServer(async (req, res) => {
+    let body = '';
+    req.setEncoding('utf8');
+    for await (const chunk of req) body += chunk;
+    res.setHeader('content-type', 'application/json');
+    if (req.url.endsWith('/embeddings')) {
+      const data = JSON.parse(body).input.map((_, index) => ({
+        index,
+        embedding: [1, 2, 3, 4],
+      }));
+      return res.end(JSON.stringify({ data }));
+    }
+    const response = await es.fetchImpl('http://localhost' + req.url, { method: req.method, body });
+    res.writeHead(response.status);
+    res.end(await response.text());
+  });
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  t.after(() => server.close());
+  const url = 'http://127.0.0.1:' + server.address().port;
+  const { stderr } = await promisify(execFile)(process.execPath, ['src/search-indexer.js', '--once'], {
+    cwd: new URL('../', import.meta.url),
+    timeout: 30000,
+    env: {
+      ...env,
+      CIMIGRAPH_SEARCH_ES_URL: url,
+      CIMIGRAPH_SEARCH_ES_INDEX: 'idx',
+      CIMIGRAPH_EMBEDDING_URL: url,
+      CIMIGRAPH_EMBEDDING_MODEL: 'model-cli',
+      CIMIGRAPH_EMBEDDING_DIMS: '4',
+    },
+  });
+  assert.equal((await row(job.job_id)).state, 'succeeded', stderr);
+  const [doc] = es.state.docs.values();
+  assert.equal(doc.graph_id, 'gcli');
+  assert.ok(doc.name_terms.includes('example'));
+  assert.deepEqual(doc.embedding, [1, 2, 3, 4]);
+});
 
 test('two replicas cannot hold one task; a dead holder is recovered and publishes exactly once', async () => {
   const kb = 'kb-run1';
@@ -190,7 +244,7 @@ test('two replicas cannot hold one task; a dead holder is recovered and publishe
     fileNode('src/b.ts', 'bbb', 'b.ts'),
   ]);
   const job = await queueJob(kb, 'grun1', 'r1');
-  const queue = searchQueue(db);
+  const queue = searchIndexQueue(db);
 
   const a = await queue.claim();
   assert.equal(a.job_id, job.job_id);
@@ -207,7 +261,7 @@ test('two replicas cannot hold one task; a dead holder is recovered and publishe
   assert.notEqual(b.owner, a.owner);
 
   const es = fakeEs();
-  const result = await executeSearchJob(db, b, workerOpts(es));
+  const result = await executeSearchIndexJob(db, b, builderOpts(es));
   assert.equal(result.state, 'succeeded');
   assert.equal(es.state.docs.size, 2);
 
@@ -243,10 +297,10 @@ test('supervise marks a crashed child failed with a scheduled retry', async () =
   await setSearchEnabled(db, kb, true, 'profile-run2');
   await seedGraph(kb, 'grun2', 'r1', '@run2');
   const job = await queueJob(kb, 'grun' + kb.slice(-1), 'r1');
-  const claimed = await searchQueue(db).claim();
+  const claimed = await searchIndexQueue(db).claim();
   assert.equal(claimed.job_id, job.job_id);
 
-  const result = await superviseSearchJob(db, claimed, {
+  const result = await superviseSearchIndexJob(db, claimed, {
     spawn: () => ({ send() {}, kill() {}, exited: Promise.resolve(1) }),
     renewMs: 60000,
     timeoutMs: 60000,
@@ -267,14 +321,14 @@ test('supervise cancels a task whose renewal observes the cancel bit', async () 
   await setSearchEnabled(db, kb, true, 'profile-run3');
   await seedGraph(kb, 'grun3', 'r1', '@run3');
   const job = await queueJob(kb, 'grun' + kb.slice(-1), 'r1');
-  const claimed = await searchQueue(db).claim();
+  const claimed = await searchIndexQueue(db).claim();
   await db.query('UPDATE cimigraph_search_jobs SET cancel_requested=1 WHERE job_id=?', [job.job_id]);
 
   let resolveExit;
   const exited = new Promise((resolve) => {
     resolveExit = resolve;
   });
-  const result = await superviseSearchJob(db, claimed, {
+  const result = await superviseSearchIndexJob(db, claimed, {
     spawn: () => ({ send() {}, kill: () => resolveExit(1), exited }),
     renewMs: 5,
     timeoutMs: 60000,
@@ -292,13 +346,13 @@ test('a graceful stop leaves the row running for the next holder', async () => {
   await setSearchEnabled(db, kb, true, 'profile-run4');
   await seedGraph(kb, 'grun4', 'r1', '@run4');
   const job = await queueJob(kb, 'grun' + kb.slice(-1), 'r1');
-  const claimed = await searchQueue(db).claim();
+  const claimed = await searchIndexQueue(db).claim();
 
   let resolveExit;
   const exited = new Promise((resolve) => {
     resolveExit = resolve;
   });
-  const result = await superviseSearchJob(db, claimed, {
+  const result = await superviseSearchIndexJob(db, claimed, {
     spawn: () => ({ send() {}, kill: () => resolveExit(1), exited }),
     onTerminate: (kill) => {
       setTimeout(() => kill('worker_stopped'), 5);
@@ -313,7 +367,7 @@ test('a graceful stop leaves the row running for the next holder', async () => {
   assert.equal(after.state, 'running');
   assert.equal(after.owner, claimed.owner);
   await expireLease(job.job_id);
-  const next = await searchQueue(db).claim();
+  const next = await searchIndexQueue(db).claim();
   assert.equal(next.job_id, job.job_id);
   assert.equal(Number(next.attempt), 2);
 });
@@ -324,13 +378,13 @@ test('a task that exceeds the supervision timeout fails as job_timeout', async (
   await setSearchEnabled(db, kb, true, 'profile-run5');
   await seedGraph(kb, 'grun5', 'r1', '@run5');
   const job = await queueJob(kb, 'grun' + kb.slice(-1), 'r1');
-  const claimed = await searchQueue(db).claim();
+  const claimed = await searchIndexQueue(db).claim();
 
   let resolveExit;
   const exited = new Promise((resolve) => {
     resolveExit = resolve;
   });
-  const result = await superviseSearchJob(db, claimed, {
+  const result = await superviseSearchIndexJob(db, claimed, {
     spawn: () => ({ send() {}, kill: () => resolveExit(1), exited }),
     renewMs: 60000,
     timeoutMs: 5,
@@ -349,12 +403,12 @@ test('a write-back on a lost lease is left to reconciliation', async () => {
   await setSearchEnabled(db, kb, true, 'profile-run6');
   await seedGraph(kb, 'grun6', 'r1', '@run6');
   const job = await queueJob(kb, 'grun' + kb.slice(-1), 'r1');
-  const claimed = await searchQueue(db).claim();
+  const claimed = await searchIndexQueue(db).claim();
   // The lease expires while the child is still running: whoever requeued the
   // task owns the outcome, so the parent must not write over it.
   await expireLease(job.job_id);
 
-  const result = await superviseSearchJob(db, claimed, {
+  const result = await superviseSearchIndexJob(db, claimed, {
     spawn: () => ({ send() {}, kill() {}, exited: Promise.resolve(1) }),
     renewMs: 60000,
     timeoutMs: 60000,
@@ -364,7 +418,7 @@ test('a write-back on a lost lease is left to reconciliation', async () => {
   const after = await row(job.job_id);
   assert.equal(after.state, 'running');
   // Reconciliation requeues the orphaned row for the next holder.
-  const next = await searchQueue(db).claim();
+  const next = await searchIndexQueue(db).claim();
   assert.equal(next.job_id, job.job_id);
   assert.equal(Number(next.attempt), 2);
 });
@@ -375,7 +429,7 @@ test('the third failed attempt is terminal: no retry is scheduled', async () => 
   await setSearchEnabled(db, kb, true, 'profile-run7');
   await seedGraph(kb, 'grun7', 'r1', '@run7');
   const job = await queueJob(kb, 'grun' + kb.slice(-1), 'r1');
-  const queue = searchQueue(db);
+  const queue = searchIndexQueue(db);
   const child = () => ({ send() {}, kill() {}, exited: Promise.resolve(1) });
 
   let claimed = await queue.claim();
@@ -387,7 +441,7 @@ test('the third failed attempt is terminal: no retry is scheduled', async () => 
   claimed = await queue.claim();
   assert.equal(Number(claimed.attempt), 3);
 
-  const result = await superviseSearchJob(db, claimed, {
+  const result = await superviseSearchIndexJob(db, claimed, {
     spawn: child,
     renewMs: 60000,
     timeoutMs: 60000,

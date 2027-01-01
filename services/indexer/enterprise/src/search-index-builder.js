@@ -1,4 +1,4 @@
-// Search worker (design §8.1 WP3): drains cimigraph_search_jobs, projects the
+// Search index builder (design §8.1 WP3): drains cimigraph_search_jobs, projects the
 // graph's embeddable nodes into bucketed ES parts (§5.1 incremental algorithm),
 // verifies visibility, then seals the manifest in one queue-locked transaction
 // (§4.2). All external seams (embedding pipeline, embed client, ES writer,
@@ -6,13 +6,13 @@
 
 import { createHash, randomUUID } from 'node:crypto';
 import {
-  searchQueue,
-  lockSearchJob,
+  searchIndexQueue,
+  lockSearchIndexJob,
   publishSearchManifest,
   reconcileSearch,
   SEARCH_MAX_ATTEMPTS,
   SEARCH_RETRY_DELAYS_MS,
-} from './search-queue.js';
+} from './search-index-queue.js';
 import { createEsWriter, esDocId } from './es-writer.js';
 import { ApiError } from './api-error.js';
 import {
@@ -90,7 +90,7 @@ export function isTestPath(filePath) {
   return TEST_PATH_RE.test(String(filePath || ''));
 }
 
-// Lexical pre-tokenization (§6.1). Mirrored on the query side by the backend
+// Lexical pre-tokenization (§6.1). Mirrored on the query side by the API
 // retrieval module — keep in sync: NFKC + lowercase; ASCII identifier/number
 // runs; CJK runs of length <= 3 emit unigrams, longer runs emit bigrams.
 export function lexicalTerms(text) {
@@ -325,22 +325,22 @@ async function startupConfig(opts) {
   return null;
 }
 
-export async function runSearchOnce(db, opts = {}) {
+export async function runSearchIndexOnce(db, opts = {}) {
   const config = await startupConfig(opts);
   await reconcileSearch(db).catch(() => {});
-  const q = searchQueue(db);
+  const q = searchIndexQueue(db);
   const job = await q.claim();
   if (!job) return { claimed: false };
   // Repair plan D: claiming and execution are separate entry points. The
-  // resident runner claims in the parent process and forks the execution
+  // resident indexer claims in the parent process and forks the execution
   // child, so the two processes can never each claim a task.
-  return executeSearchJob(db, job, { ...opts, config });
+  return executeSearchIndexJob(db, job, { ...opts, config });
 }
 
 // Execute ONE already-claimed task end-to-end (repair plan D). The job row
 // must be leased by the caller's own queue claim; this function owns the
 // write attempts, the seal transaction and every completion transition.
-export async function executeSearchJob(db, job, opts = {}) {
+export async function executeSearchIndexJob(db, job, opts = {}) {
   const {
     esUrl = process.env.CIMIGRAPH_SEARCH_ES_URL || 'http://127.0.0.1:9200',
     esIndex = process.env.CIMIGRAPH_SEARCH_ES_INDEX || 'cimigraph-code',
@@ -361,7 +361,7 @@ export async function executeSearchJob(db, job, opts = {}) {
     // page reader for the neo4j backend) and the merged embedding config.
     reader = {},
     embeddingConfig = null,
-    // Pre-resolved configuration (repair plan D): the runner validates it
+    // Pre-resolved configuration (repair plan D): the indexer validates it
     // before claiming and hands it to the forked child via this field.
     config: resolvedConfig = null,
   } = opts;
@@ -375,7 +375,7 @@ export async function executeSearchJob(db, job, opts = {}) {
       : pipeline === defaultPipeline
         ? (await resolveEmbeddingConfig()).config
         : null);
-  const q = searchQueue(db);
+  const q = searchIndexQueue(db);
 
   // Repair plan A2: transient failures schedule the next claim on the
   // database clock — attempt 1 waits 30s, attempt 2 waits 120s, attempt 3 is
@@ -586,7 +586,7 @@ export async function executeSearchJob(db, job, opts = {}) {
     // records the current head as the expected predecessor for the swap.
     let expectedHeadManifest = null;
     await db.transaction(async (tx) => {
-      await lockSearchJob(db, tx, job);
+      await lockSearchIndexJob(db, tx, job);
       await tx(
         'SELECT storage_id FROM cimigraph_graphs WHERE kb_id=? AND graph_id=? AND revision=?' +
           (db.driver === 'postgres' ? ' FOR UPDATE' : ''),
@@ -745,7 +745,7 @@ export async function executeSearchJob(db, job, opts = {}) {
     let superseded = false;
     try {
       await db.transaction(async (tx) => {
-        await lockSearchJob(db, tx, job);
+        await lockSearchIndexJob(db, tx, job);
         const [head] = await tx(
           'SELECT manifest_id FROM cimigraph_search_heads WHERE kb_id=? AND graph_id=? AND profile_id=?' +
             (db.driver === 'postgres' ? ' FOR UPDATE' : ''),
@@ -946,7 +946,7 @@ function clampChunkLines(piece, node) {
 // Repair plan B.2/B.3: projects the pinned graph snapshot into per-bucket
 // file groups. Exclusions are explicit and counted — a node without a usable
 // file path is a recorded exclusion, never a silent drop — and the zero-doc
-// policy in runSearchOnce decides publishability from these counts.
+// policy in runSearchIndexOnce decides publishability from these counts.
 // Repair plan F.1: pass one of the four-step build — compute the inference
 // inputs only. No embedding happens here: records carry their inference
 // text, input digest and content-addressed vector key, so the reuse pass can

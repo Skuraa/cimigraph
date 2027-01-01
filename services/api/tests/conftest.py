@@ -9,12 +9,12 @@ import psycopg
 import pytest
 
 SERVICES = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(SERVICES / "backend"))
+sys.path.insert(0, str(SERVICES / "api"))
 from app import create_app
 
 
 @pytest.fixture(scope="session")
-def backend_env():
+def api_env():
     if not os.getenv("TEST_DATABASE_URL"):
         pytest.skip("Set TEST_DATABASE_URL to a disposable empty PostgreSQL database")
     url = os.environ["TEST_DATABASE_URL"]
@@ -46,7 +46,7 @@ def backend_env():
     for _ in range(2):
         subprocess.run(
             [sys.executable, "migrate.py"],
-            cwd=SERVICES / "migrate",
+            cwd=SERVICES / "db-migrate",
             env=env,
             check=True,
         )
@@ -54,11 +54,11 @@ def backend_env():
 
 
 @pytest.fixture
-def backend(backend_env):
+def api(api_env):
     token = uuid4().hex
     reader = uuid4().hex
     env = dict(
-        backend_env,
+        api_env,
         CIMIGRAPH_TOKENS=json.dumps(
             [
                 dict(token=token, knowledgeBases=["test"], write=True),

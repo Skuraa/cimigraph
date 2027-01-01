@@ -12,8 +12,8 @@ KB = "test"
 
 
 @pytest.fixture
-def db(backend_env):
-    url = backend_env["DATABASE_URL"]
+def db(api_env):
+    url = api_env["DATABASE_URL"]
     with psycopg.connect(
         url, autocommit=False, row_factory=psycopg.rows.dict_row
     ) as conn:

@@ -1,7 +1,7 @@
 #!/bin/sh
 set -eu
 
-: "${CIMIGRAPH_UPSTREAM_URL:?Set the backend HTTP origin}"
+: "${CIMIGRAPH_UPSTREAM_URL:?Set the API HTTP origin}"
 : "${PORT:=4173}"
 : "${CIMIGRAPH_PROXY_TIMEOUT_MS:=120000}"
 : "${CIMIGRAPH_PROXY_RETRY_ATTEMPTS:=3}"

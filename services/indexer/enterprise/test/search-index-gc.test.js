@@ -9,21 +9,21 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { openDatabase } from '../src/database.js';
-import { ensureSearchJob, searchQueue, setSearchEnabled } from '../src/index-versions.js';
+import { ensureSearchIndexJob, searchIndexQueue, setSearchEnabled } from '../src/search-index-versions.js';
 import {
   collectSearchParts,
   gcOnce,
   writersFor,
   PART_DELETE_LEASE_MS,
   PART_DELETE_RETRY_MS,
-} from '../src/search-gc.js';
-import { collectSearch } from '../src/index-versions.js';
+} from '../src/search-index-gc.js';
+import { collectSearch } from '../src/search-index-versions.js';
 
 const env = { ...process.env, CIMIGRAPH_DRIVER: 'sqlite' };
 let db;
 
 async function applySchema(file) {
-  const raw = await readFile(new URL('../../../migrate/schema.sql', import.meta.url), 'utf8');
+  const raw = await readFile(new URL('../../../db-migrate/schema.sql', import.meta.url), 'utf8');
   const sqliteDdl = raw
     .replaceAll(' COLLATE "C"', '')
     .split('\n')
@@ -215,10 +215,10 @@ test('a running build guards its own parts but not other graphs', async () => {
   await seedGraph(kb, 'ggc5a', 'r1', '@gc5a');
   await seedGraph(kb, 'ggc5b', 'r1', '@gc5b');
   const job = await db.transaction((q) =>
-    ensureSearchJob(db, q, { kb, graphId: 'ggc5a', revision: 'r1', sourceId: 'src-ggc5a', indexJobId: null }),
+    ensureSearchIndexJob(db, q, { kb, graphId: 'ggc5a', revision: 'r1', sourceId: 'src-ggc5a', indexJobId: null }),
   );
   // The build for ggc5a is running with a valid lease.
-  const claimed = await searchQueue(db).claim();
+  const claimed = await searchIndexQueue(db).claim();
   assert.equal(claimed.job_id, job.job_id);
   const t = await now();
   await seedPart('pt-guarded', kb, 'ggc5a', 'p1', { deleteAfter: t - 1000, docs: 1, es });

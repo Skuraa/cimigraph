@@ -10,17 +10,17 @@ import { DatabaseSync } from 'node:sqlite';
 import { openDatabase } from '../src/database.js';
 import {
   collectSearch,
-  ensureSearchJob,
-  lockSearchJob,
+  ensureSearchIndexJob,
+  lockSearchIndexJob,
   missingSearchRegistry,
   publishSearchManifest,
   reconcileSearch,
   searchHead,
-  searchQueue,
+  searchIndexQueue,
   searchStatus,
   setSearchEnabled,
-} from '../src/index-versions.js';
-import { collectVersions } from '../src/versions.js';
+} from '../src/search-index-versions.js';
+import { collectGraphVersions } from '../src/graph-versions.js';
 
 const env = { ...process.env, CIMIGRAPH_DRIVER: 'sqlite' };
 let db;
@@ -30,7 +30,7 @@ async function applySchema(file) {
   // The real migration DDL, adjusted only for SQLite grammar: no COLLATE "C"
   // and json_each instead of generate_series. Everything else must load as-is
   // so drift between schema.sql and the code under test fails loudly here.
-  const raw = await readFile(new URL('../../../migrate/schema.sql', import.meta.url), 'utf8');
+  const raw = await readFile(new URL('../../../db-migrate/schema.sql', import.meta.url), 'utf8');
   const sqliteDdl = raw
     .replaceAll(' COLLATE "C"', '')
     // SQLite has no ALTER TABLE ... ADD COLUMN IF NOT EXISTS; fresh test
@@ -61,7 +61,7 @@ async function seedGraph(kb, gid, revision, storage, { managed = true } = {}) {
   );
   // Repair plan A.3: tasks are only filed for the currently managed source,
   // so every graph that expects queued work carries a cimigraph_sources
-  // binding whose source_id matches the ensureSearchJob sourceId.
+  // binding whose source_id matches the ensureSearchIndexJob sourceId.
   if (managed) {
     await db.query(
       'INSERT INTO cimigraph_sources(graph_id,kb_id,source_id,git_url,branch) VALUES (?,?,?,?,?)',
@@ -98,7 +98,7 @@ test('unconfigured knowledge base stays a pure no-op', async () => {
   const kb = 'kb-plain';
   await seedGraph(kb, 'g1', 'r1', '@s1');
   const filed = await db.transaction((q) =>
-    ensureSearchJob(db, q, { kb, graphId: 'g1', revision: 'r1', sourceId: 'src-g1' }),
+    ensureSearchIndexJob(db, q, { kb, graphId: 'g1', revision: 'r1', sourceId: 'src-g1' }),
   );
   assert.equal(filed, null);
   const jobs = await db.query('SELECT * FROM cimigraph_search_jobs');
@@ -115,7 +115,7 @@ test('tasks are filed, deduplicated and superseded with the graph pointer', asyn
   await seedGraph(kb, 'g2', 'r1', '@s2');
   await setSearchEnabled(db, kb, true, 'profile-a');
   const first = await db.transaction((q) =>
-    ensureSearchJob(db, q, {
+    ensureSearchIndexJob(db, q, {
       kb,
       graphId: 'g2',
       revision: 'r1',
@@ -129,7 +129,7 @@ test('tasks are filed, deduplicated and superseded with the graph pointer', asyn
   assert.equal(first.profile_id, 'profile-a');
   assert.equal(JSON.parse(first.checkpoint).estimatedNodes, 42);
   const again = await db.transaction((q) =>
-    ensureSearchJob(db, q, { kb, graphId: 'g2', revision: 'r1', sourceId: 'src-g2' }),
+    ensureSearchIndexJob(db, q, { kb, graphId: 'g2', revision: 'r1', sourceId: 'src-g2' }),
   );
   assert.equal(again.job_id, first.job_id);
   let jobs = await db.query('SELECT * FROM cimigraph_search_jobs');
@@ -144,7 +144,7 @@ test('tasks are filed, deduplicated and superseded with the graph pointer', asyn
     'g2',
   ]);
   const second = await db.transaction((q) =>
-    ensureSearchJob(db, q, { kb, graphId: 'g2', revision: 'r2', sourceId: 'src-g2', indexJobId: 'ij-2' }),
+    ensureSearchIndexJob(db, q, { kb, graphId: 'g2', revision: 'r2', sourceId: 'src-g2', indexJobId: 'ij-2' }),
   );
   assert.notEqual(second.job_id, first.job_id);
   jobs = await db.query('SELECT * FROM cimigraph_search_jobs ORDER BY created');
@@ -162,9 +162,9 @@ test('queue lease, checkpoint, manifest publication and readiness', async () => 
   await seedGraph(kb, 'g3', 'r1', '@s4');
   await setSearchEnabled(db, kb, true, 'profile-b');
   const job = await db.transaction((q) =>
-    ensureSearchJob(db, q, { kb, graphId: 'g3', revision: 'r1', sourceId: 'src-g3', indexJobId: 'ij-3' }),
+    ensureSearchIndexJob(db, q, { kb, graphId: 'g3', revision: 'r1', sourceId: 'src-g3', indexJobId: 'ij-3' }),
   );
-  const queue = searchQueue(db);
+  const queue = searchIndexQueue(db);
   const claimed = await queue.claim();
   assert.equal(claimed.job_id, job.job_id);
   assert.equal(claimed.state, 'running');
@@ -175,7 +175,7 @@ test('queue lease, checkpoint, manifest publication and readiness', async () => 
   assert.equal(beat.chunksTotal, 10);
   // Publish and complete inside one final transaction (§4.2 step 6).
   const finalState = await db.transaction(async (q) => {
-    const locked = await lockSearchJob(db, q, claimed);
+    const locked = await lockSearchIndexJob(db, q, claimed);
     assert.equal(locked.job_id, claimed.job_id);
     const result = await publishSearchManifest(db, q, {
       kb,
@@ -210,9 +210,9 @@ test('a cancel requested mid-build wins over a success report', async () => {
   await seedGraph(kb, 'g4', 'r1', '@s5');
   await setSearchEnabled(db, kb, true, 'profile-c');
   await db.transaction((q) =>
-    ensureSearchJob(db, q, { kb, graphId: 'g4', revision: 'r1', sourceId: 'src-g4' }),
+    ensureSearchIndexJob(db, q, { kb, graphId: 'g4', revision: 'r1', sourceId: 'src-g4' }),
   );
-  const queue = searchQueue(db);
+  const queue = searchIndexQueue(db);
   const claimed = await queue.claim();
   await db.query('UPDATE cimigraph_search_jobs SET cancel_requested=1 WHERE job_id=?', [
     claimed.job_id,
@@ -236,9 +236,9 @@ test('failed tasks re-arm on the next publish of the same revision', async () =>
   await seedGraph(kb, 'g5', 'r1', '@s6');
   await setSearchEnabled(db, kb, true, 'profile-d');
   const queued = await db.transaction((q) =>
-    ensureSearchJob(db, q, { kb, graphId: 'g5', revision: 'r1', sourceId: 'src-g5' }),
+    ensureSearchIndexJob(db, q, { kb, graphId: 'g5', revision: 'r1', sourceId: 'src-g5' }),
   );
-  const queue = searchQueue(db);
+  const queue = searchIndexQueue(db);
   const claimed = await queue.claim();
   await db.transaction((q) => queue.complete(q, claimed, 'failed', { failure: 'boom', nextRun: 1 }));
   const [failed] = await db.query('SELECT state,failure FROM cimigraph_search_jobs WHERE job_id=?', [
@@ -248,7 +248,7 @@ test('failed tasks re-arm on the next publish of the same revision', async () =>
   assert.equal(failed.failure, 'boom');
   // next_run in the past makes it claimable again without a new task row.
   const requeued = await db.transaction((q) =>
-    ensureSearchJob(db, q, { kb, graphId: 'g5', revision: 'r1', sourceId: 'src-g5' }),
+    ensureSearchIndexJob(db, q, { kb, graphId: 'g5', revision: 'r1', sourceId: 'src-g5' }),
   );
   assert.equal(requeued.job_id, queued.job_id);
   assert.equal(requeued.state, 'queued');
@@ -260,9 +260,9 @@ test('retry policy: backoff-gated claims, terminal exhaustion, waiting-retry vie
   await seedGraph(kb, 'g9', 'r1', '@s10');
   await setSearchEnabled(db, kb, true, 'profile-h');
   const job = await db.transaction((q) =>
-    ensureSearchJob(db, q, { kb, graphId: 'g9', revision: 'r1', sourceId: 'src-g9', indexJobId: 'ij-9' }),
+    ensureSearchIndexJob(db, q, { kb, graphId: 'g9', revision: 'r1', sourceId: 'src-g9', indexJobId: 'ij-9' }),
   );
-  const queue = searchQueue(db);
+  const queue = searchIndexQueue(db);
   // A failure waiting out its retry backoff is not claimable and reads as
   // in progress externally (repair plan A2).
   const first = await queue.claim();
@@ -297,13 +297,13 @@ test('a manual publish without a managed source files a terminal unsupported_sou
   await seedGraph(kb, 'g10', 'r1', '@s11', { managed: false });
   await setSearchEnabled(db, kb, true, 'profile-i');
   const job = await db.transaction((q) =>
-    ensureSearchJob(db, q, { kb, graphId: 'g10', revision: 'r1', sourceId: 'api-publish', indexJobId: 'ij-10' }),
+    ensureSearchIndexJob(db, q, { kb, graphId: 'g10', revision: 'r1', sourceId: 'api-publish', indexJobId: 'ij-10' }),
   );
   assert.equal(job.state, 'failed');
   assert.equal(job.failure, 'unsupported_source');
   assert.equal(job.next_run, null);
   // Terminal: the queue never claims it and the link records the outcome.
-  assert.equal(await searchQueue(db).claim(), undefined);
+  assert.equal(await searchIndexQueue(db).claim(), undefined);
   const [link] = await db.query('SELECT outcome FROM cimigraph_search_job_links WHERE index_job_id=?', ['ij-10']);
   assert.equal(link.outcome, 'failed');
   const status = await searchStatus(db, kb, 'g10', 'r1');
@@ -318,9 +318,9 @@ test('a manual publish without a managed source files a terminal unsupported_sou
   await seedGraph(kb2, 'g11', 'r1', '@s12');
   await setSearchEnabled(db, kb2, true, 'profile-j');
   const managed = await db.transaction((q) =>
-    ensureSearchJob(db, q, { kb: kb2, graphId: 'g11', revision: 'r1', sourceId: 'src-g11', indexJobId: 'ij-11' }),
+    ensureSearchIndexJob(db, q, { kb: kb2, graphId: 'g11', revision: 'r1', sourceId: 'src-g11', indexJobId: 'ij-11' }),
   );
-  const queue = searchQueue(db);
+  const queue = searchIndexQueue(db);
   const claimed = await queue.claim();
   await db.transaction(async (q) => {
     await publishSearchManifest(db, q, {
@@ -338,7 +338,7 @@ test('a manual publish without a managed source files a terminal unsupported_sou
   // publishing from a non-managed source.
   await db.query('DELETE FROM cimigraph_sources WHERE graph_id=?', ['g11']);
   const takeover = await db.transaction((q) =>
-    ensureSearchJob(db, q, { kb: kb2, graphId: 'g11', revision: 'r1', sourceId: 'api-publish' }),
+    ensureSearchIndexJob(db, q, { kb: kb2, graphId: 'g11', revision: 'r1', sourceId: 'api-publish' }),
   );
   assert.equal(takeover.state, 'failed');
   assert.equal(takeover.failure, 'unsupported_source');
@@ -354,9 +354,9 @@ test('switching the feature off withdraws tasks, heads and manifests', async () 
   await seedGraph(kb, 'g6', 'r1', '@s7');
   await setSearchEnabled(db, kb, true, 'profile-e');
   const job = await db.transaction((q) =>
-    ensureSearchJob(db, q, { kb, graphId: 'g6', revision: 'r1', sourceId: 'src-g6' }),
+    ensureSearchIndexJob(db, q, { kb, graphId: 'g6', revision: 'r1', sourceId: 'src-g6' }),
   );
-  const queue = searchQueue(db);
+  const queue = searchIndexQueue(db);
   const claimed = await queue.claim();
   await db.transaction(async (q) => {
     await publishSearchManifest(db, q, {
@@ -397,9 +397,9 @@ test('reconcile closes graph deletions and hands manifests to the collector', as
   await seedGraph(kb, 'g7', 'r1', '@s8');
   await setSearchEnabled(db, kb, true, 'profile-f');
   const job = await db.transaction((q) =>
-    ensureSearchJob(db, q, { kb, graphId: 'g7', revision: 'r1', sourceId: 'src-g7' }),
+    ensureSearchIndexJob(db, q, { kb, graphId: 'g7', revision: 'r1', sourceId: 'src-g7' }),
   );
-  const queue = searchQueue(db);
+  const queue = searchIndexQueue(db);
   const claimed = await queue.claim();
   await db.transaction(async (q) => {
     await publishSearchManifest(db, q, {
@@ -471,13 +471,13 @@ test('an in-flight search build protects its storage version from the collector'
   await seedGraph(kb, 'g8', 'r1', '@s9');
   await setSearchEnabled(db, kb, true, 'profile-g');
   const job = await db.transaction((q) =>
-    ensureSearchJob(db, q, { kb, graphId: 'g8', revision: 'r1', sourceId: 'src-g8' }),
+    ensureSearchIndexJob(db, q, { kb, graphId: 'g8', revision: 'r1', sourceId: 'src-g8' }),
   );
-  const queue = searchQueue(db);
+  const queue = searchIndexQueue(db);
   const claimed = await queue.claim();
   // Expire the storage version while the build holds a valid lease.
   await db.query('UPDATE cimigraph_versions SET expires=1 WHERE storage_id=?', ['@s9']);
-  assert.equal(await collectVersions(db), false);
+  assert.equal(await collectGraphVersions(db), false);
   assert.equal(
     (await db.query('SELECT 1 FROM cimigraph_versions WHERE storage_id=?', ['@s9'])).length,
     1,
@@ -489,7 +489,7 @@ test('an in-flight search build protects its storage version from the collector'
   // graphs.storage_id references versions: drop the graph row before the
   // collector can reclaim the storage version it points at.
   await db.query('DELETE FROM cimigraph_graphs WHERE kb_id=? AND graph_id=?', [kb, 'g8']);
-  assert.equal(await collectVersions(db), true);
+  assert.equal(await collectGraphVersions(db), true);
   assert.equal(
     (await db.query('SELECT 1 FROM cimigraph_versions WHERE storage_id=?', ['@s9'])).length,
     0,

@@ -5,11 +5,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { openDatabase } from './database.js';
-import { indexQueue } from './index-queue.js';
-import { collectVersions } from './versions.js';
+import { graphIndexQueue } from './graph-index-queue.js';
+import { collectGraphVersions } from './graph-versions.js';
 
 const db = await openDatabase();
-const queue = indexQueue(db);
+const queue = graphIndexQueue(db);
 let stopping = false;
 let terminate;
 function stop() {
@@ -20,7 +20,7 @@ process.once('SIGTERM', stop);
 process.once('SIGINT', stop);
 async function run(job) {
   // The parent also cleans up after timeouts, cancellation and child crashes.
-  const home = await mkdtemp(join(tmpdir(), 'cimigraph-index-'));
+  const home = await mkdtemp(join(tmpdir(), 'cimigraph-graph-index-'));
   try {
     await runAttempt(job, home);
   } finally {
@@ -32,7 +32,7 @@ async function runAttempt(job, home) {
   // convention as the server-side launcher: the fork reserves the cap the
   // engine's resource budget will be told about (CIMIGRAPH_INDEX_ANALYZE_HEAP_MB).
   const heapMb = Number(process.env.CIMIGRAPH_INDEX_ANALYZE_HEAP_MB) || 4096;
-  const child = fork(new URL('./index-attempt.js', import.meta.url), [home], {
+  const child = fork(new URL('./graph-index-attempt.js', import.meta.url), [home], {
     detached: true,
     stdio: ['ignore', 'ignore', 'inherit', 'ipc'],
     execArgv: [`--max-old-space-size=${heapMb - 48}`],
@@ -93,15 +93,15 @@ try {
         nextCleanup = Date.now() + 3600000;
         await queue.prune();
         // Search reconciliation and physical GC moved to the standalone
-        // search collector (repair plan D: node src/search-gc.js) so a busy
+        // search index garbage collector (repair plan D: node src/search-index-gc.js) so a busy
         // graph queue can never starve the search maintenance cadence.
       }
       const job = await queue.claim();
       if (job) await run(job);
-      else if (!process.argv.includes('--once') && await collectVersions(db)) continue;
+      else if (!process.argv.includes('--once') && await collectGraphVersions(db)) continue;
       else if (!process.argv.includes('--once')) await sleep(2000);
     } catch (err) {
-      console.error('Indexer unavailable', err.code || err.name);
+      console.error('Graph indexer unavailable', err.code || err.name);
       if (process.argv.includes('--once')) throw err;
       await sleep(3000);
     }

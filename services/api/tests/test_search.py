@@ -85,8 +85,8 @@ def seed(db, kb=KB, profile=PROFILE):
 
 
 @pytest.fixture
-def ready(backend_env):
-    url = backend_env["DATABASE_URL"]
+def ready(api_env):
+    url = api_env["DATABASE_URL"]
     with psycopg.connect(url, autocommit=False) as db:
         seed(db)
     yield
@@ -138,8 +138,8 @@ def embed_dead(app, text):
     raise Problem(503, "Embedding endpoint unavailable")
 
 
-def test_hybrid_merge_and_ranks(backend, ready, monkeypatch):
-    app, writer, reader = backend
+def test_hybrid_merge_and_ranks(api, ready, monkeypatch):
+    app, writer, reader = api
     es = FakeEs()
     monkeypatch.setattr(search_module, "_es_call", es)
     monkeypatch.setattr(search_module, "_embed_query", embed_ok)
@@ -167,8 +167,8 @@ def test_hybrid_merge_and_ranks(backend, ready, monkeypatch):
         assert {"term": {"is_test": False}} in filters
 
 
-def test_unready_graph_needs_allow_partial(backend, ready, monkeypatch):
-    app, writer, reader = backend
+def test_unready_graph_needs_allow_partial(api, ready, monkeypatch):
+    app, writer, reader = api
     monkeypatch.setattr(search_module, "_es_call", FakeEs())
     monkeypatch.setattr(search_module, "_embed_query", embed_ok)
     client = app.test_client()
@@ -190,8 +190,8 @@ def test_unready_graph_needs_allow_partial(backend, ready, monkeypatch):
     assert ok.json["unavailable"] == [{"graphId": "sg2", "reason": "index_pending"}]
 
 
-def test_all_requested_unready_stays_503(backend, ready, monkeypatch):
-    app, writer, reader = backend
+def test_all_requested_unready_stays_503(api, ready, monkeypatch):
+    app, writer, reader = api
     monkeypatch.setattr(search_module, "_es_call", FakeEs())
     monkeypatch.setattr(search_module, "_embed_query", embed_ok)
     result = app.test_client().post(
@@ -202,8 +202,8 @@ def test_all_requested_unready_stays_503(backend, ready, monkeypatch):
     assert result.status_code == 503
 
 
-def test_unknown_graph_and_validation(backend, ready, monkeypatch):
-    app, writer, reader = backend
+def test_unknown_graph_and_validation(api, ready, monkeypatch):
+    app, writer, reader = api
     monkeypatch.setattr(search_module, "_es_call", FakeEs())
     monkeypatch.setattr(search_module, "_embed_query", embed_ok)
     client = app.test_client()
@@ -228,8 +228,8 @@ def test_unknown_graph_and_validation(backend, ready, monkeypatch):
     ).status_code == 400
 
 
-def test_lexical_mode_never_embeds(backend, ready, monkeypatch):
-    app, writer, reader = backend
+def test_lexical_mode_never_embeds(api, ready, monkeypatch):
+    app, writer, reader = api
 
     def no_embed(app_, text):
         raise AssertionError("lexical mode must not embed")
@@ -246,8 +246,8 @@ def test_lexical_mode_never_embeds(backend, ready, monkeypatch):
     assert [i["uid"] for i in result.json["items"]] == ["uA", "uB"]
 
 
-def test_semantic_failure_is_503_hybrid_degrades(backend, ready, monkeypatch):
-    app, writer, reader = backend
+def test_semantic_failure_is_503_hybrid_degrades(api, ready, monkeypatch):
+    app, writer, reader = api
     monkeypatch.setattr(search_module, "_es_call", FakeEs())
     monkeypatch.setattr(search_module, "_embed_query", embed_dead)
     client = app.test_client()
@@ -268,8 +268,8 @@ def test_semantic_failure_is_503_hybrid_degrades(backend, ready, monkeypatch):
     assert [i["uid"] for i in body["items"]] == ["uA", "uB"]
 
 
-def test_engine_outage_is_503_even_with_allow_partial(backend, ready, monkeypatch):
-    app, writer, reader = backend
+def test_engine_outage_is_503_even_with_allow_partial(api, ready, monkeypatch):
+    app, writer, reader = api
     monkeypatch.setattr(search_module, "_es_call", FakeEs(fail=True))
     monkeypatch.setattr(search_module, "_embed_query", embed_ok)
     result = app.test_client().post(
@@ -280,8 +280,8 @@ def test_engine_outage_is_503_even_with_allow_partial(backend, ready, monkeypatc
     assert result.status_code == 503
 
 
-def test_query_terms_mirror_indexer(backend, ready, monkeypatch):
-    app, writer, reader = backend
+def test_query_terms_mirror_indexer(api, ready, monkeypatch):
+    app, writer, reader = api
     es = FakeEs()
     monkeypatch.setattr(search_module, "_es_call", es)
     monkeypatch.setattr(search_module, "_embed_query", embed_ok)
@@ -302,8 +302,8 @@ def test_query_terms_mirror_indexer(backend, ready, monkeypatch):
     assert terms == ["无", "穷", "大"]
 
 
-def test_limit_caps_items(backend, ready, monkeypatch):
-    app, writer, reader = backend
+def test_limit_caps_items(api, ready, monkeypatch):
+    app, writer, reader = api
     monkeypatch.setattr(search_module, "_es_call", FakeEs())
     monkeypatch.setattr(search_module, "_embed_query", embed_ok)
     result = app.test_client().post(
@@ -315,9 +315,9 @@ def test_limit_caps_items(backend, ready, monkeypatch):
     assert len(result.json["items"]) == 2
 
 
-def test_search_disabled_for_kb(backend, backend_env, monkeypatch):
-    app, writer, reader = backend
-    with psycopg.connect(backend_env["DATABASE_URL"]) as db:
+def test_search_disabled_for_kb(api, api_env, monkeypatch):
+    app, writer, reader = api
+    with psycopg.connect(api_env["DATABASE_URL"]) as db:
         db.execute(
             "UPDATE cimigraph_search_settings SET enabled=0 WHERE kb_id=%s", (KB,)
         )
@@ -376,8 +376,8 @@ def seed_graph(db, kb, graph, manifest, part):
 
 
 @pytest.fixture
-def two_graphs(backend, backend_env):
-    with psycopg.connect(backend_env["DATABASE_URL"], autocommit=False) as db:
+def two_graphs(api, api_env):
+    with psycopg.connect(api_env["DATABASE_URL"], autocommit=False) as db:
         seed(db)
         db.execute("DELETE FROM cimigraph_search_heads WHERE kb_id=%s", (KB,))
         seed_graph(db, KB, GA, MAN_A, PART_A)
@@ -449,8 +449,8 @@ def bump_epoch(db, kb):
     )
 
 
-def test_single_graph_query_returns_only_own_graph(backend, two_graphs, monkeypatch):
-    app, writer, reader = backend
+def test_single_graph_query_returns_only_own_graph(api, two_graphs, monkeypatch):
+    app, writer, reader = api
     es = ScopedEs(
         [
             node_doc(GA, PART_A, "uA1", "compute"),
@@ -475,9 +475,9 @@ def test_single_graph_query_returns_only_own_graph(backend, two_graphs, monkeypa
 
 
 def test_foreign_kb_leak_rejects_query_and_bumps_generation(
-    backend, two_graphs, backend_env, monkeypatch
+    api, two_graphs, api_env, monkeypatch
 ):
-    app, writer, reader = backend
+    app, writer, reader = api
     es = ScopedEs(
         [
             node_doc(GA, PART_A, "uid-aaa", "compute", 10),
@@ -495,7 +495,7 @@ def test_foreign_kb_leak_rejects_query_and_bumps_generation(
     assert result.status_code == 503, result.data
     assert b"inconsistent" in result.data
     # The failed read bumped the visibility generation for reconciliation.
-    with psycopg.connect(backend_env["DATABASE_URL"]) as db:
+    with psycopg.connect(api_env["DATABASE_URL"]) as db:
         row = db.execute(
             "SELECT generation FROM cimigraph_search_epochs WHERE kb_id=%s", (KB,)
         ).fetchone()
@@ -513,8 +513,8 @@ def test_foreign_kb_leak_rejects_query_and_bumps_generation(
     assert all(i["revision"] == "r1" for i in items)
 
 
-def test_unpublished_part_doc_rejects_query(backend, two_graphs, monkeypatch):
-    app, writer, reader = backend
+def test_unpublished_part_doc_rejects_query(api, two_graphs, monkeypatch):
+    app, writer, reader = api
     es = ScopedEs(
         [
             node_doc(GA, PART_A, "uA1", "compute"),
@@ -531,8 +531,8 @@ def test_unpublished_part_doc_rejects_query(backend, two_graphs, monkeypatch):
     assert b"inconsistent" in result.data
 
 
-def test_scope_change_rereads_once_and_serves(backend, two_graphs, monkeypatch):
-    app, writer, reader = backend
+def test_scope_change_rereads_once_and_serves(api, two_graphs, monkeypatch):
+    app, writer, reader = api
     inner = ScopedEs([node_doc(GA, PART_A, "uA1", "compute")])
 
     class MutatingEs:

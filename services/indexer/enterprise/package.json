@@ -7,10 +7,11 @@
     "node": ">=22.13"
   },
   "scripts": {
-    "start": "node src/index-worker.js",
-    "search-runner": "node src/search-runner.js",
-    "search-gc": "node src/search-gc.js",
-    "search-admin": "node src/search-admin.js",
+    "start": "node src/graph-indexer.js",
+    "graph-indexer": "node src/graph-indexer.js",
+    "search-indexer": "node src/search-indexer.js",
+    "search-index-gc": "node src/search-index-gc.js",
+    "search-index-admin": "node src/search-index-admin.js",
     "test": "node --test test/*.test.js"
   },
   "dependencies": {

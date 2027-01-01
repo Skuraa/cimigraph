@@ -21,4 +21,4 @@
 
 在 Node 24 隔离安装目录中执行索引模块构建和 Web 构建。默认入口 JavaScript 压缩后约 112 KiB，交互式画布、布局和图数据结构按需加载。旧构建实验的体积对比需按相同依赖与浏览器重新测量。当前将静态入口控制在 150 KiB 的建议预算内。
 
-[后端集成测试](../../services/backend/tests)使用临时 PostgreSQL 和本地 Git 仓库，覆盖受管索引、发布、查询、影响分析及 MCP 调用。运行环境见[测试指南](../../TESTING.md)。
+[API 集成测试](../../services/api/tests)使用临时 PostgreSQL 和本地 Git 仓库，覆盖受管索引、发布、查询、影响分析及 MCP 调用。运行环境见[测试指南](../../TESTING.md)。

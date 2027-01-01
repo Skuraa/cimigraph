@@ -4,8 +4,8 @@ import { mkdirSync, readFileSync } from 'node:fs';
 import { join, isAbsolute } from 'node:path';
 import { openDatabase } from './database.js';
 import { catalog } from './catalog.js';
-import { indexQueue, lockGraph, sourcePolicy } from './index-queue.js';
-import { ensureSearchJob } from './index-versions.js';
+import { graphIndexQueue, lockGraph, sourcePolicy } from './graph-index-queue.js';
+import { ensureSearchIndexJob } from './search-index-versions.js';
 async function execute(db, job, home) {
   const started = performance.now();
   const timings = process.env.CIMIGRAPH_INDEX_TIMINGS === '1' ? {} : undefined;
@@ -21,7 +21,7 @@ async function execute(db, job, home) {
       );
   };
   const policy = sourcePolicy(process.env.CIMIGRAPH_INDEX_SOURCES);
-  const queue = indexQueue(db, policy);
+  const queue = graphIndexQueue(db, policy);
   const { kb_id: kb, graph_id: id, git_url: url, branch } = job;
   policy(kb, url, branch);
   const store = catalog(db);
@@ -96,7 +96,7 @@ async function execute(db, job, home) {
         throw new Error('Graph changed before skip');
       // Skipping the build must not skip the search stage: the revision stays
       // active, so its search task is ensured in the same transaction.
-      await ensureSearchJob(db, query, {
+      await ensureSearchIndexJob(db, query, {
         kb,
         graphId: id,
         revision: old.revision,
@@ -174,7 +174,7 @@ async function execute(db, job, home) {
       async onPublish(q, revision) {
         // The transaction that switches the graph pointer also files the
         // search task for the new revision (design §4.2 step 1).
-        await ensureSearchJob(db, q, {
+        await ensureSearchIndexJob(db, q, {
           kb,
           graphId: id,
           revision,
@@ -197,7 +197,7 @@ process.once('message', async (job) => {
   try {
     await execute(db, job, home);
   } catch (e) {
-    console.error('Index attempt failed', job.job_id, e.code || e.name);
+    console.error('Graph index attempt failed', job.job_id, e.code || e.name);
     process.exitCode = 1;
   } finally {
     await db.close();

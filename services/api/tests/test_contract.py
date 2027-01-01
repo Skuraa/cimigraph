@@ -9,8 +9,8 @@ from conftest import SERVICES
 from reports import advance
 
 
-def test_worker_contract(backend_env):
-    env = dict(backend_env)
+def test_graph_indexer_contract(api_env):
+    env = dict(api_env)
     source = json.loads(env["CIMIGRAPH_INDEX_SOURCES"])[0]
     app = create_app(env)
     client = app.test_client()
@@ -46,7 +46,7 @@ def test_worker_contract(backend_env):
             repeated = client.post(graph + "/index-jobs", json=body)
             assert repeated.json["jobId"] == job.json["jobId"]
             subprocess.run(
-                ["node", "src/index-worker.js", "--once"],
+                ["node", "src/graph-indexer.js", "--once"],
                 env=env,
                 cwd=SERVICES / "indexer" / "enterprise",
                 check=True,

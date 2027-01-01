@@ -1,8 +1,9 @@
-# 首次部署：四个服务目录均可单独执行 docker build .，构建上下文为当前目录。
-# 仓库根目录示例：docker build -t cimigraph-backend:1.0.0 services/backend
-# 分别构建并推送 web、backend、indexer、migrate，再调整下方应用镜像的仓库和标签。
-# Web 通过同源 /api/ 转发至 backend。backend 负责鉴权、索引调度和图谱查询。
-# indexer 通过 PostgreSQL 领取任务。migrate 作为 backend 的初始化容器，执行成功后退出。
+# 首次部署时，分别在 services/web、services/api、services/indexer、services/db-migrate 执行 docker build .。
+# 仓库根目录也可执行 docker build -t cimigraph-api:1.0.0 services/api。
+# 推送四个应用镜像后，替换下方所有镜像地址和标签。升级已有集群请先看 docs/enterprise/service-naming.md。
+# Web 通过同源 /api/ 转发到 cimigraph-api，由 API 负责鉴权、任务调度、图谱和代码检索。
+# db-migrate 是 API 的初始化容器。graph-indexer 构建图谱，search-indexer 构建关键词和向量索引。
+# 两个索引器、search-index-gc 和按需执行的 search-index-admin 共用 cimigraph-indexer 镜像。
 # 默认 StorageClass 需支持 ReadWriteOnce。部署前在目标命名空间创建以下 Secret。
 # 【必填】cimigraph-db：password、database-url、migration-url。首次部署两个 URL 可共用有建表权限的账号。
 #   连接串格式 postgresql://cimigraph:<URL 编码后的密码>@postgres:5432/cimigraph，password 使用原始密码。
@@ -11,7 +12,7 @@
 #   格式示例 [{"token":"<替换为随机业务令牌>","knowledgeBases":["demo"],"write":false,"index":true}]
 # 【可选】cimigraph-index-sources：sources 为 JSON 数组。启用 Git 索引时必填，缺省为 []，拒绝所有来源。
 #   示例 [{"knowledgeBaseId":"demo","gitUrl":"https://git.example.org/team/repo.git","branch":"main"}]
-# 【可选】cimigraph-index-git：askpass 为私有 Git 仓库的可执行凭据脚本，仅挂到 indexer。
+# 【可选】cimigraph-index-git：askpass 为私有 Git 仓库的可执行凭据脚本，仅挂到 graph-indexer。
 # 启动：kubectl apply -f deployment.yaml
 # 访问：kubectl port-forward service/cimigraph-web 14173:4173
 #
@@ -21,11 +22,11 @@
 apiVersion: v1
 kind: Service
 metadata:
-  name: cimigraph-backend
+  name: cimigraph-api
 spec:
   type: ClusterIP
   selector:
-    app: cimigraph-backend
+    app: cimigraph-api
   ports:
     - name: http
       port: 8080
@@ -261,7 +262,7 @@ spec:
             # 【可选】Nginx 监听端口，默认 4173。修改时还需同步 Service 和就绪探针。
             - { name: PORT, value: '4173' }
             # 【必填】同源代理的目标地址。使用命名空间内的后端 Service，只转发浏览器携带的 Authorization。
-            - { name: CIMIGRAPH_UPSTREAM_URL, value: 'http://cimigraph-backend:8080' }
+            - { name: CIMIGRAPH_UPSTREAM_URL, value: 'http://cimigraph-api:8080' }
             # 【可选】流式进度和大图查询的上游空闲超时，单位毫秒，默认 120000。
             - { name: CIMIGRAPH_PROXY_TIMEOUT_MS, value: '120000' }
             # 【可选】连接尝试次数，正整数，默认 3。已发往后端的写操作不自动重放。
@@ -269,11 +270,11 @@ spec:
           readinessProbe:
             tcpSocket: { port: 4173 }
 ---
-# Python 后端（HTTP API、任务调度、查询、报告）和一次性数据库初始化容器。
+# Python API（任务调度、查询、报告）和一次性数据库初始化容器。
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: cimigraph-backend
+  name: cimigraph-api
 spec:
   replicas: 3
   revisionHistoryLimit: 3
@@ -283,11 +284,11 @@ spec:
       maxSurge: 1
   selector:
     matchLabels:
-      app: cimigraph-backend
+      app: cimigraph-api
   template:
     metadata:
       labels:
-        app: cimigraph-backend
+        app: cimigraph-api
     spec:
       automountServiceAccountToken: false
       terminationGracePeriodSeconds: 35
@@ -304,14 +305,14 @@ spec:
           whenUnsatisfiable: ScheduleAnyway
           labelSelector:
             matchLabels:
-              app: cimigraph-backend
+              app: cimigraph-api
       initContainers:
-        - name: migrate
-          image: cimigraph-migrate:1.0.0
+        - name: db-migrate
+          image: cimigraph-db-migrate:1.0.0
           env:
             # 【可选】目标图数据库，默认 neo4j。建库初始化、图谱写入和查询使用同一名称。
             - { name: CIMIGRAPH_NEO4J_DATABASE, value: 'neo4j' }
-            # 【必填】此架构使用 neo4j，缺省会选择 sql。三个连接图数据库的容器须保持一致。
+            # 【必填】此架构使用 neo4j，缺省会选择 sql。所有连接图数据库的容器须保持一致。
             - { name: CIMIGRAPH_GRAPH_BACKEND, value: neo4j }
             # 【必填】Neo4j 的 Bolt 连接地址，集群内使用 bolt://neo4j:7687。
             - name: CIMIGRAPH_NEO4J_URL
@@ -336,12 +337,12 @@ spec:
             requests: { cpu: 50m, memory: 64Mi }
             limits: { cpu: 500m, memory: 256Mi }
       containers:
-        - name: backend
-          image: cimigraph-backend:1.0.0
+        - name: api
+          image: cimigraph-api:1.0.0
           ports:
             - { name: http, containerPort: 8080 }
           env:
-            # 【可选】Git 来源白名单，默认 [] 拒绝全部来源。启用索引时 backend 与 indexer 须使用相同的知识库、仓库和分支规则。
+            # 【可选】Git 来源白名单，默认 [] 拒绝全部来源。启用索引时 API 与 graph-indexer 须使用相同的知识库、仓库和分支规则。
             - name: CIMIGRAPH_INDEX_SOURCES
               valueFrom:
                 secretKeyRef:
@@ -350,7 +351,7 @@ spec:
                   optional: true
             # 【可选】目标图数据库，默认 neo4j。建库初始化、图谱写入和查询使用同一名称。
             - { name: CIMIGRAPH_NEO4J_DATABASE, value: 'neo4j' }
-            # 【必填】此架构使用 neo4j，缺省会选择 sql。三个连接图数据库的容器须保持一致。
+            # 【必填】此架构使用 neo4j，缺省会选择 sql。所有连接图数据库的容器须保持一致。
             - { name: CIMIGRAPH_GRAPH_BACKEND, value: neo4j }
             # 【必填】Neo4j 的 Bolt 连接地址，集群内使用 bolt://neo4j:7687。
             - name: CIMIGRAPH_NEO4J_URL
@@ -381,15 +382,15 @@ spec:
             # 【可选】查询缓存地址。删除此项可关闭缓存，Redis 故障时查询回退到数据库。
             - name: CIMIGRAPH_REDIS_URL
               value: 'redis://redis:6379'
-            # 【可选】每个 backend 副本的并发图查询上限，正整数，默认 32。达到上限后新查询返回 503。
+            # 【可选】每个 API 副本的并发图查询上限，正整数，默认 32。达到上限后新查询返回 503。
             - { name: CIMIGRAPH_MAX_ACTIVE_QUERIES, value: '32' }
             # 【可选】混合检索 ES 地址，默认 http://127.0.0.1:9200。本清单指向集群内单节点实例。
             - { name: CIMIGRAPH_SEARCH_ES_URL, value: 'http://elasticsearch:9200' }
-            # 【可选】混合检索 ES 索引名，默认 cimigraph-code，须与 indexer 一致。
+            # 【可选】混合检索 ES 索引名，默认 cimigraph-code，须与 search-indexer 一致。
             - { name: CIMIGRAPH_SEARCH_ES_INDEX, value: 'cimigraph-code' }
             # 【可选】单次 ES 查询超时（毫秒），默认 1500。超时按 partial/503 语义降级。
             # - { name: CIMIGRAPH_SEARCH_TIMEOUT_MS, value: '1500' }
-            # 【可选】每个 backend 副本的并发混合检索上限，正整数，默认 16，超限返回 429。
+            # 【可选】每个 API 副本的并发混合检索上限，正整数，默认 16，超限返回 429。
             # - { name: CIMIGRAPH_MAX_SEARCH_QUERIES, value: '16' }
             # 【可选】ES 开启 TLS 后的 Base64 API Key。默认不带凭据。
             # - name: CIMIGRAPH_SEARCH_ES_API_KEY
@@ -423,17 +424,17 @@ spec:
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: cimigraph-indexer
+  name: cimigraph-graph-indexer
 spec:
   replicas: 2
   # 同一队列由同一版本的执行器处理。
   strategy:
     type: Recreate
   selector:
-    matchLabels: { app: cimigraph-indexer }
+    matchLabels: { app: cimigraph-graph-indexer }
   template:
     metadata:
-      labels: { app: cimigraph-indexer }
+      labels: { app: cimigraph-graph-indexer }
     spec:
       automountServiceAccountToken: false
       terminationGracePeriodSeconds: 45
@@ -444,8 +445,9 @@ spec:
         fsGroup: 1000
         seccompProfile: { type: RuntimeDefault }
       containers:
-        - name: worker
+        - name: graph-indexer
           image: cimigraph-indexer:1.0.0
+          command: ['node', 'src/graph-indexer.js']
           env:
             # 【可选】Node.js 运行模式，镜像默认 production。
             - { name: NODE_ENV, value: 'production' }
@@ -453,7 +455,7 @@ spec:
             - { name: CIMIGRAPH_DRIVER, value: 'postgres' }
             # 【可选】目标图数据库，默认 neo4j。建库初始化、图谱写入和查询使用同一名称。
             - { name: CIMIGRAPH_NEO4J_DATABASE, value: 'neo4j' }
-            # 【必填】此架构使用 neo4j，缺省会选择 sql。三个连接图数据库的容器须保持一致。
+            # 【必填】此架构使用 neo4j，缺省会选择 sql。所有连接图数据库的容器须保持一致。
             - { name: CIMIGRAPH_GRAPH_BACKEND, value: neo4j }
             # 【必填】Neo4j 的 Bolt 连接地址，集群内使用 bolt://neo4j:7687。
             - name: CIMIGRAPH_NEO4J_URL
@@ -473,7 +475,7 @@ spec:
             - name: DATABASE_URL
               valueFrom:
                 secretKeyRef: { name: cimigraph-db, key: database-url }
-            # 【可选】Git 来源白名单，默认 [] 拒绝全部来源。启用索引时 backend 与 indexer 须使用相同的知识库、仓库和分支规则。
+            # 【可选】Git 来源白名单，默认 [] 拒绝全部来源。启用索引时 API 与 graph-indexer 须使用相同的知识库、仓库和分支规则。
             - name: CIMIGRAPH_INDEX_SOURCES
               valueFrom:
                 secretKeyRef: { name: cimigraph-index-sources, key: sources, optional: true }
@@ -483,17 +485,6 @@ spec:
             - { name: CIMIGRAPH_INDEX_TIMINGS, value: '0' }
             # 【可选】设为 1 开启程序依赖图分析，默认关闭。设置变化后下次刷新重新构图。
             - { name: CIMIGRAPH_INDEX_PDG, value: '0' }
-            # 【可选】搜索任务写入的 ES 地址与索引名，须与 backend 一致。缺省时搜索任务无法执行。
-            - { name: CIMIGRAPH_SEARCH_ES_URL, value: 'http://elasticsearch:9200' }
-            - { name: CIMIGRAPH_SEARCH_ES_INDEX, value: 'cimigraph-code' }
-            # 【可选】ES 开启 TLS 后的 Base64 API Key，与 backend 使用同一 Secret。
-            # - name: CIMIGRAPH_SEARCH_ES_API_KEY
-            #   valueFrom:
-            #     secretKeyRef: { name: cimigraph-search, key: es-api-key, optional: true }
-            # 【可选】嵌入服务地址、模型与维度，启用混合检索时三键必填且全集群一致；设置变化后需重建搜索索引。
-            # - { name: CIMIGRAPH_EMBEDDING_URL, value: 'http://embedding:8000' }
-            # - { name: CIMIGRAPH_EMBEDDING_MODEL, value: 'bge-small-zh' }
-            # - { name: CIMIGRAPH_EMBEDDING_DIMS, value: '384' }
             # 【可选】解析文件大小上限，单位 KiB，默认 512。超限文件跳过解析。
             # - { name: CIMIGRAPH_MAX_FILE_SIZE, value: '512' }
             # 【可选】仓库 URL 到容器内镜像绝对路径的 JSON 映射，默认 {}。启用前先准备对应的只读目录。
@@ -523,29 +514,26 @@ spec:
           secret: { secretName: cimigraph-index-git, optional: true, defaultMode: 0550 }
 ---
 # ---------------------------------------------------------------------------
-# 混合检索常驻进程（修复方案 D）：复用 cimigraph-indexer 镜像，新增两个
-# Deployment 和一个按需执行的 Job。图任务仍由上方 cimigraph-indexer 处理；
-# indexer 不再按小时触发检索对账与回收。未启用混合检索的部署可整体删除
-# 本节。
+# 混合检索使用两个常驻 Deployment 和一个可选 Job。未启用时可省略本节。
+# 启用前请提供可达的 Embedding 服务，并在 API 中配置相同的地址和模型。
 # ---------------------------------------------------------------------------
 
-# 检索执行器：循环领取搜索任务。父进程领取并续租，子进程执行写入；
-# 同一任务任意时刻只有一个副本持有。SIGTERM 优雅停止（任务保持运行，
-# 租约到期后由下一持有者接续），不将任务记为失败。
+# search-indexer 领取索引构建任务并续租。子进程读取图谱快照，将词项和向量写入 ES，
+# 校验后发布检索清单。SIGTERM 时保留运行状态，租约到期后由其他副本接续。
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: cimigraph-search-runner
+  name: cimigraph-search-indexer
 spec:
   replicas: 2
-  # 与 indexer 相同理由：同一队列由同一版本的执行器处理。
+  # 与 graph-indexer 相同理由：同一队列由同一版本的执行器处理。
   strategy:
     type: Recreate
   selector:
-    matchLabels: { app: cimigraph-search-runner }
+    matchLabels: { app: cimigraph-search-indexer }
   template:
     metadata:
-      labels: { app: cimigraph-search-runner }
+      labels: { app: cimigraph-search-indexer }
     spec:
       automountServiceAccountToken: false
       terminationGracePeriodSeconds: 45
@@ -556,13 +544,14 @@ spec:
         fsGroup: 1000
         seccompProfile: { type: RuntimeDefault }
       containers:
-        - name: runner
+        - name: search-indexer
           image: cimigraph-indexer:1.0.0
-          command: ['node', 'src/search-runner.js']
+          command: ['node', 'src/search-indexer.js']
           env:
             - { name: NODE_ENV, value: 'production' }
             - { name: CIMIGRAPH_DRIVER, value: 'postgres' }
             - { name: CIMIGRAPH_GRAPH_BACKEND, value: neo4j }
+            - { name: CIMIGRAPH_NEO4J_DATABASE, value: 'neo4j' }
             - name: CIMIGRAPH_NEO4J_URL
               valueFrom:
                 secretKeyRef: { name: cimigraph-neo4j, key: url }
@@ -572,14 +561,14 @@ spec:
             - name: DATABASE_URL
               valueFrom:
                 secretKeyRef: { name: cimigraph-db, key: database-url }
-            # 【必填】与 backend、indexer 使用同一 ES 地址、索引名和模型配置。
-            # 执行器启动时即校验嵌入配置，配置缺失或维度不一致会拒绝启动。
+            # 【必填】与 API 和 search-index-admin 使用同一 ES 地址、索引名和模型配置。
+            # 请按实际模型设置维度。更换模型或维度时需要重新构建检索索引。
             - { name: CIMIGRAPH_SEARCH_ES_URL, value: 'http://elasticsearch:9200' }
             - { name: CIMIGRAPH_SEARCH_ES_INDEX, value: 'cimigraph-code' }
             - { name: CIMIGRAPH_EMBEDDING_URL, value: 'http://embedding:8000' }
             - { name: CIMIGRAPH_EMBEDDING_MODEL, value: 'bge-small-zh' }
             - { name: CIMIGRAPH_EMBEDDING_DIMS, value: '384' }
-            # 【可选】ES 开启 TLS 后的 Base64 API Key，与 backend 使用同一 Secret。
+            # 【可选】ES 开启 TLS 后的 Base64 API Key，与 API 使用同一 Secret。
             # - name: CIMIGRAPH_SEARCH_ES_API_KEY
             #   valueFrom:
             #     secretKeyRef: { name: cimigraph-search, key: es-api-key, optional: true }
@@ -597,22 +586,22 @@ spec:
             allowPrivilegeEscalation: false
             capabilities: { drop: ['ALL'] }
 ---
-# 检索回收器：独立执行对账、无引用分区物理删除、孤儿复查和过期记录清理。
+# search-index-gc 独立执行对账、无引用分区物理删除、孤儿复查和过期记录清理。
 # 单副本即可；分区锁使多副本安全，但无必要。短事务锁定到期分区并在
 # 事务外调用 deletePart，失败保留线索按退避重试，重启可恢复。
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: cimigraph-search-gc
+  name: cimigraph-search-index-gc
 spec:
   replicas: 1
   strategy:
     type: Recreate
   selector:
-    matchLabels: { app: cimigraph-search-gc }
+    matchLabels: { app: cimigraph-search-index-gc }
   template:
     metadata:
-      labels: { app: cimigraph-search-gc }
+      labels: { app: cimigraph-search-index-gc }
     spec:
       automountServiceAccountToken: false
       terminationGracePeriodSeconds: 30
@@ -623,19 +612,19 @@ spec:
         fsGroup: 1000
         seccompProfile: { type: RuntimeDefault }
       containers:
-        - name: gc
+        - name: search-index-gc
           image: cimigraph-indexer:1.0.0
-          command: ['node', 'src/search-gc.js']
+          command: ['node', 'src/search-index-gc.js']
           env:
             - { name: NODE_ENV, value: 'production' }
             - { name: CIMIGRAPH_DRIVER, value: 'postgres' }
             - name: DATABASE_URL
               valueFrom:
                 secretKeyRef: { name: cimigraph-db, key: database-url }
-            # 【必填】与 backend、indexer 使用同一 ES 地址与索引名。
+            # 【必填】与 API 和 search-indexer 使用同一 ES 地址与索引名。
             - { name: CIMIGRAPH_SEARCH_ES_URL, value: 'http://elasticsearch:9200' }
             - { name: CIMIGRAPH_SEARCH_ES_INDEX, value: 'cimigraph-code' }
-            # 【可选】ES 开启 TLS 后的 Base64 API Key，与 backend 使用同一 Secret。
+            # 【可选】ES 开启 TLS 后的 Base64 API Key，与 API 使用同一 Secret。
             # - name: CIMIGRAPH_SEARCH_ES_API_KEY
             #   valueFrom:
             #     secretKeyRef: { name: cimigraph-search, key: es-api-key, optional: true }
@@ -649,15 +638,15 @@ spec:
             allowPrivilegeEscalation: false
             capabilities: { drop: ['ALL'] }
 
-# 检索管理 Job：按需执行，不入常驻。生产部署由初始化 Job 管理 mapping，
-# 常驻执行器校验目标。启用前检查目标就绪（ES 可达、mapping 与维度一致、
+# search-index-admin 按需执行。生产部署由初始化 Job 管理 mapping，
+# search-indexer 校验目标。启用前检查目标就绪（ES 可达、mapping 与维度一致、
 # 嵌入配置有效），未就绪拒绝启用且不登记任务。幂等：重复执行不重复
 # 建索引、不重复登记构建。示例（按需修改 args 后 kubectl apply -f）：
 #
 # apiVersion: batch/v1
 # kind: Job
 # metadata:
-#   name: cimigraph-search-admin-init
+#   name: cimigraph-search-index-admin-init
 # spec:
 #   template:
 #     spec:
@@ -669,9 +658,9 @@ spec:
 #         runAsGroup: 1000
 #         seccompProfile: { type: RuntimeDefault }
 #       containers:
-#         - name: admin
+#         - name: search-index-admin
 #           image: cimigraph-indexer:1.0.0
-#           command: ['node', 'src/search-admin.js']
+#           command: ['node', 'src/search-index-admin.js']
 #           # init | enable <kb> --profile <id> | disable <kb> | check <kb> | backfill <kb> [--batch-size n]
 #           args: ['init']
 #           env:
